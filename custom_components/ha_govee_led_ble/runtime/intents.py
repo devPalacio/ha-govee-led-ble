@@ -5,8 +5,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
-from ..models.authoring import check_music_parameters
 from ..models.catalogue import SceneType
+from ..models.music import check_music_parameters
 from ..models.vocab import (
     ACK,
     DISPLAY_SETTING_READS,

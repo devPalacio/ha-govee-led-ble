@@ -7,13 +7,12 @@ import pytest
 
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import PALETTE_KIND, EffectError
+from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
 from custom_components.ha_govee_led_ble.models.authoring import (
-    MusicParameterSpec,
     PaletteSpec,
-    music_template,
     palette_families,
-    video_template,
 )
+from custom_components.ha_govee_led_ble.models.music import MusicParameterSpec
 from custom_components.ha_govee_led_ble.models.vocab import (
     BlankScreenPolicy,
     EffectKind,

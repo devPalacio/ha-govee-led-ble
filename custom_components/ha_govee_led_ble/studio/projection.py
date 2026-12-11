@@ -3,8 +3,10 @@
 from typing import Any
 
 from ..effects.content import STATIC_RGB_KIND
+from ..effects.layers import preset_layer_content
 from ..effects.native import content as native_content
-from ..models.authoring import MUSIC_PALETTE_MAX, MusicParameterSpec, layer_content, layered_template
+from ..effects.templates import layered_template
+from ..models.music import MUSIC_PALETTE_MAX, MusicParameterSpec
 from ..models.vocab import DEFAULT_BLANK_LAYER, Capability, EffectKind, Model, VideoSetting
 
 _DEFAULT_PERCENT = 100
@@ -135,7 +137,7 @@ def _layered(model: Model) -> dict[str, Any] | None:
     if EffectKind.LAYERED not in model.effects:
         return None
     return {
-        "default_layer": layer_content(DEFAULT_BLANK_LAYER),
+        "default_layer": preset_layer_content(DEFAULT_BLANK_LAYER),
         "templates": [
             {
                 "id": f"template:native-diy:{preset.preset_id}",

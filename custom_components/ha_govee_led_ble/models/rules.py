@@ -1,0 +1,227 @@
+"""Model identity rules and their shared resolution helpers."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import KW_ONLY, dataclass, replace
+from enum import StrEnum
+from itertools import product
+from typing import TYPE_CHECKING, Any, get_args, get_type_hints
+
+from ..protocol.advertisement import ProtocolId
+from .versions import Version, parse
+
+if TYPE_CHECKING:
+    from .vocab import Model
+
+
+class IdentityValue(StrEnum):
+    """What the lamp is: its reported versions, advertised protocol ID and installed light count."""
+
+    FIRMWARE = "firmware"
+    HARDWARE = "hardware"
+    WIFI_FIRMWARE = "wifi_firmware"
+    WIFI_HARDWARE = "wifi_hardware"
+    PROTOCOL_ID = "protocol_id"
+    PHYSICAL_IC_COUNT = "physical_ic_count"
+
+    @property
+    def described(self) -> str:
+        if self is IdentityValue.PROTOCOL_ID:
+            return "protocol ID"
+        if self is IdentityValue.PHYSICAL_IC_COUNT:
+            return "installed light count"
+        return f"{self.value.replace('wifi_', 'Wi-Fi ').replace('_', ' ')} version"
+
+
+_VERSIONS = (IdentityValue.FIRMWARE, IdentityValue.HARDWARE, IdentityValue.WIFI_FIRMWARE, IdentityValue.WIFI_HARDWARE)
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What the lamp reported: its versions, and its protocol ID once an advertisement has been seen."""
+
+    firmware: Version | None
+    hardware: Version | None
+    protocol_id: ProtocolId | None
+    advertised: bool
+    wifi_firmware: Version | None = None
+    wifi_hardware: Version | None = None
+
+
+@dataclass(frozen=True)
+class When:
+    """One alternative of a case: every condition given must hold."""
+
+    firmware_at_least: str | None = None
+    hardware_at_least: str | None = None
+    _: KW_ONLY
+    hardware_below: str | None = None
+    protocol_ids: frozenset[ProtocolId] | None = None
+    firmware_one_of: frozenset[str] | None = None
+    hardware_one_of: frozenset[str] | None = None
+    wifi_firmware_at_least: str | None = None
+    wifi_hardware_at_least: str | None = None
+    wifi_hardware_one_of: frozenset[str] | None = None
+
+    def _bounds(
+        self, seen: Seen
+    ) -> tuple[tuple[IdentityValue, Version | None, str | None, str | None, frozenset[str] | None], ...]:
+        """Each version with its lower bound, upper bound and allowed values."""
+        value = IdentityValue
+        return (
+            (value.FIRMWARE, seen.firmware, self.firmware_at_least, None, self.firmware_one_of),
+            (value.HARDWARE, seen.hardware, self.hardware_at_least, self.hardware_below, self.hardware_one_of),
+            (value.WIFI_FIRMWARE, seen.wifi_firmware, self.wifi_firmware_at_least, None, None),
+            (value.WIFI_HARDWARE, seen.wifi_hardware, self.wifi_hardware_at_least, None, self.wifi_hardware_one_of),
+        )
+
+    def uses(self) -> frozenset[IdentityValue]:
+        unseen = Seen(None, None, None, advertised=False)
+        versions = {name for name, _value, *bounds in self._bounds(unseen) if bounds != [None, None, None]}
+        return frozenset(versions | ({IdentityValue.PROTOCOL_ID} if self.protocol_ids is not None else set()))
+
+    def __post_init__(self) -> None:
+        unseen = Seen(None, None, None, advertised=False)
+        for _name, _value, least, below, one_of in self._bounds(unseen):
+            for version in (*filter(None, (least, below)), *(one_of or ())):
+                if parse(version) is None:
+                    raise ValueError(f"a rule names version {version!r}, which does not parse")
+
+    def holds(self, seen: Seen) -> bool:
+        """Whether every condition holds. A value the lamp has not reported holds none."""
+        if self.protocol_ids is not None and (not seen.advertised or seen.protocol_id not in self.protocol_ids):
+            return False
+        for _name, value, least, below, one_of in self._bounds(seen):
+            if least is None and below is None and one_of is None:
+                continue
+            if value is None:
+                return False
+            if least is not None and value < parse(least):  # type: ignore[operator]
+                return False
+            if below is not None and value >= parse(below):  # type: ignore[operator]
+                return False
+            if one_of is not None and value not in {parse(version) for version in one_of}:
+                return False
+        return True
+
+
+@dataclass(frozen=True)
+class Case:
+    when: tuple[When, ...]
+    then: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Rule:
+    """The facets one reference check decides: the first case that holds applies, else `otherwise`."""
+
+    mirrors: str
+    cases: tuple[Case, ...]
+    otherwise: Mapping[str, Any]
+
+    def uses(self) -> frozenset[IdentityValue]:
+        return frozenset().union(*(when.uses() for case in self.cases for when in case.when))
+
+    def outcome(self, seen: Seen) -> Mapping[str, Any]:
+        case = next((case for case in self.cases if any(when.holds(seen) for when in case.when)), None)
+        return self.otherwise if case is None else case.then
+
+
+def facet(owner: Any, path: str) -> Any:
+    """What a rule gives: a setting, field, mapping entry or set member."""
+    name, _, rest = path.partition(".")
+    value = getattr(owner, name)
+    if not rest:
+        return value
+    if isinstance(value, frozenset):
+        return _member(owner, name, rest) in value
+    if isinstance(value, Mapping):
+        return value.get(_member(owner, name, rest))
+    return facet(value, rest)
+
+
+def _with(owner: Any, path: str, given: Any) -> Any:
+    name, _, rest = path.partition(".")
+    value = getattr(owner, name)
+    if not rest:
+        return replace(owner, **{name: given})
+    if isinstance(value, frozenset | Mapping):
+        member = _member(owner, name, rest)
+        if isinstance(value, frozenset):
+            return replace(owner, **{name: value | {member} if given else value - {member}})
+        kept = {key: entry for key, entry in value.items() if key != member}
+        return replace(owner, **{name: kept if given is None else kept | {member: given}})
+    return replace(owner, **{name: _with(value, rest, given)})
+
+
+def _member(owner: Any, name: str, value: str) -> Any:
+    """A set's member or a mapping's key, by its enum value."""
+    kind = get_args(get_type_hints(type(owner))[name])[0]
+    return kind(value)
+
+
+def _given(model: Model, outcomes: Iterable[Mapping[str, Any]]) -> Model:
+    for outcome in outcomes:
+        for path, value in outcome.items():
+            model = _with(model, path, value)
+    return model
+
+
+def required(model: Model) -> frozenset[IdentityValue]:
+    """The identity values setup waits for and the protocol ID where a rule names it."""
+    identity_reads = {value.value: value for value in IdentityValue}
+    reads = {
+        identity_reads[step.read.value]
+        for step in model.status.connect
+        if not step.optional and step.read.value in identity_reads
+    }
+    advertised = {IdentityValue.PROTOCOL_ID} if IdentityValue.PROTOCOL_ID in _uses(model) else set()
+    return frozenset(reads | advertised)
+
+
+def _uses(model: Model) -> frozenset[IdentityValue]:
+    return frozenset().union(*(rule.uses() for rule in model.rules))
+
+
+def any_identity(model: Model) -> Model:
+    """The model with what any of its identities shows: each control and part is an entity
+    whatever this lamp's identity."""
+    found = outcomes(model)
+    return replace(
+        model,
+        controls=frozenset().union(*(m.controls for m in found)),
+        parts=tuple({part.key: part for m in found for part in m.parts}.values()),
+    )
+
+
+_OUTCOMES: dict[int, tuple[Model, tuple[Model, ...]]] = {}  # each model held, so its id stays its own
+
+
+def outcomes(model: Model) -> tuple[Model, ...]:
+    """The model as each identity a lamp can have resolves it, once each, for whatever must cover any identity."""
+    if (cached := _OUTCOMES.get(id(model))) is None:
+        chosen: dict[tuple[int, ...], list[Mapping[str, Any]]] = {}
+        for seen in _samples(model):
+            picked = [rule.outcome(seen) for rule in model.rules]
+            chosen.setdefault(tuple(map(id, picked)), picked)
+        cached = _OUTCOMES[id(model)] = (model, tuple(_given(model, picked) for picked in chosen.values()))
+    return cached[1]
+
+
+def _samples(model: Model) -> Iterator[Seen]:
+    """One identity for each way the rules tell lamps apart."""
+    unseen = Seen(None, None, None, advertised=False)
+    points: dict[IdentityValue, set[Version | None]] = {value: {(0, 0, 0)} for value in _VERSIONS}
+    for when in (when for rule in model.rules for case in rule.cases for when in case.when):
+        for value, _seen, least, below, one_of in when._bounds(unseen):
+            points[value] |= {parse(version) for version in filter(None, (least, below))}
+            points[value] |= {
+                (*version[:2], version[2] + bump) for version in map(parse, one_of or ()) if version for bump in (0, 1)
+            }
+    required_values = required(model)
+    for value in set(_VERSIONS) - required_values:
+        points[value].add(None)
+    firmware, hardware, wifi_firmware, wifi_hardware = (points[value] for value in _VERSIONS)
+    for found in product(firmware, hardware, (*model.protocol_ids, None), wifi_firmware, wifi_hardware):
+        yield Seen(found[0], found[1], found[2], True, found[3], found[4])

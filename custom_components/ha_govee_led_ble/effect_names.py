@@ -32,6 +32,13 @@ _LABELS = {
     "reactive": "Reactive",
     "advanced": "Advanced",
 }
+# Uploaded effect kinds offered in the matching Studio category.
+_EFFECT_CATEGORIES = {
+    EffectKind.PAINTED: "effects",
+    EffectKind.PALETTE: "effects",
+    EffectKind.PALETTE_COMBINED: "multi_layered",
+    EffectKind.LAYERED: "advanced",
+}
 # Saved content kinds by category; kinds missing here (typed DIY) have no category and are never listed.
 _KIND_CATEGORIES = {
     "scene_builtin": "scenes",
@@ -56,7 +63,8 @@ def supported_categories(model: Model) -> tuple[str, ...]:
     native = {"scenes"} if Capability.SCENE in model.capabilities else set()
     native |= {"reactive"} if Capability.MUSIC in model.capabilities else set()
     native |= {"video"} if Capability.VIDEO in model.capabilities else set()
-    return tuple(category for category in EFFECT_CATEGORIES if category in native | model.studio_categories)
+    uploaded = {category for kind, category in _EFFECT_CATEGORIES.items() if kind in model.effects}
+    return tuple(category for category in EFFECT_CATEGORIES if category in native | uploaded)
 
 
 def every_category(model: Model) -> tuple[str, ...]:

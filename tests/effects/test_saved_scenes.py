@@ -4,9 +4,12 @@ import pytest
 
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import EffectError
-from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content, encode
+from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content, scene_layer_content
+from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content, encode, layer_from_content
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType
-from custom_components.ha_govee_led_ble.models.vocab import Model, resolve
+from custom_components.ha_govee_led_ble.models.vocab import DEFAULT_BLANK_LAYER, Model, resolve
+from custom_components.ha_govee_led_ble.protocol.frame import parse
+from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import EffectBodies, layered_effect_body
 from custom_components.ha_govee_led_ble.runtime.intents import Scene, frames
 from tests.lamps import HEARLY as EARLY_MODEL
 from tests.lamps import HRGBIC as RGBIC_MODEL
@@ -24,6 +27,20 @@ def _saved(scene_id: int, effect_id: int, speed: int | None = None) -> dict[str,
         "template": {"scene_id": scene_id, "effect_id": effect_id},
         "speed_index": speed,
     }
+
+
+def test_preset_and_scene_layers_share_one_content_shape() -> None:
+    expected = preset_layer_content(DEFAULT_BLANK_LAYER)
+    body = (
+        parse(
+            EffectBodies.LayeredEffect,
+            layered_effect_body((layer_from_content(expected),), None),
+        )
+        .records[0]
+        .body
+    )
+
+    assert scene_layer_content(body) == expected
 
 
 @pytest.mark.parametrize(

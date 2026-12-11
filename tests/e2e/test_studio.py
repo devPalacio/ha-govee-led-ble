@@ -12,8 +12,8 @@ from pytest_homeassistant.common import async_fire_time_changed
 from custom_components.ha_govee_led_ble.const import DOMAIN
 from custom_components.ha_govee_led_ble.defaults import DATA_KEY
 from custom_components.ha_govee_led_ble.effects.content import PAINTED_KIND, PALETTE_KIND
+from custom_components.ha_govee_led_ble.effects.templates import music_template
 from custom_components.ha_govee_led_ble.models import catalogue
-from custom_components.ha_govee_led_ble.models.authoring import music_template
 from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX
 from custom_components.ha_govee_led_ble.studio import LIVE_IDLE_SECONDS
 from tests.fake_lamp import WHITE, Domain

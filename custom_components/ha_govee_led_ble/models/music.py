@@ -1,0 +1,245 @@
+"""Music mode data and shared music behaviour."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+type Rgb = tuple[int, int, int]
+
+RED, ORANGE, YELLOW, GREEN, BLUE, CYAN, VIOLET = (
+    (0xFF, 0x00, 0x00),
+    (0xFF, 0x7F, 0x00),
+    (0xFF, 0xFF, 0x00),
+    (0x00, 0xFF, 0x00),
+    (0x00, 0x00, 0xFF),
+    (0x00, 0xFF, 0xFF),
+    (0x8B, 0x00, 0xFF),
+)
+MUSIC_PALETTE: tuple[Rgb, ...] = (RED, ORANGE, YELLOW, GREEN, BLUE, CYAN, VIOLET)
+NO_COLOUR: Rgb = (0x01, 0x01, 0x01)  # how a music preset says a setting carries no colour
+MUSIC_PALETTE_MAX = 8
+_DEFAULT_PERCENT = 100
+_CHANNEL_MAX = 0xFF
+_RGB_CHANNELS = 3
+_RGBIC_LONG_STRIP_LIGHTS = 30
+_SEPARATION_POINT_MAX = 5
+_HOPPING_BRIGHTNESS_MAX = 50
+_PIANO_LONG_KEYS_MIN = 9
+
+
+@dataclass(frozen=True)
+class MusicParameterSpec:
+    kind: Literal["number", "switch", "select", "colour"]
+    default: int | bool | str | Rgb | None
+    minimum: int = 0
+    maximum: int = 0
+    options: tuple[str, ...] = ()
+    allow_none: bool = False
+
+
+@dataclass(frozen=True)
+class MusicPreset:
+    """What a music mode is uploaded with before it starts: its palette and its settings, each named as the music
+    body's schema names that mode's fields."""
+
+    palette: tuple[Rgb, ...]
+    settings: Mapping[str, int | Rgb]
+
+
+@dataclass(frozen=True)
+class MusicMode:
+    slug: str
+    code: int
+    preset: MusicPreset | None = None
+    default_sensitivity: int | None = None  # None: Music.sensitivity
+    colour_modes: tuple[Literal["auto", "specified"], ...] = ("auto", "specified")
+    default_colour_mode: Literal["auto", "specified"] | None = "auto"
+    supports_calm: bool = False
+    parameters: Mapping[str, MusicParameterSpec] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.preset is not None:
+            object.__setattr__(self, "colour_modes", ())
+            object.__setattr__(self, "default_colour_mode", None)
+
+
+# The music modes of the standard language, and the unified RGBIC strip presets scaled to an IC count.
+STANDARD_MUSIC_MODES = (
+    MusicMode("energetic", 0x05, colour_modes=(), default_colour_mode=None),
+    MusicMode("rhythm", 0x03, supports_calm=True),
+    MusicMode("spectrum", 0x04),
+    MusicMode("rolling", 0x06),
+)
+
+
+@dataclass(frozen=True)
+class Music:
+    modes: tuple[MusicMode, ...]
+    sensitivity_max: int = 99
+    sensitivity_default: int | None = None  # what a mode starts with when none is asked for; None: the maximum
+
+    @property
+    def sensitivity(self) -> int:
+        return self.sensitivity_max if self.sensitivity_default is None else self.sensitivity_default
+
+
+def rgbic_music(lights: int) -> Music:
+    """The standard and companion music modes of the unified RGBIC strip screen, scaled to its IC count."""
+    long = lights >= _RGBIC_LONG_STRIP_LIGHTS
+    piano_keys = 15 if long else max(1, (lights * 3) // 4)
+    piano_off_min = 1 if long else max(1, (lights + 3) // 4)
+    return Music(
+        modes=(
+            *STANDARD_MUSIC_MODES,
+            MusicMode(
+                "separation",
+                0x32,
+                MusicPreset(MUSIC_PALETTE, {"point": 3, "gradient": 0, "speed": 99 if long else 97}),
+            ),
+            MusicMode(
+                "hopping",
+                0x33,
+                MusicPreset(
+                    MUSIC_PALETTE,
+                    {
+                        "background": NO_COLOUR,
+                        "rel_brightness": 25,
+                        "speed": 98,
+                        "piece_length_min": 1,
+                        "piece_length_max": 3,
+                        "piece_count_min": max(1, (lights * 6 + 49) // 50),
+                        "piece_count_max": max(1, (lights * 2 + 4) // 5),
+                    },
+                ),
+            ),
+            MusicMode(
+                "piano_keys",
+                0x34,
+                MusicPreset(
+                    MUSIC_PALETTE,
+                    {
+                        "gradient": 0,
+                        "key_count": piano_keys,
+                        "speed": 35 if lights > _RGBIC_LONG_STRIP_LIGHTS else 10,
+                        "off_minimum": piano_off_min,
+                        "off_maximum": max(piano_off_min, piano_keys // 2),
+                    },
+                ),
+            ),
+            MusicMode(
+                "fountain",
+                0x35,
+                MusicPreset(
+                    MUSIC_PALETTE,
+                    {
+                        "start_point": 1,
+                        "piece_len": 2 if long else 1,
+                        "piece_num": max(1, (lights + 9) // 10 if long else lights // 4),
+                        "speed": 85 if long else 80,
+                    },
+                ),
+            ),
+            MusicMode(
+                "day_and_night",
+                0x37,
+                MusicPreset(
+                    MUSIC_PALETTE,
+                    {"piece_count": 7 if long else max(1, lights // 2), "speed": 20, "gradient": 0},
+                ),
+            ),
+            MusicMode(
+                "bloom",
+                0x30,
+                MusicPreset(MUSIC_PALETTE, {"no_rhythm_speed": 10, "rhythm_speed": 80}),
+                supports_calm=True,
+            ),
+            MusicMode(
+                "shiny",
+                0x31,
+                MusicPreset(MUSIC_PALETTE, {"minimum_brightness": 5, "maximum_brightness": 100, "speed": 10}),
+                supports_calm=True,
+            ),
+        )
+    )
+
+
+def check_music_parameters(
+    slug: str,
+    specs: Mapping[str, MusicParameterSpec],
+    parameters: Mapping[str, Any],
+) -> dict[str, Any]:
+    unknown = set(parameters) - set(specs)
+    if unknown:
+        raise ValueError(f"{slug} has no music parameter {min(unknown)}")
+    checked: dict[str, Any] = {}
+    for name, value in parameters.items():
+        spec = specs[name]
+        if spec.kind == "switch":
+            if not isinstance(value, bool):
+                raise ValueError(f"music parameter {name} must be true or false")
+            checked[name] = value
+        elif spec.kind == "number":
+            if not isinstance(value, int) or isinstance(value, bool) or not spec.minimum <= value <= spec.maximum:
+                raise ValueError(f"music parameter {name} must be an integer from {spec.minimum} to {spec.maximum}")
+            checked[name] = value
+        elif spec.kind == "select":
+            if not isinstance(value, str) or value not in spec.options:
+                raise ValueError(f"music parameter {name} must be one of {', '.join(spec.options)}")
+            checked[name] = value
+        elif value is None:
+            if not spec.allow_none:
+                raise ValueError(f"music parameter {name} cannot be null")
+            checked[name] = None
+        else:
+            if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != _RGB_CHANNELS:
+                raise ValueError(f"music parameter {name} must be an RGB colour")
+            if any(
+                not isinstance(channel, int) or isinstance(channel, bool) or not 0 <= channel <= _CHANNEL_MAX
+                for channel in value
+            ):
+                raise ValueError(f"music parameter {name} must be an RGB colour")
+            checked[name] = (value[0], value[1], value[2])
+    return checked
+
+
+def music_parameter_specs(slug: str, lights: int, preset: Mapping[str, Any]) -> dict[str, MusicParameterSpec]:
+    if slug in {"bloom", "shiny"}:
+        return {}
+    if slug == "separation":
+        default = min(max(1, int(preset["point"])), _SEPARATION_POINT_MAX)
+        return {
+            "point": MusicParameterSpec("number", default, 1, _SEPARATION_POINT_MAX),
+            "gradient": MusicParameterSpec("switch", bool(preset["gradient"])),
+        }
+    if slug == "hopping":
+        background = None if tuple(preset["background"]) == NO_COLOUR else tuple(preset["background"])
+        return {
+            "background": MusicParameterSpec("colour", background, allow_none=True),
+            "relative_brightness": MusicParameterSpec(
+                "number", int(preset["rel_brightness"]), 0, _HOPPING_BRIGHTNESS_MAX
+            ),
+        }
+    if slug == "piano_keys":
+        key_min, key_max = (
+            (max(1, (lights + 1) // 2), max(1, lights))
+            if lights < _RGBIC_LONG_STRIP_LIGHTS
+            else (_PIANO_LONG_KEYS_MIN, max(_PIANO_LONG_KEYS_MIN, (lights * 3 + 4) // 5))
+        )
+        default = min(max(int(preset["key_count"]), key_min), key_max)
+        return {
+            "gradient": MusicParameterSpec("switch", bool(preset["gradient"])),
+            "key_count": MusicParameterSpec("number", default, key_min, key_max),
+        }
+    if slug == "fountain":
+        directions = ("clockwise", "counterclockwise", "two_way")
+        selected = ("clockwise", "two_way", "counterclockwise")[int(preset["start_point"])]
+        return {"direction": MusicParameterSpec("select", selected, options=directions)}
+    if slug == "day_and_night":
+        seg_max = max(1, lights // 2) if lights < _RGBIC_LONG_STRIP_LIGHTS else max(1, (lights + 4) // 5)
+        default = min(max(1, int(preset["piece_count"])), seg_max)
+        return {
+            "segment_count": MusicParameterSpec("number", default, 1, seg_max),
+            "speed": MusicParameterSpec("number", int(preset["speed"]), 1, _DEFAULT_PERCENT),
+            "gradient": MusicParameterSpec("switch", bool(preset["gradient"])),
+        }
+    return {}

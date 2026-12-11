@@ -19,30 +19,57 @@ def _layer(parts: tuple[str, ...]) -> int:
     return LAYERS.index(parts[0]) if parts and parts[0] in LAYERS else HA
 
 
-def _resolved_imports(path: Path) -> set[tuple[str, ...]]:
-    here = path.relative_to(PACKAGE).parent.parts
+def _internal(parts: tuple[str, ...]) -> bool:
+    if not parts:
+        return False
+    if parts[0] == "__root__":
+        return True
+    if parts[0] in {*LAYERS, "studio"}:
+        return True
+    return (PACKAGE / f"{parts[0]}.py").is_file() or (PACKAGE / parts[0] / "__init__.py").is_file()
+
+
+def _resolved_imports(source: str, here: tuple[str, ...]) -> set[tuple[str, ...]]:
     found: set[tuple[str, ...]] = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
-            found.update(tuple(alias.name.split(".")) for alias in node.names)
+            for alias in node.names:
+                parts = tuple(alias.name.split("."))
+                if parts[: len(INTERNAL_PACKAGE)] == INTERNAL_PACKAGE:
+                    parts = parts[len(INTERNAL_PACKAGE) :]
+                found.add(parts or ("__root__",))
         elif isinstance(node, ast.ImportFrom):
             if node.level:
                 base = here[: len(here) - node.level + 1]
-                parts = (*base, *(node.module or "").split(".")) if node.module else base
+                module = (*base, *(node.module or "").split(".")) if node.module else base
             else:
-                parts = tuple((node.module or "").split("."))
-                if parts[: len(INTERNAL_PACKAGE)] == INTERNAL_PACKAGE:
-                    parts = parts[len(INTERNAL_PACKAGE) :]
-            found.add(parts)
-    return {parts for parts in found if parts}
+                module = tuple((node.module or "").split("."))
+                if module[: len(INTERNAL_PACKAGE)] == INTERNAL_PACKAGE:
+                    module = module[len(INTERNAL_PACKAGE) :]
+            if not module:
+                found.update((*module, alias.name) for alias in node.names if alias.name != "*")
+                if not node.names or all(alias.name == "*" for alias in node.names):
+                    found.add(("__root__",))
+            else:
+                found.add(module)
+    return found
+
+
+def _source_imports(path: Path) -> set[tuple[str, ...]]:
+    here = path.relative_to(PACKAGE).parent.parts
+    return _resolved_imports(path.read_text(encoding="utf-8"), here)
 
 
 SOURCES = sorted(p for p in PACKAGE.rglob("*.py") if "generated" not in p.parts)
 
 
+def _upward_imports(source: tuple[str, ...], imports: set[tuple[str, ...]]) -> list[str]:
+    own = _layer(source[:-1])
+    return sorted(".".join(parts) for parts in imports if _internal(parts) and _layer(parts) > own)
+
+
 def _upward(path: Path) -> list[str]:
-    own = _layer(path.relative_to(PACKAGE).parts[:-1])
-    return sorted(".".join(parts) for parts in _resolved_imports(path) if parts[0] in LAYERS and _layer(parts) > own)
+    return _upward_imports(path.relative_to(PACKAGE).parts, _source_imports(path))
 
 
 def test_imports_point_downward() -> None:
@@ -50,11 +77,22 @@ def test_imports_point_downward() -> None:
     assert not upward, f"imports from a higher layer: {upward}"
 
 
+def test_imports_into_integration_root_are_upward() -> None:
+    source = ("runtime", "intents.py")
+    for statement in (
+        "from .. import defaults",
+        "from custom_components.ha_govee_led_ble import defaults",
+        "import custom_components.ha_govee_led_ble.defaults",
+    ):
+        imports = _resolved_imports(statement, ("runtime",))
+        assert _upward_imports(source, imports) == ["defaults"]
+
+
 def test_models_import_only_data_and_protocol_dependencies() -> None:
     model_files = [path for path in SOURCES if path.relative_to(PACKAGE).parts[0] == "models"]
     invalid: list[tuple[str, object]] = []
     for path in model_files:
-        modules = _resolved_imports(path)
+        modules = _source_imports(path)
         relative = path.relative_to(PACKAGE)
         if len(relative.parts) == 3 and relative.name == "__init__.py":
             if modules != {("models", "vocab")}:

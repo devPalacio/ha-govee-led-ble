@@ -27,6 +27,7 @@ from .content import (
     integer,
     rgb,
 )
+from .layers import scene_layer_content
 
 _BYTE_MAX = 0xFF
 _NIBBLE_MAX = 0x0F
@@ -53,7 +54,7 @@ def catalogue_content(
             return {
                 "kind": SCENE_LAYERED_KIND,
                 "template": template,
-                "layers": [_layer_content(record.body) for record in root.records],
+                "layers": [scene_layer_content(record.body) for record in root.records],
                 "speed_index": speed_index,
                 "padding_len": len(root.padding),
             }
@@ -156,45 +157,6 @@ def _encode_palette(content: Mapping[str, Any]) -> bytes:
         raise EffectError("scene palette content is invalid") from err
 
 
-def _layer_content(body: Any) -> dict[str, Any]:
-    area, flags, distribution = body.applied_area, body.layer_flags, body.distribution
-    return {
-        "area": {"start_tenths": int(area.start_tenths), "width_tenths": int(area.width_tenths)},
-        "selection": {
-            "type": int(body.select_type),
-            "param_1": body.select_param_1,
-            "param_2": body.select_param_2,
-        },
-        "brightness_algorithm": int(flags.brightness_algorithm),
-        "brightness_gradient": bool(flags.brightness_gradient),
-        "unknown_type_high": int(flags.unknown_type_high),
-        "unknown_type_low": int(flags.unknown_type_low),
-        "brightness_patterns": [
-            {
-                "scope_high": block.scope_start,
-                "scope_low": block.scope_end,
-                "order": int(block.order),
-                "change_speed": block.speed,
-                "brightest_retention": block.brightest_retention,
-                "darkest_retention": block.darkest_retention,
-            }
-            for block in body.brightness_blocks
-        ],
-        "distribution": {
-            "method": int(distribution.method),
-            "backwards": bool(distribution.backwards),
-            "unknown_extensions": int(distribution.unknown_extensions),
-        },
-        "colour_speed": body.colour_speed,
-        "colour_retention": body.colour_retention,
-        "palette": [_rgb(colour) for colour in body.palette],
-        "selected_movement": _movement_content(body.selected_area_movement),
-        "overall_movement": _movement_content(body.overall_movement),
-        "priority": body.priority,
-        "excess": bytes(body.excess).hex(),
-    }
-
-
 def layer_from_content(raw: Mapping[str, Any]) -> Layer:
     try:
         area = _mapping(raw, "area")
@@ -265,18 +227,6 @@ def _movement(raw: Mapping[str, Any]) -> Movement:
         direction=integer(raw, "direction", 0, _DIRECTION_MAX),
     )
     return Movement(flags, integer(raw, "distance", 0, _BYTE_MAX), integer(raw, "speed", 0, _BYTE_MAX))
-
-
-def _movement_content(value: Any) -> dict[str, Any]:
-    return {
-        "enabled": bool(value.flags.enabled),
-        "enter_exit": bool(value.flags.enter_exit_effect),
-        "direction": int(value.flags.direction),
-        "distance": value.interval,
-        "speed": value.speed,
-        "unknown_high": int(value.flags.unknown_high),
-        "unknown_middle": int(value.flags.unknown_middle),
-    }
 
 
 def _mapping(value: Mapping[str, Any], key: str) -> Mapping[str, Any]:

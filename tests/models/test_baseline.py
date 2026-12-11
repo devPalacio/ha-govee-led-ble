@@ -28,7 +28,7 @@ from custom_components.ha_govee_led_ble.effects.content import (
     PALETTE_KIND,
     EffectError,
 )
-from custom_components.ha_govee_led_ble.models.authoring import music_template, video_template
+from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
 from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import (
     IdentityValue,

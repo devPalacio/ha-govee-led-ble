@@ -46,7 +46,7 @@ from custom_components.ha_govee_led_ble.const import CONF_SHOW_EXPERIMENTAL_FEED
 from custom_components.ha_govee_led_ble.defaults import DATA_KEY as DEFAULTS_KEY
 from custom_components.ha_govee_led_ble.effect_names import supported_categories
 from custom_components.ha_govee_led_ble.effects.content import Item
-from custom_components.ha_govee_led_ble.models import authoring
+from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
 from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import outcomes
 from custom_components.ha_govee_led_ble.studio import DEVICE_CACHE, LIBRARY, Studio
@@ -108,7 +108,7 @@ for model in MODELS.values():
 for model in MODELS.values():
     for resolved in outcomes(model):
         if resolved.music is not None and resolved.music.modes:
-            content = authoring.music_template(resolved, resolved.music.modes[0].slug)
+            content = music_template(resolved, resolved.music.modes[0].slug)
             template_defaults.append({
                 "template_id": f"template:music:{resolved.music.modes[0].slug}",
                 "content": content, "catalogue_content": content, "has_default": False,
@@ -120,7 +120,7 @@ for model in MODELS.values():
 for model in MODELS.values():
     for resolved in outcomes(model):
         if resolved.video is not None and resolved.video.modes:
-            content = authoring.video_template(resolved, resolved.video.modes[0].slug)
+            content = video_template(resolved, resolved.video.modes[0].slug)
             template_defaults.append({
                 "template_id": f"template:video:{resolved.video.modes[0].slug}",
                 "content": content, "catalogue_content": content, "has_default": False,

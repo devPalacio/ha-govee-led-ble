@@ -23,7 +23,7 @@ Imports only point downward; `tests/test_layers.py` checks that integration subp
 | Layer | Package | Owns | Must not know |
 |---|---|---|---|
 | HA | integration root (`light.py`, `config_flow.py`, `__init__.py`, …) and `studio/` | Entities, services, config flow, diagnostics; Studio sessions, storage, WebSocket, panel and editor contracts | Bytes, SKUs |
-| Effects | `effects/` | Effect model, compiled to Runtime intents; reads catalogues from Models | HA, connection |
+| Effects | `effects/` | Effect model, templates and scene content compiled to Runtime intents; reads catalogues from Models | HA, connection |
 | Runtime | `runtime/` | Connection, identity, device state, command execution, status decoding | HA entity classes, SKU literals (it receives a resolved model object) |
 | Models | `models/<sku>/` + `models/` vocabulary | Per-SKU schema, supported protocol IDs, rules, mapping, scene and Studio catalogues (a model may name another model's folder for its scenes) | Runtime state |
 | Protocol | `protocol/`: `blocks/` (shared Kaitai), `writers/`, `generated/` (build output), framing, advertisements | Bytes on the wire | Everything above |
@@ -33,9 +33,9 @@ HA requires platform modules at the integration root, so the HA layer stays ther
 **Where a shared change lives:**
 
 - **Wire layouts, writers and scales:** `protocol/blocks/*.ksy`, `protocol/writers/`, `protocol/converters.py`; one frame's header, checksum and schema guard in `protocol/frame.py`; multi-frame uploads in `protocol/transport.py`.
-- **Capabilities, rule inputs, reads, registers and parts:** `models/vocab.py`; catalogue loading in `models/catalogue.py`; the checks every model must pass in `tests/models/check.py`.
+- **Model declarations:** `models/vocab.py` is the model-author import façade. Music data and rules live in `models/music.py` and `models/rules.py`; catalogue loading lives in `models/catalogue.py`. The checks every model must pass are in `tests/models/check.py`.
 - **Connection, identity, state and command execution:** `runtime/link.py`, `identity.py`, `state.py`, `device.py`, `commands.py`, `intents.py`, `status.py`.
-- **Effect compilation:** `effects/`.
+- **Effect compilation and model-derived templates:** `effects/`; category mapping lives with effect names in `effect_names.py`.
 - **Entities, services and translations:** the platform modules and `services.py` at the integration root, plus `strings.json` and `translations/en.json` for each new `Part`, register entity, service or error key.
 
 ## 3. A model on disk

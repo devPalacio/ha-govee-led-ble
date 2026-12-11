@@ -14,7 +14,7 @@ from pytest_homeassistant.common import mock_restore_cache_with_extra_data
 from pytest_homeassistant.components.diagnostics import get_diagnostics_for_config_entry
 
 from custom_components.ha_govee_led_ble.const import CONF_CONNECTION_MODE, CONNECTION_MODE_HOLD, DOMAIN
-from custom_components.ha_govee_led_ble.models.authoring import video_template
+from custom_components.ha_govee_led_ble.effects.templates import video_template
 from custom_components.ha_govee_led_ble.models.vocab import outcomes
 from custom_components.ha_govee_led_ble.protocol.transport import (
     A1_PREFIX,

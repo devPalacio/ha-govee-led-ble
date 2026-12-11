@@ -12,8 +12,8 @@ from kaitaistruct import KaitaiStructError
 from custom_components.ha_govee_led_ble import _LEGACY_SUFFIXES, _PART_SUFFIXES
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content
+from custom_components.ha_govee_led_ble.effects.templates import music_template
 from custom_components.ha_govee_led_ble.models import registry
-from custom_components.ha_govee_led_ble.models.authoring import music_template
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType, scenes
 from custom_components.ha_govee_led_ble.models.vocab import (
     ACK,

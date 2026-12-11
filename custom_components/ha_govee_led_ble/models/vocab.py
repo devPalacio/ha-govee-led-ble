@@ -1,12 +1,11 @@
 """Shared vocabulary for model files. Data shapes only; a typo fails at import."""
 
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from dataclasses import replace as _replace
 from enum import StrEnum
-from itertools import product
 from types import MappingProxyType
-from typing import Any, Literal, NamedTuple, get_args, get_type_hints
+from typing import Literal, NamedTuple
 
 from ..protocol.advertisement import ProtocolId as _ProtocolId
 from ..protocol.converters import (
@@ -31,28 +30,7 @@ from ..protocol.writers import (
 from ..protocol.writers import light_count as _light_count
 from ..protocol.writers.effect_bodies import SceneGeometry as _SceneGeometry
 from .authoring import (
-    BLUE as _BLUE,
-)
-from .authoring import (
-    CYAN as _CYAN,
-)
-from .authoring import (
-    GREEN as _GREEN,
-)
-from .authoring import (
-    MUSIC_PALETTE as _MUSIC_PALETTE,
-)
-from .authoring import (
-    NO_COLOUR as _NO_COLOUR,
-)
-from .authoring import (
-    ORANGE as _ORANGE,
-)
-from .authoring import (
     PHYSICAL_IC_PAINT as _PHYSICAL_IC_PAINT,
-)
-from .authoring import (
-    RED as _RED,
 )
 from .authoring import (
     STANDARD_PAINT as _STANDARD_PAINT,
@@ -61,16 +39,7 @@ from .authoring import (
     STANDARD_PALETTE as _STANDARD_PALETTE,
 )
 from .authoring import (
-    VIOLET as _VIOLET,
-)
-from .authoring import (
     WHOLE_LIGHT_PALETTE as _WHOLE_LIGHT_PALETTE,
-)
-from .authoring import (
-    YELLOW as _YELLOW,
-)
-from .authoring import (
-    MusicParameterSpec as _MusicParameterSpec,
 )
 from .authoring import (
     PaintSpec as _PaintSpec,
@@ -85,12 +54,6 @@ from .authoring import (
     PaletteSubstyle as _PaletteSubstyle,
 )
 from .authoring import (
-    Rgb,
-)
-from .authoring import (
-    music_parameter_specs as _music_parameter_specs,
-)
-from .authoring import (
     palette_families as _palette_families,
 )
 from .catalogue import Scene, scenes
@@ -98,6 +61,37 @@ from .catalogue import SceneType as _SceneType
 from .layered_presets import DEFAULT_BLANK_LAYER as _DEFAULT_BLANK_LAYER
 from .layered_presets import LayeredPreset
 from .layered_presets import rgbic_layered_presets as _rgbic_layered_presets
+from .music import (
+    BLUE,
+    CYAN,
+    GREEN,
+    MUSIC_PALETTE,
+    NO_COLOUR,
+    ORANGE,
+    RED,
+    STANDARD_MUSIC_MODES,
+    VIOLET,
+    YELLOW,
+    Music,
+    MusicMode,
+    MusicParameterSpec,
+    MusicPreset,
+    Rgb,
+    rgbic_music,
+)
+from .music import music_parameter_specs as _music_parameter_specs
+from .rules import (
+    Case,
+    IdentityValue,
+    Rule,
+    Seen,
+    When,
+    _given,
+    any_identity,
+    facet,
+    outcomes,
+    required,
+)
 from .versions import Version, parse
 
 NATIVE_BODIES = native_bodies
@@ -110,12 +104,8 @@ COLOUR_MODE_1 = standard_queries.colour_mode_1
 COLOUR_SEGMENTS = standard_queries.colour_segments
 EARLY_GRADUAL_QUERY = standard_queries.gradual_early
 POWER_ON_QUERY_2 = standard_queries.power_on_behaviour_2
-BLUE, CYAN, GREEN, ORANGE, RED, VIOLET, YELLOW = _BLUE, _CYAN, _GREEN, _ORANGE, _RED, _VIOLET, _YELLOW
-MUSIC_PALETTE = _MUSIC_PALETTE
-NO_COLOUR = _NO_COLOUR
 BrightnessRegister = _BrightnessRegister
 KelvinRange = _KelvinRange
-MusicParameterSpec = _MusicParameterSpec
 PaintSpec = _PaintSpec
 PaletteFamily = _PaletteFamily
 PaletteSpec = _PaletteSpec
@@ -204,13 +194,6 @@ STANDARD_EFFECTS: Mapping[EffectKind, EffectRoute] = MappingProxyType(
         EffectKind.LAYERED: LAYERED_ROUTE,
     }
 )
-# Effect Studio's categories, each offered where the lamp takes one of its kinds.
-STUDIO_CATEGORIES = {
-    EffectKind.PAINTED: "effects",
-    EffectKind.PALETTE: "effects",
-    EffectKind.PALETTE_COMBINED: "multi_layered",
-    EffectKind.LAYERED: "advanced",
-}
 
 
 class VideoSetting(StrEnum):
@@ -648,248 +631,6 @@ class DreamView:
 
 
 @dataclass(frozen=True)
-class MusicPreset:
-    """What a music mode is uploaded with before it starts: its palette and its settings, each named as the music
-    body's schema names that mode's fields."""
-
-    palette: tuple[Rgb, ...]
-    settings: Mapping[str, int | Rgb]
-
-
-@dataclass(frozen=True)
-class MusicMode:
-    slug: str
-    code: int
-    preset: MusicPreset | None = None
-    default_sensitivity: int | None = None  # None: Music.sensitivity
-    colour_modes: tuple[Literal["auto", "specified"], ...] = ("auto", "specified")
-    default_colour_mode: Literal["auto", "specified"] | None = "auto"
-    supports_calm: bool = False
-    parameters: Mapping[str, MusicParameterSpec] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        if self.preset is not None:
-            object.__setattr__(self, "colour_modes", ())
-            object.__setattr__(self, "default_colour_mode", None)
-
-
-# The music modes of the standard language, and the unified RGBIC strip presets scaled to an IC count.
-STANDARD_MUSIC_MODES = (
-    MusicMode("energetic", 0x05, colour_modes=(), default_colour_mode=None),
-    MusicMode("rhythm", 0x03, supports_calm=True),
-    MusicMode("spectrum", 0x04),
-    MusicMode("rolling", 0x06),
-)
-_RGBIC_LONG_STRIP_LIGHTS = 30
-
-
-@dataclass(frozen=True)
-class Music:
-    modes: tuple[MusicMode, ...]
-    sensitivity_max: int = 99
-    sensitivity_default: int | None = None  # what a mode starts with when none is asked for; None: the maximum
-
-    @property
-    def sensitivity(self) -> int:
-        return self.sensitivity_max if self.sensitivity_default is None else self.sensitivity_default
-
-
-def rgbic_music(lights: int) -> Music:
-    """The standard and companion music modes of the unified RGBIC strip screen, scaled to its IC count."""
-    long = lights >= _RGBIC_LONG_STRIP_LIGHTS
-    piano_keys = 15 if long else max(1, (lights * 3) // 4)
-    piano_off_min = 1 if long else max(1, (lights + 3) // 4)
-    return Music(
-        modes=(
-            *STANDARD_MUSIC_MODES,
-            MusicMode(
-                "separation",
-                0x32,
-                MusicPreset(MUSIC_PALETTE, {"point": 3, "gradient": 0, "speed": 99 if long else 97}),
-            ),
-            MusicMode(
-                "hopping",
-                0x33,
-                MusicPreset(
-                    MUSIC_PALETTE,
-                    {
-                        "background": NO_COLOUR,
-                        "rel_brightness": 25,
-                        "speed": 98,
-                        "piece_length_min": 1,
-                        "piece_length_max": 3,
-                        "piece_count_min": max(1, (lights * 6 + 49) // 50),
-                        "piece_count_max": max(1, (lights * 2 + 4) // 5),
-                    },
-                ),
-            ),
-            MusicMode(
-                "piano_keys",
-                0x34,
-                MusicPreset(
-                    MUSIC_PALETTE,
-                    {
-                        "gradient": 0,
-                        "key_count": piano_keys,
-                        "speed": 35 if lights > _RGBIC_LONG_STRIP_LIGHTS else 10,
-                        "off_minimum": piano_off_min,
-                        "off_maximum": max(piano_off_min, piano_keys // 2),
-                    },
-                ),
-            ),
-            MusicMode(
-                "fountain",
-                0x35,
-                MusicPreset(
-                    MUSIC_PALETTE,
-                    {
-                        "start_point": 1,
-                        "piece_len": 2 if long else 1,
-                        "piece_num": max(1, (lights + 9) // 10 if long else lights // 4),
-                        "speed": 85 if long else 80,
-                    },
-                ),
-            ),
-            MusicMode(
-                "day_and_night",
-                0x37,
-                MusicPreset(
-                    MUSIC_PALETTE,
-                    {"piece_count": 7 if long else max(1, lights // 2), "speed": 20, "gradient": 0},
-                ),
-            ),
-            MusicMode(
-                "bloom",
-                0x30,
-                MusicPreset(MUSIC_PALETTE, {"no_rhythm_speed": 10, "rhythm_speed": 80}),
-                supports_calm=True,
-            ),
-            MusicMode(
-                "shiny",
-                0x31,
-                MusicPreset(MUSIC_PALETTE, {"minimum_brightness": 5, "maximum_brightness": 100, "speed": 10}),
-                supports_calm=True,
-            ),
-        )
-    )
-
-
-class IdentityValue(StrEnum):
-    """What the lamp is: its versions, read from it, and its advertised protocol ID, which rules depend on; and the
-    lights it counts installed, which set its segments (`SegmentLayout`)."""
-
-    FIRMWARE = "firmware"
-    HARDWARE = "hardware"
-    WIFI_FIRMWARE = "wifi_firmware"
-    WIFI_HARDWARE = "wifi_hardware"
-    PROTOCOL_ID = "protocol_id"
-    PHYSICAL_IC_COUNT = "physical_ic_count"
-
-    @property
-    def described(self) -> str:
-        if self is IdentityValue.PROTOCOL_ID:
-            return "protocol ID"
-        if self is IdentityValue.PHYSICAL_IC_COUNT:
-            return "installed light count"
-        return f"{self.replace('wifi_', 'Wi-Fi ').replace('_', ' ')} version"
-
-
-_VERSIONS = (IdentityValue.FIRMWARE, IdentityValue.HARDWARE, IdentityValue.WIFI_FIRMWARE, IdentityValue.WIFI_HARDWARE)
-
-
-@dataclass(frozen=True)
-class Seen:
-    """What the lamp reported: its versions, and its protocol ID once an advertisement has been seen."""
-
-    firmware: Version | None
-    hardware: Version | None
-    protocol_id: ProtocolId | None  # None: the lamp advertises none
-    advertised: bool  # whether an advertisement has been seen, so `protocol_id` is known
-    wifi_firmware: Version | None = None
-    wifi_hardware: Version | None = None
-
-
-@dataclass(frozen=True)
-class When:
-    """One alternative of a case: every condition given must hold."""
-
-    firmware_at_least: str | None = None
-    hardware_at_least: str | None = None
-    _: KW_ONLY
-    hardware_below: str | None = None  # with hardware_at_least, one hardware family
-    protocol_ids: frozenset[ProtocolId] | None = None  # the protocol ID is one of these
-    firmware_one_of: frozenset[str] | None = None
-    hardware_one_of: frozenset[str] | None = None
-    wifi_firmware_at_least: str | None = None
-    wifi_hardware_at_least: str | None = None
-    wifi_hardware_one_of: frozenset[str] | None = None
-
-    def _bounds(
-        self, seen: Seen
-    ) -> tuple[tuple[IdentityValue, Version | None, str | None, str | None, frozenset[str] | None], ...]:
-        """Each version with its lower bound, upper bound and allowed values."""
-        value = IdentityValue
-        return (
-            (value.FIRMWARE, seen.firmware, self.firmware_at_least, None, self.firmware_one_of),
-            (value.HARDWARE, seen.hardware, self.hardware_at_least, self.hardware_below, self.hardware_one_of),
-            (value.WIFI_FIRMWARE, seen.wifi_firmware, self.wifi_firmware_at_least, None, None),
-            (value.WIFI_HARDWARE, seen.wifi_hardware, self.wifi_hardware_at_least, None, self.wifi_hardware_one_of),
-        )
-
-    def uses(self) -> frozenset[IdentityValue]:
-        unseen = Seen(None, None, None, advertised=False)
-        versions = {name for name, _value, *bounds in self._bounds(unseen) if bounds != [None, None, None]}
-        return frozenset(versions | ({IdentityValue.PROTOCOL_ID} if self.protocol_ids is not None else set()))
-
-    def __post_init__(self) -> None:
-        unseen = Seen(None, None, None, advertised=False)
-        for _name, _value, least, below, one_of in self._bounds(unseen):
-            for version in (*filter(None, (least, below)), *(one_of or ())):
-                if parse(version) is None:
-                    raise ValueError(f"a rule names version {version!r}, which does not parse")
-
-    def holds(self, seen: Seen) -> bool:
-        """Whether every condition holds. A value the lamp has not reported holds none: setup waits for the required
-        values, so only an optional one (the Wi-Fi versions) can be missing, and its feature is then not offered."""
-        if self.protocol_ids is not None and (not seen.advertised or seen.protocol_id not in self.protocol_ids):
-            return False
-        for _name, value, least, below, one_of in self._bounds(seen):
-            if least is None and below is None and one_of is None:
-                continue
-            if value is None:
-                return False
-            if least is not None and value < parse(least):  # type: ignore[operator]
-                return False
-            if below is not None and value >= parse(below):  # type: ignore[operator]
-                return False
-            if one_of is not None and value not in {parse(version) for version in one_of}:
-                return False
-        return True
-
-
-@dataclass(frozen=True)
-class Case:
-    when: tuple[When, ...]  # any one alternative holding is enough
-    then: Mapping[str, Any]  # each facet this case gives (see `facet`); check.py proves the paths
-
-
-@dataclass(frozen=True)
-class Rule:
-    """The facets one reference check decides: the first case that holds applies, else `otherwise`."""
-
-    mirrors: str  # the reference check this copies, or the evidence for a labelled deviation
-    cases: tuple[Case, ...]
-    otherwise: Mapping[str, Any]
-
-    def uses(self) -> frozenset[IdentityValue]:
-        return frozenset().union(*(when.uses() for case in self.cases for when in case.when))
-
-    def outcome(self, seen: Seen) -> Mapping[str, Any]:
-        case = next((case for case in self.cases if any(when.holds(seen) for when in case.when)), None)
-        return self.otherwise if case is None else case.then
-
-
-@dataclass(frozen=True)
 class SegmentLayout:
     """How a lamp's segments follow from its reported physical light count: `lights_per_segment` lights each, rounded
     up unless `round_up` is false, at least one and up to `max_segments`. `factory_lights` preserves the uncut factory
@@ -945,12 +686,6 @@ class Model:
             for mode in self.music.modes
         )
         object.__setattr__(self, "music", replace(self.music, modes=modes))
-
-    @property
-    def studio_categories(self) -> frozenset[str]:
-        """Effect Studio's categories for the uploaded effects the lamp takes, besides scenes, music and native content
-        (whose categories come from the model's Studio templates)."""
-        return frozenset(STUDIO_CATEGORIES[kind] for kind in self.effects if kind in STUDIO_CATEGORIES)
 
     @property
     def restorable(self) -> bool:
@@ -1107,102 +842,114 @@ def _segment_layout(model: Model, layout: SegmentLayout, lights: int) -> Model:
     )
 
 
-def facet(owner: Any, path: str) -> Any:
-    """What a rule gives: a setting, a field of one (`scenes.scene_formats`), or whether a set holds a member or what
-    a mapping holds for a key, named by its value (`capabilities.segment_brightness`, `effects.layered`; None: no
-    entry)."""
-    name, _, rest = path.partition(".")
-    value = getattr(owner, name)
-    if not rest:
-        return value
-    if isinstance(value, frozenset):
-        return _member(owner, name, rest) in value
-    if isinstance(value, Mapping):
-        return value.get(_member(owner, name, rest))
-    return facet(value, rest)
-
-
-def _with(owner: Any, path: str, given: Any) -> Any:
-    name, _, rest = path.partition(".")
-    value = getattr(owner, name)
-    if not rest:
-        return replace(owner, **{name: given})
-    if isinstance(value, frozenset | Mapping):
-        member = _member(owner, name, rest)
-        if isinstance(value, frozenset):
-            return replace(owner, **{name: value | {member} if given else value - {member}})
-        kept = {key: entry for key, entry in value.items() if key != member}
-        return replace(owner, **{name: kept if given is None else kept | {member: given}})
-    return replace(owner, **{name: _with(value, rest, given)})
-
-
-def _member(owner: Any, name: str, value: str) -> Any:
-    """A set's member or a mapping's key, by its enum value."""
-    kind = get_args(get_type_hints(type(owner))[name])[0]
-    return kind(value)
-
-
-def _given(model: Model, outcomes: Iterable[Mapping[str, Any]]) -> Model:
-    for outcome in outcomes:
-        for path, value in outcome.items():
-            model = _with(model, path, value)
-    return model
-
-
-def required(model: Model) -> frozenset[IdentityValue]:
-    """The identity values setup waits for: the versions the model's connect reads require, and the protocol ID
-    where a rule names it."""
-    versions = {
-        IdentityValue(step.read.value)
-        for step in model.status.connect
-        if step.read in IDENTITY_READS and not step.optional
-    }
-    advertised = {IdentityValue.PROTOCOL_ID} if IdentityValue.PROTOCOL_ID in _uses(model) else set()
-    return frozenset(versions | advertised)
-
-
-def _uses(model: Model) -> frozenset[IdentityValue]:
-    return frozenset().union(*(rule.uses() for rule in model.rules))
-
-
-def any_identity(model: Model) -> Model:
-    """The model with what any of its identities shows: each control and part is an entity
-    whatever this lamp's identity."""
-    found = outcomes(model)
-    return replace(
-        model,
-        controls=frozenset().union(*(m.controls for m in found)),
-        parts=tuple({part.key: part for m in found for part in m.parts}.values()),
-    )
-
-
-_OUTCOMES: dict[int, tuple[Model, tuple[Model, ...]]] = {}  # each model held, so its id stays its own
-
-
-def outcomes(model: Model) -> tuple[Model, ...]:
-    """The model as each identity a lamp can have resolves it, once each, for whatever must cover any identity."""
-    if (cached := _OUTCOMES.get(id(model))) is None:
-        chosen: dict[tuple[int, ...], list[Mapping[str, Any]]] = {}
-        for seen in _samples(model):
-            picked = [rule.outcome(seen) for rule in model.rules]
-            chosen.setdefault(tuple(map(id, picked)), picked)
-        cached = _OUTCOMES[id(model)] = (model, tuple(_given(model, picked) for picked in chosen.values()))
-    return cached[1]
-
-
-def _samples(model: Model) -> Iterator[Seen]:
-    """One identity for each way the rules tell lamps apart: each version a rule names, the one just above an exact
-    one, the lowest, an optional version unreported, and each listed protocol ID or none."""
-    unseen = Seen(None, None, None, advertised=False)
-    points: dict[IdentityValue, set[Version | None]] = {value: {(0, 0, 0)} for value in _VERSIONS}
-    for when in (when for rule in model.rules for case in rule.cases for when in case.when):
-        for value, _seen, least, below, one_of in when._bounds(unseen):
-            points[value] |= {parse(version) for version in filter(None, (least, below))}
-            points[value] |= {
-                (*version[:2], version[2] + bump) for version in map(parse, one_of or ()) if version for bump in (0, 1)
-            }
-    for value in set(_VERSIONS) - required(model):
-        points[value].add(None)
-    firmware, hardware, wifi_firmware, wifi_hardware = (points[value] for value in _VERSIONS)
-    for found in product(firmware, hardware, (*model.protocol_ids, None), wifi_firmware, wifi_hardware):
-        yield Seen(found[0], found[1], found[2], True, found[3], found[4])
+__all__ = [
+    "ACK",
+    "BLUE",
+    "COLOUR_MODE_1",
+    "COLOUR_SEGMENTS",
+    "CONTROL_SPECS",
+    "CYAN",
+    "DEFAULT_BLANK_LAYER",
+    "DISPLAY_SETTING_READS",
+    "DIY_ROUTE",
+    "DREAMVIEW_READS",
+    "EARLY_COMMANDS",
+    "EARLY_GRADUAL_QUERY",
+    "GREEN",
+    "LAYERED_ROUTE",
+    "MUSIC_PALETTE",
+    "MUSIC_SELECTOR_0F",
+    "NATIVE_BODIES",
+    "NATIVE_BODY_SUBTYPE",
+    "NO_COLOUR",
+    "ORANGE",
+    "PART_CAPABILITIES",
+    "PHYSICAL_IC_PAINT",
+    "POWER_ON_QUERY_2",
+    "RED",
+    "STANDARD_CONFIRM",
+    "STANDARD_EFFECTS",
+    "STANDARD_MUSIC_MODES",
+    "STANDARD_PAINT",
+    "STANDARD_PALETTE",
+    "STANDARD_POLLED",
+    "STANDARD_READS",
+    "STATE_READS",
+    "VERSION_READS",
+    "VIDEO_MODE_SETTINGS",
+    "VIDEO_SETTING_READS",
+    "VIOLET",
+    "WHOLE_COLOUR",
+    "WHOLE_LIGHT_PALETTE",
+    "WIFI_VERSION_READS",
+    "YELLOW",
+    "BrightnessRegister",
+    "Capability",
+    "Case",
+    "Clock",
+    "ConnectRead",
+    "Control",
+    "ControlSpec",
+    "DreamView",
+    "EffectKind",
+    "EffectRoute",
+    "Evidence",
+    "IdentityValue",
+    "KelvinRange",
+    "Model",
+    "Music",
+    "MusicMode",
+    "MusicParameterSpec",
+    "MusicPreset",
+    "NativeFamily",
+    "NativePreset",
+    "NumberSpec",
+    "Pacing",
+    "PaintSpec",
+    "PaletteFamily",
+    "PaletteSpec",
+    "PaletteSubstyle",
+    "Part",
+    "PolledRead",
+    "ProtocolId",
+    "Queries",
+    "Read",
+    "Register",
+    "Reread",
+    "Rgb",
+    "Rule",
+    "Scene",
+    "SceneGeometry",
+    "SceneType",
+    "Scenes",
+    "Seen",
+    "SegmentLayout",
+    "SelectSpec",
+    "SensorSpec",
+    "StandardCommands",
+    "StandardStatus",
+    "Start",
+    "SwitchSpec",
+    "Transfer",
+    "Version",
+    "Video",
+    "VideoMode",
+    "VideoSetting",
+    "VideoSettings",
+    "When",
+    "WhiteBalanceGains",
+    "Writers",
+    "any_identity",
+    "brightness_percent",
+    "facet",
+    "outcomes",
+    "palette_families",
+    "parse",
+    "replace",
+    "required",
+    "resolve",
+    "rgbic_layered_presets",
+    "rgbic_music",
+    "scenes",
+    "segment_mask_lsb",
+]

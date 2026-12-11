@@ -4,8 +4,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ..models.authoring import MUSIC_PALETTE_MAX, check_music_parameters
 from ..models.catalogue import Scene
+from ..models.music import MUSIC_PALETTE_MAX, check_music_parameters
 from ..models.vocab import BlankScreenPolicy, Capability, EffectKind, EffectRoute, Model, outcomes
 from ..protocol.converters import PERCENT_MAX, Rgb
 from ..runtime import intents

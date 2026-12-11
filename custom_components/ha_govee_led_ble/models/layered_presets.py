@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from .authoring import STANDARD_PALETTE, Rgb
+from .authoring import STANDARD_PALETTE
+from .music import Rgb
 
 
 @dataclass(frozen=True)
