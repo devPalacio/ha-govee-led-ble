@@ -29,13 +29,13 @@ def advertisements(manufacturer_data: Mapping[int, bytes]) -> list[Any]:
     return [parsed for parsed in found if parsed is not None and parsed.magic == MAGIC]
 
 
-def read_advertisement(manufacturer_data: Mapping[int, bytes]) -> tuple[frozenset[ProtocolId], bool]:
-    """Every (type, code) pair and whether any `88 ec` record sets the encryption flag."""
+def read_advertisement(manufacturer_data: Mapping[int, bytes]) -> tuple[frozenset[ProtocolId], bool | None]:
+    """Every (type, code) pair and whether any `88 ec` record sets the encryption flag (None without such a record)."""
     records = advertisements(manufacturer_data)
     ids = frozenset(
         ProtocolId(parsed.protocol_type, parsed.protocol_code) for parsed in records if parsed.broadcast_version != 0
     )
-    return ids, any(parsed.encrypted for parsed in records)
+    return ids, any(parsed.encrypted for parsed in records) if records else None
 
 
 def protocol_ids(manufacturer_data: Mapping[int, bytes]) -> frozenset[ProtocolId]:

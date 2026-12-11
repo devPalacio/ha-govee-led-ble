@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from bleak.exc import BleakCharacteristicNotFoundError, BleakError
+from bleak.exc import BleakError
 
 from ..protocol.encryption import (
     ATT_WRITE_HEADER,
@@ -16,20 +16,18 @@ from ..protocol.encryption import (
     EncryptionScheme,
     EncryptionVersion,
     Handshake,
+    Marker,
     parse_marker,
 )
+from ..protocol.encryption_v1 import V1_SCHEME
 from ..protocol.encryption_v2 import V2_SCHEME
-from ..protocol.transport import ENCRYPTION_UUID
 
 _LOGGER = logging.getLogger(__name__)
-_SCHEMES: Mapping[int, EncryptionScheme] = {int(EncryptionVersion.v2): V2_SCHEME}
+_SCHEMES: Mapping[int, EncryptionScheme] = {int(EncryptionVersion.v1): V1_SCHEME, int(EncryptionVersion.v2): V2_SCHEME}
 
 
 class SessionReason(StrEnum):
-    MARKER_MISSING = "encryption_marker_missing"
-    MARKER_DISAGREES = "encryption_marker_disagrees"
     INVALID_MARKER = "invalid_marker"
-    UNSUPPORTED_VERSION = "unsupported_encryption_version"
     MTU_TOO_SMALL = "mtu_too_small"
     HANDSHAKE_FAILED = "handshake_failed"
     SESSION_NOT_READY = "session_not_ready"
@@ -45,10 +43,9 @@ class SessionError(BleakError):
 
 @dataclass
 class EncryptionLatch:
-    """Per-device facts retained in memory across reconnects, setup retries and reloads."""
+    """The encryption flag the lamp last declared, kept in memory across reconnects, setup retries and reloads."""
 
-    min_version: int = 0
-    marker_unresolved: bool = False
+    encrypted: bool = False
 
 
 class EncryptionSession:
@@ -60,6 +57,8 @@ class EncryptionSession:
         self._cipher: Cipher | None = None
         self._handshake: Handshake | None = None
         self._waiter: asyncio.Future[bytes] | None = None
+        self._held: list[bytes] = []
+        self._flag_decided = False
 
     @property
     def encrypted(self) -> bool:
@@ -69,42 +68,31 @@ class EncryptionSession:
     def min_mtu(self) -> int:
         return 0 if self._scheme is None else self._scheme.min_mtu
 
-    def observe_advertisement(self, *, encrypted: bool) -> bool:
-        """Record an advertisement and report whether an open plaintext session must close."""
-        if not encrypted:
+    def observe_advertisement(self, *, encrypted: bool | None) -> bool:
+        """Record an advertisement and report whether the session, open or opening on the old flag, must close."""
+        if encrypted is None or encrypted == self._latch.encrypted:
             return False
-        self._latch.min_version = max(self._latch.min_version, int(EncryptionVersion.v1))
-        return self.ready and not self.encrypted
+        self._latch.encrypted = encrypted
+        return self._flag_decided
 
-    def mark_reading(self) -> None:
+    def select(self, marker: bytes | None) -> None:
+        """Choose as the reference does: the marker's version when it is 1 or 2, otherwise v1 when the flag is set.
+
+        `marker` is None when the lamp has no marker characteristic."""
         self.reset()
-        self._latch.marker_unresolved = True
-
-    def select_absent(self) -> None:
-        self.reset()
-        if self._latch.marker_unresolved or self._latch.min_version > int(EncryptionVersion.plaintext):
-            raise SessionError(SessionReason.MARKER_MISSING) from BleakCharacteristicNotFoundError(ENCRYPTION_UUID)
-        self.ready = True
-
-    def select_marker(self, data: bytes) -> None:
-        self.reset()
-        try:
-            version = parse_marker(data)
-        except EncryptionError as err:
-            raise SessionError(SessionReason.INVALID_MARKER) from err
-        if version < self._latch.min_version:
-            raise SessionError(SessionReason.MARKER_DISAGREES)
-        self._latch.marker_unresolved = False
-        self._latch.min_version = version
-        if version == int(EncryptionVersion.plaintext):
-            self.ready = True
-            return
-        self._select_version(version)
-
-    def _select_version(self, version: int) -> None:
-        if (scheme := _SCHEMES.get(version)) is None:
-            raise SessionError(SessionReason.UNSUPPORTED_VERSION, str(version))
-        self._scheme = scheme
+        version, flag = Marker(int(EncryptionVersion.plaintext))
+        if marker is not None:
+            try:
+                version, flag = parse_marker(marker)
+            except EncryptionError as err:
+                raise SessionError(SessionReason.INVALID_MARKER) from err
+        if flag is not None:
+            self._latch.encrypted = flag
+        self._flag_decided = version not in _SCHEMES and flag is None
+        if version not in _SCHEMES:
+            version = int(EncryptionVersion.v1 if self._latch.encrypted else EncryptionVersion.plaintext)
+        self._scheme = _SCHEMES.get(version)
+        self.ready = self._scheme is None
 
     def begin_handshake(self, mtu: int) -> None:
         if (scheme := self._scheme) is None:
@@ -122,9 +110,15 @@ class EncryptionSession:
             self._waiter = None
             self.ready = True
             return None
+        self._held.clear()
         waiter: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
         self._waiter = waiter
         return request, waiter
+
+    def take_held(self) -> list[bytes]:
+        """Notifications that followed the final reply before the cipher was ready, decoded in arrival order."""
+        held, self._held = self._held, []
+        return [frame for raw in held if (frame := self.decode(raw)) is not None]
 
     def receive_handshake_reply(self, waiter: asyncio.Future[bytes], reply: bytes) -> None:
         if self._waiter is not waiter or (handshake := self._handshake) is None:
@@ -153,6 +147,9 @@ class EncryptionSession:
 
     def decode(self, frame: bytes) -> bytes | None:
         if not self.ready:
+            if self._waiter is not None and self._waiter.done():
+                self._held.append(frame)
+                return None
             if (
                 self._handshake is not None
                 and self._waiter is not None
@@ -180,3 +177,5 @@ class EncryptionSession:
         self._cipher = None
         self._handshake = None
         self._waiter = None
+        self._held = []
+        self._flag_decided = False

@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from kaitaistruct import KaitaiStructError
 
@@ -12,6 +12,7 @@ from .frame import parse_exact
 
 Encryption = load_generated_class("encryption", "Encryption")
 EncryptionVersion = Encryption.EncryptionVersion
+MarkerFormat = Encryption.MarkerFormat
 SCHEMA = Encryption()
 ATT_WRITE_HEADER = 3
 
@@ -52,12 +53,24 @@ class EncryptionScheme:
     start_handshake: Callable[[int], Handshake]
 
 
-def parse_marker(data: bytes) -> int:
-    """Encryption version declared by characteristic 2b12 (`0` when empty or not a marker format)."""
+class Marker(NamedTuple):
+    """What characteristic 2b12 declares. `flag` is the encryption flag a marker with the protocol ID also sets;
+    the reference keeps it with the advertisement's."""
+
+    version: int
+    flag: bool | None = None
+
+
+def parse_marker(data: bytes) -> Marker:
+    """An empty or unrecognised marker declares version 0."""
     if not data:
-        return int(EncryptionVersion.plaintext)
+        return Marker(int(EncryptionVersion.plaintext))
     try:
         marker = parse_exact(Encryption.Marker, data, root=SCHEMA)
     except KaitaiStructError, EOFError, ValueError:
         raise EncryptionError(EncryptionReason.INVALID_MARKER) from None
-    return int(EncryptionVersion.plaintext) if isinstance(marker.body, bytes) else int(marker.body.version)
+    if isinstance(marker.body, bytes):
+        return Marker(int(EncryptionVersion.plaintext))
+    version = int(marker.body.version)
+    flag = version > int(EncryptionVersion.plaintext) if marker.format == MarkerFormat.with_protocol_id else None
+    return Marker(version, flag)

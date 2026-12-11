@@ -21,6 +21,8 @@ from custom_components.ha_govee_led_ble.protocol.encryption import (
     EncryptionVersion,
     parse_marker,
 )
+from custom_components.ha_govee_led_ble.protocol.encryption_v1 import HANDSHAKE_KEY as V1_HANDSHAKE_KEY
+from custom_components.ha_govee_led_ble.protocol.encryption_v1 import HandshakeStep, v1_transform
 from custom_components.ha_govee_led_ble.protocol.encryption_v2 import (
     HANDSHAKE_KEY,
     HANDSHAKE_MAGIC,
@@ -36,7 +38,7 @@ from custom_components.ha_govee_led_ble.protocol.encryption_v2 import (
     open_frame,
     seal,
 )
-from custom_components.ha_govee_led_ble.protocol.frame import child, parse, schema_root, serialize
+from custom_components.ha_govee_led_ble.protocol.frame import child, parse, schema_root, serialize, serialize_frame
 from custom_components.ha_govee_led_ble.protocol.transport import (
     A1_PREFIX,
     A1_UPLOAD,
@@ -58,6 +60,10 @@ from tests.lamps import SYNTHETIC_MODELS
 
 ADDRESS = "AA:BB:CC:DD:EE:FF"
 OTA_SERVICE_UUID = "00010203-0405-0607-0809-0a0b0c0d1912"
+V1_SESSION_KEY = bytes(range(0x10, 0x20))
+HandshakeAction = Literal[
+    "accepted", "corrupt", "unanswered", "drop", "reply_then_drop", "stray_then_accepted", "repeat_confirm"
+]
 WHITE = (255, 255, 255)
 Domain = Query.Domain
 HARDWARE_PREFIX = b"\x03"  # standard_status.ksy hardware_version_body
@@ -179,10 +185,11 @@ class Lamp:
         self.uploads: Literal["accepted", "refused", "unanswered"] = "accepted"  # how it answers a finished upload
         self.fail: dict[str, BaseException] = {}  # "notify", "read" or "write" -> error
         self.marker = speaks.marker
+        self.encryption: int | None = None  # the version it speaks; None speaks what its marker declares
         self.mtu_size = 512
         self.acquired_mtu: int | None = None
         self.marker_action: list[Literal["normal", "stall", "drop"]] = []
-        self.handshake: list[Literal["accepted", "corrupt", "unanswered", "drop", "reply_then_drop"]] = []
+        self.handshake: list[HandshakeAction] = []
         self.disconnect_gate: asyncio.Event | None = None
         self.camera: dict[int, int] = dict.fromkeys(_CAMERA_REGISTERS, 0) | {Domain.camera_status: HEALTHY}
         self.white_balance = AUTO_GAINS
@@ -441,6 +448,7 @@ class FakeClient(MockBleakClient):  # type: ignore[misc]
         self._mtu_size: Any = self.lamp.mtu_size
         self.raw_written: list[bytes] = []
         self.cipher: tuple[bytes, bytes, bytes] | None = None
+        self.v1_key: bytes | None = None  # set once a v1 handshake confirms
         self.disconnect_started = asyncio.Event()
         self._in_counter = 0
         self._out_counter = 1
@@ -502,7 +510,16 @@ class FakeClient(MockBleakClient):  # type: ignore[misc]
             raise error
         raw = bytes(data)
         self.raw_written.append(raw)
-        if self.lamp.marker is not None and parse_marker(self.lamp.marker) == EncryptionVersion.v2:
+        version = self.lamp.encryption
+        if version is None:
+            version = parse_marker(self.lamp.marker).version if self.lamp.marker is not None else 0
+        if version == EncryptionVersion.v1:
+            if self.v1_key is None:
+                self._accept_v1_handshake(raw)
+                return
+            self.lamp.handle(self, v1_transform(raw, self.v1_key, encrypt=False))
+            return
+        if version == EncryptionVersion.v2:
             if self.cipher is None:
                 if is_v2_handshake(raw):
                     self._accept_handshake(raw)
@@ -546,6 +563,30 @@ class FakeClient(MockBleakClient):  # type: ignore[misc]
         if action == "reply_then_drop":
             self.lost(self)
 
+    def _accept_v1_handshake(self, raw: bytes) -> None:
+        request = parse(Encryption.V1Request, v1_transform(raw, V1_HANDSHAKE_KEY, encrypt=False), root=SCHEMA)
+        action = self.lamp.handshake[0] if self.lamp.handshake else "accepted"
+        if action == "unanswered":
+            self.lamp.handshake[:1] = []
+            self.raw_notify(frame(REPORT_PREFIX, *LIGHT_STATUS, 0))
+            return
+        if action == "stray_then_accepted":
+            self.raw_notify(frame(REPORT_PREFIX, *LIGHT_STATUS, 0))
+        reply = child(Encryption.V1Reply, SCHEMA)
+        reply.magic, reply.step = SCHEMA.v1_handshake_magic, request.step
+        if request.step == HandshakeStep.session_key:
+            reply.body = child(Encryption.V1SessionKey, reply)
+            reply.body.key, reply.body.unknown_padding = V1_SESSION_KEY, b"\x00"
+        else:
+            reply.body = bytes(range(17))
+        sealed = v1_transform(serialize_frame(reply), V1_HANDSHAKE_KEY, encrypt=True)
+        self.raw_notify(sealed)
+        if request.step == HandshakeStep.confirm:
+            self.lamp.handshake[:1] = []
+            self.v1_key = V1_SESSION_KEY
+            if action == "repeat_confirm":
+                self.raw_notify(sealed)
+
     def next_out_counter(self) -> int:
         counter = self._out_counter
         self._out_counter += 1
@@ -561,6 +602,8 @@ class FakeClient(MockBleakClient):  # type: ignore[misc]
         if self.cipher is not None:
             data = seal(data, self.cipher[1], self.cipher[2], self._out_counter)
             self._out_counter += 1
+        elif self.v1_key is not None:
+            data = v1_transform(data, self.v1_key, encrypt=True)
         self.raw_notify(data)
 
 

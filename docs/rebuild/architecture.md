@@ -223,7 +223,7 @@ Small components, each owning one thing, behind one thin `DataUpdateCoordinator`
 
 | Component | Owns |
 |---|---|
-| `Link` | HA Bluetooth device lookup, `bleak-retry-connector`, hold/release, notify subscription, versioned session encryption (`v2` implemented, minimum version latched per device from advertisements and characteristic `2b12`) |
+| `Link` | HA Bluetooth device lookup, `bleak-retry-connector`, hold/release, notify subscription, versioned session encryption (`v1` and `v2`, chosen as the reference does from characteristic `2b12` and the encryption flag last advertised) |
 | `Identity` | Gathering the lamp's identity (§3.1) from advertisements and replies; whether the values setup needs are in |
 | `DeviceState` | Per-field `observed` and `requested` values with confirmation status; last observed static baseline |
 | `Commands` | Turns a request into validated frames and waits for the required evidence. When requests queue for the same control, only the latest is sent. Tracks who last requested a change so a newer Apply or light command can take over from Live. Reads back other values the write may have changed, and reports whether the lamp confirmed the requested values. |

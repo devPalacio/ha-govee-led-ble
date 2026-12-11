@@ -11,7 +11,19 @@ enums:
   v2_handshake_kind:
     0: response
     1: request
+  marker_format:
+    1: version_only
+    2: with_protocol_id
+  v1_handshake_step:
+    1: session_key
+    2: confirm
 instances:
+  v1_handshake_magic:
+    value: 0xe7
+  v1_key_size:
+    value: 16
+  v1_random_size:
+    value: 17
   v2_handshake_magic:
     value: '[0xe7, 0x11].as<bytes>'
   v2_iv_key_size:
@@ -31,13 +43,14 @@ types:
     seq:
       - id: format
         type: u1
+        enum: marker_format
       - id: body
         size-eos: true
         type:
           switch-on: format
           cases:
-            1: marker_format_1
-            2: marker_format_2
+            'marker_format::version_only': marker_format_1
+            'marker_format::with_protocol_id': marker_format_2
   marker_format_1:
     seq:
       - id: version
@@ -55,6 +68,42 @@ types:
       - id: protocol_code
         type: u1
       - id: unknown_tail
+        size-eos: true
+  v1_request:
+    doc: A handshake request before the communication key encrypts it.
+    seq:
+      - id: magic
+        type: u1
+        valid: _root.v1_handshake_magic
+      - id: step
+        type: u1
+        enum: v1_handshake_step
+      - id: random
+        size: _root.v1_random_size
+      - id: checksum
+        type: u1
+  v1_reply:
+    doc: A handshake reply after the communication key decrypts it.
+    seq:
+      - id: magic
+        type: u1
+        valid: _root.v1_handshake_magic
+      - id: step
+        type: u1
+        enum: v1_handshake_step
+      - id: body
+        size: _root.v1_random_size
+        type:
+          switch-on: step
+          cases:
+            'v1_handshake_step::session_key': v1_session_key
+      - id: checksum
+        type: u1
+  v1_session_key:
+    seq:
+      - id: key
+        size: _root.v1_key_size
+      - id: unknown_padding
         size-eos: true
   v2_handshake_prefix:
     seq:

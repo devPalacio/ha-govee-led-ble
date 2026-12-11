@@ -1,4 +1,4 @@
-"""Authenticated v2 BLE sessions, downgrade latches and fail-closed errors at the runtime and HA boundaries."""
+"""Choosing v1, v2 or plaintext as the reference does, and fail-closed errors at the runtime and HA boundaries."""
 
 import asyncio
 from dataclasses import replace
@@ -16,8 +16,11 @@ from pytest_homeassistant.components.bluetooth import inject_bluetooth_service_i
 
 from custom_components.ha_govee_led_ble.const import CONF_CONNECTION_MODE, CONNECTION_MODE_HOLD
 from custom_components.ha_govee_led_ble.models.vocab import Capability
-from custom_components.ha_govee_led_ble.protocol.encryption_v2 import HANDSHAKE_MAGIC, seal
+from custom_components.ha_govee_led_ble.protocol.encryption_v1 import HANDSHAKE_KEY as V1_HANDSHAKE_KEY
+from custom_components.ha_govee_led_ble.protocol.encryption_v1 import V1_SCHEME, v1_transform
+from custom_components.ha_govee_led_ble.protocol.encryption_v2 import HANDSHAKE_MAGIC, V2_SCHEME, seal
 from custom_components.ha_govee_led_ble.protocol.transport import REPORT_PREFIX
+from custom_components.ha_govee_led_ble.runtime.encryption import EncryptionLatch, EncryptionSession
 from tests.conftest import call, setup_loaded
 from tests.fake_lamp import ADDRESS, Speaks, frame, lamp_for
 from tests.lamps import SYNTHETIC_MODELS
@@ -37,13 +40,64 @@ V1_MARKER = b"\x01\x01\x00\x00"
 PLAIN_MARKER = b"\x01\x00\x00\x00"
 
 
+POWER_ON = bytes.fromhex("3301010000000000000000000000000000000033")
+FORMAT_2_V0 = b"\x02\x00\x01\x00\x03\x01"
+FORMAT_2_V2 = b"\x02\x02\x01\x00\x03\x01"
+
+
+@pytest.mark.parametrize(
+    ("flag", "marker", "chosen", "flag_after", "closes_on_flip"),
+    [
+        pytest.param(False, None, None, False, True, id="no-marker-unflagged-plaintext"),
+        pytest.param(True, None, V1_SCHEME, True, True, id="no-marker-flagged-v1"),
+        pytest.param(True, PLAIN_MARKER, V1_SCHEME, True, True, id="format-1-v0-follows-flag"),
+        pytest.param(True, b"\x01\x03\x00\x00", V1_SCHEME, True, True, id="unknown-version-follows-flag"),
+        pytest.param(True, b"\x00\x02\x00\x00", V1_SCHEME, True, True, id="unknown-format-follows-flag"),
+        pytest.param(False, V1_MARKER, V1_SCHEME, False, False, id="v1-marker"),
+        pytest.param(False, V2_MARKER, V2_SCHEME, False, False, id="v2-marker"),
+        pytest.param(True, V2_MARKER, V2_SCHEME, True, False, id="v2-marker-over-flag"),
+        pytest.param(True, FORMAT_2_V0, None, False, False, id="format-2-v0-clears-flag"),
+        pytest.param(False, FORMAT_2_V2, V2_SCHEME, True, False, id="format-2-v2-sets-flag"),
+    ],
+)
+def test_selection_follows_the_reference(flag, marker, chosen, flag_after, closes_on_flip) -> None:
+    latch = EncryptionLatch(encrypted=flag)
+    session = EncryptionSession(ADDRESS, latch)
+    session.select(marker)
+    assert session.ready is (chosen is None)
+    assert session.min_mtu == (0 if chosen is None else chosen.min_mtu)
+    assert latch.encrypted is flag_after
+    assert session.observe_advertisement(encrypted=None) is False
+    assert session.observe_advertisement(encrypted=flag_after) is False
+    assert session.observe_advertisement(encrypted=not flag_after) is closes_on_flip
+
+
+async def test_frames_after_the_final_reply_wait_for_the_cipher_and_drop_one_repeat() -> None:
+    session = EncryptionSession(ADDRESS, EncryptionLatch())
+    session.select(V1_MARKER)
+    session.begin_handshake(23)
+    key = bytes(range(0x10, 0x20))
+    replies = (bytes.fromhex("e701") + key + bytes(2), bytes.fromhex("e702") + bytes(18))
+    for plain in replies:
+        step = session.next_handshake_step()
+        assert step is not None
+        reply = v1_transform(plain, V1_HANDSHAKE_KEY, encrypt=True)
+        assert session.decode(reply) is None
+        if plain is replies[-1]:
+            session.decode(reply)
+            session.decode(v1_transform(POWER_ON, key, encrypt=True))
+        session.receive_handshake_reply(step[1], await step[1])
+    assert session.next_handshake_step() is None
+    assert session.take_held() == [POWER_ON]
+
+
 def _speaks(*, advertised: dict[int, bytes] | None = None, marker: bytes | None = None) -> Speaks:
     base = lamp_for(MODEL.sku)
     return replace(base, advertised=ENCRYPTED_ADV if advertised is None else advertised, marker=marker)
 
 
 @pytest.mark.parametrize("lamp", [_speaks(advertised=PLAINTEXT_ADV, marker=None)], indirect=True)
-async def test_service_reconnect_latches_v2_across_reload_and_clears_stale_cache(hass, lamp, setup_entry) -> None:
+async def test_each_connect_follows_the_marker_it_reads(hass, lamp, setup_entry) -> None:
     entry = await setup_entry(MODEL.sku)
     assert entry.state is ConfigEntryState.LOADED
     lamp.clients[-1].lost(lamp.clients[-1])
@@ -54,14 +108,6 @@ async def test_service_reconnect_latches_v2_across_reload_and_clears_stale_cache
     assert state.state == STATE_ON
     assert state.attributes["brightness"] == round(40 * 255 / 100)
     assert lamp.clients[-1].cipher is not None
-
-    lamp.marker = None
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    reloaded = hass.config_entries.async_get_entry(entry.entry_id)
-    assert reloaded is not None and reloaded.state is ConfigEntryState.SETUP_RETRY
-    assert lamp.clients[-1].cache_cleared
-    assert lamp.clients[-1].raw_written == []
 
 
 @pytest.mark.parametrize("lamp", [_speaks(marker=V2_MARKER)], indirect=True)
@@ -92,49 +138,24 @@ async def test_valid_encrypted_reports_apply_while_unauthenticated_and_replayed_
 
 
 @pytest.mark.parametrize(
-    ("lamp", "clears_cache"),
+    "lamp",
     [
-        pytest.param(_speaks(marker=None), True, id="missing-marker"),
-        pytest.param(_speaks(marker=PLAIN_MARKER), False, id="plaintext-marker-disagrees"),
-        pytest.param(_speaks(marker=b"\x00\x00\x00\x00"), False, id="non-marker-disagrees-when-encrypted"),
-        pytest.param(_speaks(advertised=PLAINTEXT_ADV, marker=b"\x02\x02\x01"), False, id="truncated-v2-marker"),
-        pytest.param(_speaks(advertised=PLAINTEXT_ADV, marker=V1_MARKER), False, id="unsupported-v1"),
+        pytest.param(_speaks(advertised=PLAINTEXT_ADV, marker=b"\x02\x02\x01"), id="truncated-format-2"),
+        pytest.param(_speaks(marker=b"\x01"), id="truncated-format-1"),
     ],
-    indirect=["lamp"],
+    indirect=True,
 )
-async def test_failed_encryption_selection_blocks_setup_and_writes_nothing(
-    hass, lamp, clears_cache: bool, setup_entry
-) -> None:
+async def test_truncated_marker_blocks_setup_and_writes_nothing(hass, lamp, setup_entry) -> None:
     entry = await setup_entry(MODEL.sku)
     assert entry.state is ConfigEntryState.SETUP_RETRY
-    assert lamp.clients[-1].cache_cleared is clears_cache
-    assert [packet for client in lamp.clients for packet in client.raw_written] == []
-
-    lamp.marker = None
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    reloaded = hass.config_entries.async_get_entry(entry.entry_id)
-    assert reloaded is not None and reloaded.state is ConfigEntryState.SETUP_RETRY
-    assert lamp.clients[-1].cache_cleared
     assert [packet for client in lamp.clients for packet in client.raw_written] == []
 
 
 @pytest.mark.parametrize("lamp", [_speaks(advertised=PLAINTEXT_ADV, marker=V2_MARKER)], indirect=True)
-async def test_marker_read_error_prevents_plaintext_fallback_when_characteristic_vanishes(
-    hass, lamp, setup_entry
-) -> None:
+async def test_marker_read_error_fails_the_connect_without_falling_back(hass, lamp, setup_entry) -> None:
     lamp.fail["read"] = BleakError("read failed")
     entry = await setup_entry(MODEL.sku)
     assert entry.state is ConfigEntryState.SETUP_RETRY
-    assert lamp.clients[-1].raw_written == []
-
-    lamp.fail.pop("read")
-    lamp.marker = None
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-    reloaded = hass.config_entries.async_get_entry(entry.entry_id)
-    assert reloaded is not None and reloaded.state is ConfigEntryState.SETUP_RETRY
-    assert lamp.clients[-1].cache_cleared
     assert lamp.clients[-1].raw_written == []
 
 
@@ -143,6 +164,7 @@ async def test_marker_read_error_prevents_plaintext_fallback_when_characteristic
     [
         pytest.param(_speaks(advertised={}, marker=PLAIN_MARKER), id="explicit-v0-marker"),
         pytest.param(_speaks(advertised={}, marker=b"\x00\x00\x00\x00"), id="non-marker-bytes-without-88ec"),
+        pytest.param(_speaks(marker=b"\x02\x00\x01\x00\x03\x01"), id="format-2-v0-overrides-encrypted-flag"),
     ],
     indirect=True,
 )
@@ -153,16 +175,13 @@ async def test_plaintext_lamps_ignore_ota_2b12_and_accept_non_marker_payloads(ha
     assert state.state == STATE_ON
 
 
-@pytest.mark.parametrize("new_marker", [PLAIN_MARKER, V1_MARKER], ids=["to-plaintext", "to-v1"])
 @pytest.mark.parametrize("lamp", [_speaks(advertised=PLAINTEXT_ADV, marker=V2_MARKER)], indirect=True)
-async def test_downgrade_refusal_translates_service_and_poll_errors_cleanly(
-    hass, lamp, new_marker: bytes, setup_entry
-) -> None:
+async def test_failed_reconnect_translates_service_and_poll_errors_cleanly(hass, lamp, setup_entry) -> None:
     await setup_loaded(setup_entry, MODEL)
     lamp.clients[-1].lost(lamp.clients[-1])
     await hass.async_block_till_done()
 
-    lamp.marker = new_marker
+    lamp.marker = b"\x02\x02\x01"
     before = len(lamp.clients)
     with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call("light", "turn_on", {"entity_id": ENTITY}, blocking=True)
@@ -255,3 +274,25 @@ async def test_stalls_and_mid_connect_disconnects_recover_on_reload(
     await hass.async_block_till_done()
     reloaded = hass.config_entries.async_get_entry(entry.entry_id)
     assert reloaded is not None and reloaded.state is ConfigEntryState.LOADED
+
+
+@pytest.mark.parametrize(
+    ("lamp", "speaks", "handshake"),
+    [
+        pytest.param(_speaks(marker=V1_MARKER), None, ["stray_then_accepted"], id="v1-marker-with-stray"),
+        pytest.param(_speaks(marker=PLAIN_MARKER), 1, ["repeat_confirm"], id="flag-with-v0-marker-repeats-confirm"),
+        pytest.param(_speaks(marker=None), 1, [], id="flag-without-marker"),
+    ],
+    indirect=["lamp"],
+)
+async def test_v1_lamps_connect_and_round_trip_encrypted_frames(hass, lamp, speaks, handshake, setup_entry) -> None:
+    lamp.encryption = speaks
+    lamp.handshake = list(handshake)
+    lamp.power, lamp.brightness = True, 80
+    await setup_loaded(setup_entry, MODEL)
+    assert lamp.clients[-1].v1_key is not None
+
+    state = await call(hass, ENTITY, brightness_pct=40)
+    assert state.state == STATE_ON
+    assert state.attributes["brightness"] == round(40 * 255 / 100)
+    assert lamp.brightness == 40

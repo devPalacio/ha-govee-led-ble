@@ -28,8 +28,9 @@ Migration from master is deferred and no model carries any of it: see [migration
   format-2 protocol ID marker, Bluetooth-name rule conditions, user-configured values, protocol type or code
   ranges, same-family firmware and hardware, and tests for whether a value is known.
   `Model.protocol_id_names` already filters which names may supply an advertised protocol ID.
-- **Version 1 session encryption and factory-encryption SKU seeding are not built.** H60B2, H61F5 and H70C2 need
-  version 1 when migrated.
+- **The encryption flag comes from advertisements and markers only.** The reference also sets it from the cloud
+  and a server SKU list, and keeps it across restarts. We keep it only in memory, so a lamp that advertises no
+  flag and declares no version 1 or 2 marker connects as plaintext until it advertises the flag again.
 - **There is no scene catalogue refresh tool.**
 - **A model master never shipped fails `test_every_model_has_a_baseline`** in `tests/models/test_baseline.py`
   until the baseline is retired.
@@ -62,6 +63,8 @@ Migration from master is deferred and no model carries any of it: see [migration
   or disconnect existing members. It cannot build, clear or delete a group: adding a member needs a command version
   only the cloud supplies. Remove member lamps from Home Assistant to avoid competing for their connections.
 - **Turning sound effects off is accepted on a lamp without that feature.** Off is already its behaviour.
+- **A version 1 handshake step is not retried within a connection.** The reference retries a step up to three
+  times, 300 ms apart; we fail the connection and rely on reconnecting.
 
 ## Hardware evidence and limits
 

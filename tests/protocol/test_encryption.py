@@ -1,4 +1,4 @@
-"""Advertisement bitfields, characteristic 2b12 markers and v2 AES-GCM framing against fixed vectors."""
+"""Advertisement bitfields, characteristic 2b12 markers and v1 and v2 framing against fixed vectors."""
 
 import pytest
 
@@ -6,7 +6,17 @@ from custom_components.ha_govee_led_ble.protocol.advertisement import protocol_i
 from custom_components.ha_govee_led_ble.protocol.encryption import (
     EncryptionError,
     EncryptionReason,
+    Marker,
     parse_marker,
+)
+from custom_components.ha_govee_led_ble.protocol.encryption_v1 import HANDSHAKE_KEY as V1_HANDSHAKE_KEY
+from custom_components.ha_govee_led_ble.protocol.encryption_v1 import HandshakeStep as V1Step
+from custom_components.ha_govee_led_ble.protocol.encryption_v1 import (
+    V1Cipher,
+    V1Handshake,
+    build_v1_request,
+    open_v1_reply,
+    v1_transform,
 )
 from custom_components.ha_govee_led_ble.protocol.encryption_v2 import (
     build_v2_request,
@@ -32,6 +42,10 @@ EXPECTED_RESPONSE = bytes.fromhex(
 EXPECTED_SEALED_FRAME = bytes.fromhex(
     "00000001dcba67b606f979922c3baa02bdde596c3b8a4994a8139075c7ced7bc27a64430477970b6"
 )
+V1_SESSION_KEY = bytes(range(0x10, 0x20))
+V1_REQUEST = bytes.fromhex("4d59159c56527d09941c0344c948c99166e150a9")  # e7 01, random 00..10, checksum f6
+V1_KEY_REPLY = bytes.fromhex("2a66e4d3367c78e244591c6a1c9f3d1176f140b9")  # e7 01, V1_SESSION_KEY, 00, checksum
+V1_POWER_ON_FRAME = bytes.fromhex("d7c94bb5254c7e1aabf9db93f0e760634bb000ff")
 
 
 def test_advertisement_bitfields_separate_encryption_and_protocol_id() -> None:
@@ -40,23 +54,24 @@ def test_advertisement_bitfields_separate_encryption_and_protocol_id() -> None:
     assert protocol_ids({0x8843: bytes.fromhex("ec00030100")}) == frozenset({(3, 1)})
     assert read_advertisement({0x8840: bytes.fromhex("ec000301")}) == (frozenset(), True)
     assert read_advertisement({0x8800: bytes.fromhex("ec000301")}) == (frozenset(), False)
-    assert read_advertisement({0x8843: b"\xec"}) == (frozenset(), False)
-    assert read_advertisement({}) == (frozenset(), False)
+    assert read_advertisement({0x8843: b"\xec"}) == (frozenset(), None)
+    assert read_advertisement({}) == (frozenset(), None)
 
 
 @pytest.mark.parametrize(
     ("payload", "expected"),
     [
-        pytest.param(b"", 0, id="empty"),
-        pytest.param(b"\x00\x02\x00\x00", 0, id="unrecognised-format"),
-        pytest.param(b"\xff\x01\x02", 0, id="legacy-bytes"),
-        pytest.param(b"\x01\x00\x00\x00", 0, id="format-1-plaintext"),
-        pytest.param(b"\x01\x01\x00\x00", 1, id="format-1-v1"),
-        pytest.param(b"\x01\x02\x00\x00", 2, id="format-1-v2"),
-        pytest.param(b"\x02\x02\x01\x00\x03\x01", 2, id="format-2-v2"),
+        pytest.param(b"", Marker(0), id="empty"),
+        pytest.param(b"\x00\x02\x00\x00", Marker(0), id="unrecognised-format"),
+        pytest.param(b"\xff\x01\x02", Marker(0), id="legacy-bytes"),
+        pytest.param(b"\x01\x00\x00\x00", Marker(0), id="format-1-plaintext"),
+        pytest.param(b"\x01\x01\x00\x00", Marker(1), id="format-1-v1"),
+        pytest.param(b"\x01\x02\x00\x00", Marker(2), id="format-1-v2"),
+        pytest.param(b"\x02\x02\x01\x00\x03\x01", Marker(2, flag=True), id="format-2-v2"),
+        pytest.param(b"\x02\x00\x01\x00\x03\x01", Marker(0, flag=False), id="format-2-plaintext-clears-flag"),
     ],
 )
-def test_parse_marker_reads_versions_and_treats_non_markers_as_plaintext(payload: bytes, expected: int) -> None:
+def test_parse_marker_reads_versions_and_treats_non_markers_as_plaintext(payload: bytes, expected: Marker) -> None:
     assert parse_marker(payload) == expected
 
 
@@ -146,3 +161,44 @@ def test_v2_frame_rejects_invalid_bounds(call_fn, reason: EncryptionReason) -> N
     with pytest.raises(EncryptionError) as err:
         call_fn()
     assert err.value.reason is reason
+
+
+def test_v1_framing_matches_fixed_vectors_and_keeps_length() -> None:
+    assert build_v1_request(V1Step.session_key, random=bytes(range(17))) == V1_REQUEST
+    reply = open_v1_reply(V1_KEY_REPLY)
+    assert (reply.step, bytes(reply.body.key)) == (V1Step.session_key, V1_SESSION_KEY)
+    assert v1_transform(POWER_ON_FRAME, V1_SESSION_KEY, encrypt=True) == V1_POWER_ON_FRAME
+    for size in (0, 5, 16, 33):
+        data = bytes(range(size))
+        sealed = v1_transform(data, V1_SESSION_KEY, encrypt=True)
+        assert len(sealed) == size
+        assert v1_transform(sealed, V1_SESSION_KEY, encrypt=False) == data
+
+
+def test_v1_handshake_ignores_strays_then_drops_one_repeated_confirm() -> None:
+    handshake = V1Handshake.start(20)
+    assert handshake.next_request() is not None
+    assert not handshake.accepts(POWER_ON_FRAME)
+    assert handshake.accepts(V1_KEY_REPLY)
+    handshake.receive(V1_KEY_REPLY)
+    assert handshake.next_request() is not None
+    assert not handshake.accepts(V1_KEY_REPLY)
+    confirm = v1_transform(bytes.fromhex("e702") + bytes(18), V1_HANDSHAKE_KEY, encrypt=True)
+    assert handshake.accepts(confirm)
+    handshake.receive(confirm)
+    assert handshake.next_request() is None
+    cipher = handshake.cipher
+    with pytest.raises(EncryptionError) as err:
+        cipher.decode(confirm)
+    assert err.value.reason is EncryptionReason.REPLAYED_FRAME
+    assert cipher.decode(V1_POWER_ON_FRAME) == POWER_ON_FRAME
+    assert cipher.decode(confirm) != confirm
+
+
+def test_v1_cipher_drops_the_repeat_only_as_the_first_notification() -> None:
+    cipher = V1Cipher(key=V1_SESSION_KEY, max_payload=20, confirm_reply=V1_KEY_REPLY)
+    assert cipher.decode(V1_POWER_ON_FRAME) == POWER_ON_FRAME
+    assert cipher.decode(V1_KEY_REPLY) == v1_transform(V1_KEY_REPLY, V1_SESSION_KEY, encrypt=False)
+    with pytest.raises(EncryptionError) as err:
+        cipher.encode(bytes(21))
+    assert err.value.reason is EncryptionReason.PAYLOAD_TOO_LARGE

@@ -61,7 +61,7 @@ class Link:
     def connected(self) -> bool:
         return self._client is not None
 
-    def observe_advertisement(self, *, encrypted: bool) -> None:
+    def observe_advertisement(self, *, encrypted: bool | None) -> None:
         if self.encryption.observe_advertisement(encrypted=encrypted) and (client := self._client) is not None:
             self._lost(client)
 
@@ -119,29 +119,30 @@ class Link:
         self._client = client
         try:
             marker_char = light_characteristic(client, ENCRYPTION_UUID)
-            if marker_char is None:
-                self.encryption.select_absent()
-            else:
-                self.encryption.mark_reading()
+            raw_marker = None
+            if marker_char is not None:
                 async with asyncio.timeout(self._handshake_timeout):
                     raw_marker = bytes(await client.read_gatt_char(marker_char))
                 self._ensure_current(client)
-                self.encryption.select_marker(raw_marker)
+            self.encryption.select(raw_marker)
             self._on_subscribe()
             await client.start_notify(READ_UUID, partial(self._receive, client))
             self._ensure_current(client)
             if not self.encryption.ready:
                 async with asyncio.timeout(self._handshake_timeout):
                     mtu = await async_ensure_mtu(client, self.encryption.min_mtu)
-                    self._ensure_current(client)
-                    self.encryption.begin_handshake(mtu)
-                    while (step := self.encryption.next_handshake_step()) is not None:
-                        request, waiter = step
+                self._ensure_current(client)
+                self.encryption.begin_handshake(mtu)
+                while (step := self.encryption.next_handshake_step()) is not None:
+                    request, waiter = step
+                    async with asyncio.timeout(self._handshake_timeout):
                         await client.write_gatt_char(WRITE_UUID, request, response=False)
                         self._ensure_current(client)
                         reply = await waiter
-                        self._ensure_current(client)
-                        self.encryption.receive_handshake_reply(waiter, reply)
+                    self._ensure_current(client)
+                    self.encryption.receive_handshake_reply(waiter, reply)
+                for frame in self.encryption.take_held():
+                    self._on_frame(frame)
         except BaseException as err:
             await self._fail(client, err)
             raise
