@@ -489,7 +489,7 @@ def test_recipe_music_can_select_count_dependent_defaults_without_changing_other
     )
     strip = replace(
         HRGBIC,
-        geometry=Geometry(SectionLayout(2, 25), lights=20),
+        geometry=Geometry(SectionLayout(2, 100), lights=20),
         music=Music(recipe=Recipe.RGBIC, rgbic=options, recipe_overrides={"piano_keys": MusicModeOverride(code=0x07)}),
     )
     for count, keys, speed, off_min, off_max, segments, day_speed in (
@@ -497,6 +497,7 @@ def test_recipe_music_can_select_count_dependent_defaults_without_changing_other
         (30, 9, 35, 1, 4, 5, 20),
         (31, 10, 35, 1, 5, 5, 20),
         (45, 14, 35, 1, 7, 7, 20),
+        (200, 60, 35, 1, 30, 28, 20),
     ):
         model = resolve(strip, "1.06.00", "1.00.03", lights=count)
         assert model.music is not None
@@ -505,7 +506,7 @@ def test_recipe_music_can_select_count_dependent_defaults_without_changing_other
         assert piano.code == 0x07 and day.parameters["speed"].maximum == 50
         assert bytes([0, keys, speed, off_min, off_max]) in b"".join(frames(model, MusicIntent("piano_keys")))
         assert bytes([segments, day_speed, 0]) in b"".join(frames(model, MusicIntent("day_and_night")))
-    model = resolve(strip, "1.06.00", "1.00.03", lights=30)
+    model = resolve(strip, "1.06.00", "1.00.03", lights=200)
     edited = MusicIntent("piano_keys", parameters=(("key_count", 12),))
     assert bytes([0, 12, 35, 1, 6]) in b"".join(frames(model, edited))
     day_content = music_template(model, "day_and_night")

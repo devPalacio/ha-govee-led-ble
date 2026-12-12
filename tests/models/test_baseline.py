@@ -143,8 +143,8 @@ H70C2_SECTIONS = (
     "(4+4+2), which the rebuild follows"
 )
 H70C2_MUSIC = (
-    "master's H70C2 records use an older music profile; the reachable RGBIC screen uses the shared IC-scaled presets "
-    "for all 200 physical lights"
+    "master's H70C2 records use older defaults for the remaining companion modes; the reachable RGBIC screen scales "
+    "Piano Keys and Day and Night to the 200 physical lights"
 )
 # Records whose bytes follow the live unified RGBIC reference screen rather than master's unrouted defaults.
 _SELECT_MUSIC = "3301010000000000000000000000000000000033"
@@ -186,6 +186,18 @@ _PIANO_KEYS_30 = [
     "a3000102413407ff0000ff7f00ffff0000ff0052",
     "a3ff0000ff00ffff8b00ff000f0a0107000000d4",
     "3305133463000000000000000000000000000072",
+]
+_PIANO_KEYS_200 = [
+    _SELECT_MUSIC,
+    "a3000102413407ff0000ff7f00ffff0000ff0052",
+    "a3ff0000ff00ffff8b00ff003c23011e000000d7",
+    "3305133463000000000000000000000000000072",
+]
+_DAY_AND_NIGHT_28_20 = [
+    _SELECT_MUSIC,
+    "a3000102413707ff0000ff7f00ffff0000ff0051",
+    "a3ff0000ff00ffff8b00ff1c14000000000000df",
+    "3305133763000000000000000000000000000071",
 ]
 REFERENCE_FRAMES = {
     ("H612A", "music.day_and_night"): _DAY_AND_NIGHT_10_20,
@@ -297,6 +309,8 @@ REFERENCE_FRAMES = {
         "3305133763000000000000000000000000000071",
     ],
     ("H61E5", "geometry.ic1.music.fountain"): _FOUNTAIN_IC1,
+    ("H70C2", "music.piano_keys"): _PIANO_KEYS_200,
+    ("H70C2", "music.day_and_night"): _DAY_AND_NIGHT_28_20,
 }
 DAY_AND_NIGHT_MIN_PIECE = (
     "master refused day_and_night at one light because lights // 2 produced zero; the rebuild clamps piece_count to at "
@@ -442,7 +456,6 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H70C2", "unidentified", "segment.brightness.all.", "refused", H70C2_SECTIONS),
     ("H70C2", "unidentified", "segment.color.all", "refused", H70C2_SECTIONS),
     ("H70C2", "unidentified", "segment.color.two_groups", "refused", H70C2_SECTIONS),
-    ("H70C2", "unidentified", "music.day_and_night", "differs", H70C2_MUSIC),
     ("H70C2", "unidentified", "music.fountain", "differs", H70C2_MUSIC),
     ("H70C2", "unidentified", "music.hopping", "differs", H70C2_MUSIC),
     ("H70C2", "unidentified", "music.separation", "differs", H70C2_MUSIC),
