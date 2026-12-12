@@ -12,7 +12,6 @@ from ..models.vocab import (
     DISPLAY_SETTING_READS,
     INLINE_VIDEO_ZONES,
     NO_COLOUR,
-    REGISTER_VALUES,
     BlankScreenPolicy,
     Capability,
     Control,
@@ -424,13 +423,13 @@ def settings(m: Model, reported: Callable[[FieldKey], object]) -> dict[FieldKey,
     display settings, and the video mode's own settings."""
     keys = ["brightness", *(read.value for read in m.setting_reads)]
     found: dict[FieldKey, object] = {
-        key: value for key in keys if (value := reported(key)) is not None and _written(key, value) is not None
+        key: value for key in keys if (value := reported(key)) is not None and _written(m, key, value) is not None
     }
     video = (f"video_{name}" for name in VIDEO_MODE_FIELDS) if m.video is not None else ()
     return found | {key: value for key in video if (value := reported(key)) is not None}
 
 
-def _written(key: FieldKey, value: Any) -> Intent | None:
+def _written(m: Model, key: FieldKey, value: Any) -> Intent | None:
     match key:
         case "brightness":
             return Brightness(value)
@@ -442,7 +441,7 @@ def _written(key: FieldKey, value: Any) -> Intent | None:
             return BlankScreen(*value)
         case str() if key in Register:
             register = Register(key)
-            if isinstance(value, int) and not isinstance(value, bool) and value in REGISTER_VALUES[register]:
+            if isinstance(value, int) and not isinstance(value, bool) and value in m.register_values(register):
                 return SetRegister(register, value)
     return None
 
@@ -453,7 +452,7 @@ def put_back(m: Model, snapshot: Snapshot, reported: Callable[[FieldKey], object
     writes = [
         write
         for key, value in snapshot.settings.items()
-        if reported(key) != value and (write := _written(key, value)) is not None
+        if reported(key) != value and (write := _written(m, key, value)) is not None
     ]
     video: dict[str, Any] = {
         name: snapshot.settings[f"video_{name}"] for name in VIDEO_MODE_FIELDS if f"video_{name}" in snapshot.settings
@@ -713,10 +712,12 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
         case SetRegister(register, value):
             if register not in m.registers:
                 raise ValueError(f"{m.sku} with this identity has no {register.replace('_', ' ')} setting")
-            if isinstance(value, bool) or value not in REGISTER_VALUES[register]:
+            if isinstance(value, bool) or value not in m.register_values(register):
                 raise ValueError(f"{register} does not accept {value}")
             if register is Register.GRADUAL:
                 return [write.gradual(value)]
+            if register is Register.POWER_ON_BEHAVIOUR and cmd.boolean_power_on:
+                return [power_setting.boolean_setting(value)]
             return [_REGISTER_WRITERS[register](value)]
         case SetLightCount(count):
             if Control.LIGHT_COUNT not in m.controls:

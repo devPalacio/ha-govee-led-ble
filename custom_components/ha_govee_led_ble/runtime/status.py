@@ -129,7 +129,8 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
         case "current_limit" if Read.CURRENT_LIMIT in model.reads:
             return Reply((domain, 0), {domain: int(data.value == 1)})
         case "power_on_behaviour" if Read.POWER_ON_BEHAVIOUR in model.reads:
-            return Reply((domain, 0), {domain: int(data.state)})
+            value = int(data.enabled != 0) if model.commands.boolean_power_on else int(data.state)
+            return Reply((domain, 0), {domain: value})
         case "camera_status":  # a value the schema does not name is a status nobody has seen
             return Reply((domain, 0), {domain: getattr(data.status, "name", CAMERA_UNKNOWN)})
         case "display_setting":

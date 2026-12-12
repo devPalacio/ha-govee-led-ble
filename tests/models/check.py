@@ -376,7 +376,7 @@ def _controls(model: Model) -> list[str]:
     errors: list[str] = []
     seen_registers: dict[Register, Control] = {}
     for control in Control:
-        if control in model.controls and isinstance(spec := CONTROL_SPECS[control], SwitchSpec | SelectSpec):
+        if control in model.controls and isinstance(spec := model.control_spec(control), SwitchSpec | SelectSpec):
             if (other := seen_registers.get(spec.register)) is not None:
                 errors.append(f"controls {other.value} and {control.value} both bind register {spec.register.value}")
             seen_registers[spec.register] = control

@@ -496,6 +496,7 @@ class StandardCommands:
     brightness_reply: Callable[[int], int] = brightness_percent  # what a reply carries to a percentage
     mask: Callable[[Iterable[int], int], int] = segment_mask_lsb
     writers: Writers = Writers()
+    boolean_power_on: bool = False
 
 
 # What a part's light can take: its colour and Kelvin are its own segments'; its brightness is its own segments'
@@ -748,8 +749,18 @@ class Model:
         return frozenset(
             spec.register
             for control in Control
-            if control in self.controls and isinstance(spec := CONTROL_SPECS[control], SwitchSpec | SelectSpec)
+            if control in self.controls and isinstance(spec := self.control_spec(control), SwitchSpec | SelectSpec)
         )
+
+    def control_spec(self, control: Control) -> ControlSpec:
+        if control is Control.POWER_ON_BEHAVIOUR and self.commands.boolean_power_on:
+            return SwitchSpec(Register.POWER_ON_BEHAVIOUR)
+        return CONTROL_SPECS[control]
+
+    def register_values(self, register: Register) -> frozenset[int]:
+        if register is Register.POWER_ON_BEHAVIOUR and self.commands.boolean_power_on:
+            return frozenset({0, 1})
+        return REGISTER_VALUES[register]
 
     @property
     def light_capacity(self) -> int | None:

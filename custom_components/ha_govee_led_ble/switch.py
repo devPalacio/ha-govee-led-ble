@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import GoveeConfigEntry
 from .coordinator import GoveeCoordinator
 from .entity import GoveeEntity
-from .models.vocab import CONTROL_SPECS, Control, Part, SwitchSpec, any_identity
+from .models.vocab import Control, Part, SwitchSpec, outcomes
 from .runtime.intents import PartPower, SetRegister
 
 PARALLEL_UPDATES = 0
@@ -21,13 +21,23 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: GoveeConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    shown = any_identity(coordinator.model).controls  # every identity's entities
+    models = outcomes(coordinator.model)
     async_add_entities(
         [
             *(
                 GoveeSwitch(coordinator, control, spec)
                 for control in Control
-                if control in shown and isinstance(spec := CONTROL_SPECS[control], SwitchSpec)
+                if (
+                    spec := next(
+                        (
+                            spec
+                            for model in models
+                            if control in model.controls and isinstance(spec := model.control_spec(control), SwitchSpec)
+                        ),
+                        None,
+                    )
+                )
+                is not None
             ),
             *(GoveePartSwitch(coordinator, part) for part in coordinator.parts),
         ]
@@ -47,7 +57,12 @@ class GoveeSwitch(GoveeEntity, SwitchEntity):
     @property
     def available(self) -> bool:
         """Only an identity with this switch reads and writes its register."""
-        return super().available and self._control in self.coordinator.resolved.controls
+        model = self.coordinator.resolved
+        return (
+            super().available
+            and self._control in model.controls
+            and isinstance(model.control_spec(self._control), SwitchSpec)
+        )
 
     @property
     def is_on(self) -> bool | None:

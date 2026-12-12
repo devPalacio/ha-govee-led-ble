@@ -24,7 +24,6 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     EARLY_GRADUAL_QUERY,
     MUSIC_PALETTE,
     POWER_ON_QUERY_2,
-    REGISTER_VALUES,
     STANDARD_MUSIC_MODES,
     WIFI_VERSION_READS,
     Capability,
@@ -63,6 +62,7 @@ from custom_components.ha_govee_led_ble.protocol.writers import (
     bulk_status,
     effect_bodies,
     paired_colour,
+    power_on,
     standard_commands,
     standard_queries,
 )
@@ -198,7 +198,7 @@ def test_every_declared_scene_mode_and_read_builds(model: Model) -> None:
             for group in range(1, (segments + size - 1) // size + 1):
                 assert frames(resolved, Query(Read.SEGMENTS, group=group))
         for register in resolved.registers:
-            for value in sorted(REGISTER_VALUES[register]):
+            for value in sorted(resolved.register_values(register)):
                 assert frames(resolved, SetRegister(register, value))
         for part in resolved.parts:
             for on in (False, True):
@@ -339,7 +339,7 @@ def _used_command_ops(resolved_all: tuple[Model, ...]) -> set[int]:
         for part in m.parts:
             ops.add(frames(m, PartPower(part.key, True))[0][1])
         for register in m.registers:
-            ops.add(frames(m, SetRegister(register, min(REGISTER_VALUES[register])))[0][1])
+            ops.add(frames(m, SetRegister(register, min(m.register_values(register))))[0][1])
         if Control.LIGHT_COUNT in m.controls:
             ops.add(frames(m, SetLightCount(1))[0][1])
         if VideoSetting.WHITE_BALANCE in m.video_settings or VideoSetting.BLANK_SCREEN in m.video_settings:
@@ -535,6 +535,20 @@ def test_standalone_power_on_queries_and_replies_decode_valid_and_unknown_values
         SetRegister(Register.POWER_ON_BEHAVIOUR, 2),
         Scene("sunrise"),
     ]
+
+
+def test_memory_dialect_writes_the_flag_directly_and_cannot_replay_three_state_off() -> None:
+    memory = replace(
+        PARTS,
+        commands=replace(PARTS.commands, boolean_power_on=True),
+        controls=PARTS.controls | {Control.POWER_ON_BEHAVIOUR},
+    )
+    register = Register.POWER_ON_BEHAVIOUR
+    assert power_on.boolean_setting(1).hex() == "3341010000000000000000000000000000000073"
+    assert power_on.boolean_setting(0).hex() == "3341000000000000000000000000000000000072"
+    with pytest.raises(ValueError, match="does not accept 2"):
+        frames(memory, SetRegister(register, 2))
+    assert "power_on_behaviour" not in settings(memory, lambda k: 2 if k == "power_on_behaviour" else None)
 
 
 def test_legacy_and_part_suffixes_stay_in_sync_with_controls_and_strings() -> None:
