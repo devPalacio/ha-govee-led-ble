@@ -4,12 +4,14 @@ from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
+from homeassistant.const import STATE_UNKNOWN
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.ha_govee_led_ble.const import DOMAIN
 from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import (
     VERSION_READS,
+    Capability,
     Clock,
     ConnectRead,
     Control,
@@ -19,7 +21,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
 )
 from custom_components.ha_govee_led_ble.protocol.transport import BulkAssembly
 from custom_components.ha_govee_led_ble.runtime.device import Device
-from custom_components.ha_govee_led_ble.runtime.intents import Query, SetRegister, frames
+from custom_components.ha_govee_led_ble.runtime.intents import Brightness, Query, SetRegister, frames
 from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
 from tests.fake_lamp import ADDRESS, Domain, Speaks, bulk_frames, frame
 from tests.lamps import BULK
@@ -39,6 +41,11 @@ GRADUAL_BULK = replace(
         bulk=frozenset({Read.SEGMENTS, Read.GRADUAL}),
         bulk_partial=True,
     ),
+    confirm={**BULK.confirm, Capability.BRIGHTNESS: Read.COLOUR_MODE},
+)
+STRICT_GRADUAL_BULK = replace(
+    GRADUAL_BULK,
+    status=replace(GRADUAL_BULK.status, bulk_partial=False),
 )
 
 
@@ -133,6 +140,70 @@ async def test_partial_combined_reply_cannot_confirm_a_missing_write_value(hass,
     refreshed = device.state.field("gradual")
     assert refreshed.observed == 1 and refreshed.confirmed
     await device.release()
+
+
+@LAMP
+@pytest.mark.parametrize(("missing_domain", "mode_misses"), [(0x05, 1), (0xA3, 0), (0xA5, 0)])
+async def test_strict_combined_reads_retry_each_required_value(hass, lamp, missing_domain, mode_misses) -> None:
+    device = Device(hass, ADDRESS, STRICT_GRADUAL_BULK)
+    lamp.bulk_mode_misses = mode_misses
+    if not mode_misses:
+        lamp.bulk_omissions[missing_domain] = 1
+
+    await device.refresh()
+
+    queries = [packet for packet in lamp.written if packet[:5] == bytes([0xAC, 3, 2, 0xA5, 0xA3])]
+    assert len(queries) == 2
+    assert device.state.value("mode") == ("static", 0)
+    assert device.state.value("gradual") == 0
+    assert device.state.value(("colour", STRICT_GRADUAL_BULK.segments)) == (255, 255, 255)
+    await device.release()
+
+
+@LAMP
+@pytest.mark.parametrize(("missing_power", "stale_brightness"), [(True, False), (False, True)])
+async def test_partial_setup_preserves_unknown_power_and_requires_fresh_brightness(
+    hass, setup_entry, lamp, missing_power, stale_brightness
+) -> None:
+    with patch.dict(MODELS, {BULK.sku: GRADUAL_BULK}):
+        lamp.brightness = 40
+        if missing_power:
+            lamp.bulk_omissions.update({1: 20, 4: 20})
+        entry = await setup_entry(BULK.sku)
+        assert entry.state.value == "loaded", entry.reason
+        device = entry.runtime_data.device
+        state = hass.states.get("light.govee_hbulk")
+        assert state is not None
+        if missing_power:
+            assert state.state == STATE_UNKNOWN
+            assert device.state.field("power").observed is None
+
+        if stale_brightness:
+            assert device.state.field("brightness").observed == 40
+            lamp.bulk_omissions[4] = 20
+        else:
+            assert device.state.field("brightness").observed is None
+
+        lamp.written.clear()
+        assert not await device.submit(Brightness(40))
+        brightness = device.state.field("brightness")
+        assert not brightness.confirmed and brightness.requested == 40
+        assert brightness.observed == (40 if stale_brightness else None)
+        assert len([packet for packet in lamp.written if packet[:5] == bytes([0xAC, 3, 2, 0xA5, 0xA3])]) == 2
+        await hass.async_block_till_done()
+        state = hass.states.get("light.govee_hbulk")
+        assert state is not None
+        assert "brightness_pct" in state.attributes.get("unconfirmed_state_fields", [])
+        assert device.link.connected
+
+        lamp.bulk_omissions.clear()
+        await device.link.release()
+        await device.refresh()
+        assert device.state.field("brightness").confirmed
+        await hass.async_block_till_done()
+        state = hass.states.get("light.govee_hbulk")
+        assert state is not None
+        assert "unconfirmed_state_fields" not in state.attributes
 
 
 @LAMP
@@ -243,15 +314,4 @@ async def test_partial_bulk_data_does_not_cross_a_planned_reconnection(hass, lam
     async with device.link.session():
         lamp.clients[-1].notify(replies[1])
     assert device.state.value("brightness") == 100
-    await device.release()
-
-
-@LAMP
-async def test_a_bulk_reply_without_mode_does_not_finish_the_required_mode_read(hass, lamp) -> None:
-    device = Device(hass, ADDRESS, BULK)
-    lamp.bulk_mode_misses = 1
-    await device.refresh()
-    queries = [f for f in lamp.written if f[:3] == bytes([0xAC, 3, 2])]
-    assert len(queries) == 2
-    assert device.state.value("mode") == ("static", 0)
     await device.release()

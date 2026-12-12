@@ -69,9 +69,10 @@ and you extend it with what you learn. It stays outside the repository.
   Wi-Fi MAC, serial numbers, schedules, timers or Wi-Fi versions no rule checks.
 - **Combined reads:** a lamp whose reference asks for several values in one request names what that reply carries
   in `StandardStatus.bulk` (settings, part flags, segment pages). Its mode read asks for them together.
-  By default a combined read requires mode and all declared segment colours; `bulk_partial=True` accepts a
-  well-framed reply with missing records and leaves those fields unchanged. Confirmation still requires fresh
-  matching values. Each identity declares its own set, as the reference asks it.
+  By default a combined read requires mode, all declared segment colours, and any gradual value declared in `bulk`;
+  other records are optional. `bulk_partial=True` accepts a well-framed reply with missing records and leaves those
+  fields unchanged. Confirmation still requires fresh matching values. Each identity declares its own set, as the
+  reference asks it.
 - **Kept up to date:** `StandardStatus.polled`, what a held connection asks again and on which clock, and `reread_on`,
   the events after which the connect reads are made again. Both are `STANDARD_POLLED` and today's events unless the
   evidence says otherwise; they are separate from the connect reads, and a value may be in either or both.

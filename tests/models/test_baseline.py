@@ -330,8 +330,8 @@ H6076_KELVIN_WITHOUT_PROTOCOL_ID = (
     "not 2, including when no protocol ID is advertised"
 )
 H6076_COMBINED_STATUS = (
-    "master used standalone status queries on protocol 2/1; the reachable reference screen requests mode, segments "
-    "and gradual together, including brightness in the combined reply"
+    "master used standalone status queries on protocol 2/1; the reachable reference screen requests domains A5 and A3 "
+    "together. Base records are parsed only if present, and hardware responses remain unverified"
 )
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H600A", "unidentified", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
