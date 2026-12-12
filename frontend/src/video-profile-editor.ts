@@ -285,6 +285,9 @@ export class GoveeVideoProfileEditor extends LitElement {
           ${mixedBrightness ? html`<span class="status-chip">Mixed edges</span>` : nothing}
         </div>
         <div class="parameter-stack">
+          ${setting.partial ? html`
+            <p class="section-note muted">Unedited zones stay unchanged on the device.  Sliders show defaults until edited.</p>
+          ` : nothing}
           ${this.renderRangeField(
             "Uniform brightness",
             uniformBrightness,
@@ -394,7 +397,7 @@ export class GoveeVideoProfileEditor extends LitElement {
     interaction: LivePreviewInteraction,
   ): void {
     this.updateContent(content => {
-      const current = this.zoneBrightness(setting);
+      const current = setting.partial ? { ...(content[setting.key] as RelativeBrightness ?? {}) } : this.zoneBrightness(setting);
       current[edge] = clampInteger(value, setting.min, setting.max);
       content[setting.key] = current;
     }, interaction);

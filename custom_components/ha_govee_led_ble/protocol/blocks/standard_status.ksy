@@ -87,6 +87,24 @@ types:
             'colour_mode::diy': selectors::diy_selector
             'colour_mode::music_0f': selectors::music_0f_selector
             'colour_mode::music': selectors::music_selector
+  inline_zone_colour_mode_body:
+    seq:
+      - id: mode
+        type: u1
+        enum: colour_mode
+      - id: mode_body
+        size: 16
+        type:
+          switch-on: mode
+          cases:
+            'colour_mode::video': selectors::inline_zone_video_selector
+            'colour_mode::early_music': early_commands::music_selector
+            'colour_mode::whole_static': whole_static_mode
+            'colour_mode::static': static_mode
+            'colour_mode::scene': scene_mode
+            'colour_mode::diy': selectors::diy_selector
+            'colour_mode::music_0f': selectors::music_0f_selector
+            'colour_mode::music': selectors::music_selector
   static_mode:
     seq:
       - id: sub

@@ -308,6 +308,91 @@ test("video-only startup never mounts a hidden scene browser", async ({ page }) 
   expect(errors).toEqual([]);
 });
 
+for (const restorable of [true, false]) {
+  test(`inline Live ${restorable ? "refusal" : "live-only cancellation"} reaches the panel`, async ({ page }) => {
+    await page.evaluate(async (canRestore) => {
+      localStorage.setItem("ha_govee_led_ble/effect_studio/live_apply", "false");
+      const modulePath = "/src/panel.ts";
+      const { GoveeLedEffectStudio } = await import(modulePath);
+      const contracts = (window as unknown as { studioContracts: any }).studioContracts;
+      const source = contracts.responses.devices.find((item: { model: string }) => item.model === "TEST-SCENE")!;
+      const device = { ...source, effect_categories: ["video"], live_restore: canRestore };
+      const userState = {
+        owner_id: "video-owner", recent_colours: [], selected_config_entry_id: device.config_entry_id,
+        navigation: { section: "video", auto_save: false },
+      };
+      const content = { kind: "video", mode: "movie", saturation: null };
+      const calls: string[] = [];
+      let previewed = false;
+      let previewListener: ((status: unknown) => void) | undefined;
+      const panel = new GoveeLedEffectStudio() as GoveeLedEffectStudio;
+      panel.hass = {
+        user: { is_admin: true },
+        states: { [device.light_entity_id]: { state: "on" } },
+        async callWS<T>(message: Record<string, unknown>): Promise<T> {
+          const type = String(message.type).replace("ha_govee_led_ble/editor/", "");
+          calls.push(type);
+          panel.dataset.calls = JSON.stringify(calls);
+          if (type === "preview/apply") {
+            previewed = true;
+            queueMicrotask(() => previewListener?.({
+              session_id: message.session_id, config_entry_id: device.config_entry_id, revision: 1,
+              sequence: message.sequence, phase: canRestore ? "failed" : "confirmed", content_kind: "video",
+              confidence: canRestore ? "unknown" : "activation_match",
+              error_code: canRestore ? "recovery_not_ready" : null,
+              error_message: canRestore ? "the light's static appearance is not known yet" : null,
+              write_disposition: canRestore ? "not_started" : "completed",
+              persist_default: false, scene_id: null, effect_id: null, default_action: null,
+            }));
+            return {} as T;
+          }
+          const responses: Record<string, unknown> = {
+            devices: { integration_version: contracts.integration_version, devices: [device] },
+            device: { device }, "library/list": { generation: 0, items: [] },
+            "user_state/get": { user_state: userState }, "user_state/update": { user_state: userState },
+            validate: { compatibility: { state: "compatible", reasons: [], version: 1 } },
+            "template/default/get": {
+              template_id: "template:video:movie", content, catalogue_content: content, has_default: false,
+            },
+            "preview/cancel": { cancelled: true, devices: [{
+              config_entry_id: device.config_entry_id, outcome: canRestore || !previewed ? "not_written" : "live_only",
+              error_code: null, error_message: null,
+            }] },
+          };
+          if (!(type in responses)) throw new Error(`Unexpected WebSocket call: ${type}`);
+          return structuredClone(responses[type]) as T;
+        },
+        async callService() { throw new Error("Live must not call a service"); },
+        connection: {
+          async subscribeMessage(callback, message) {
+            if (String(message.type).endsWith("/preview/subscribe")) {
+              previewListener = callback as (status: unknown) => void;
+              queueMicrotask(() => previewListener?.({ snapshot_complete: true }));
+            }
+            return () => undefined;
+          },
+        },
+      } as HomeAssistant;
+      document.body.replaceChildren(panel);
+    }, restorable);
+    const panel = page.locator("ha-govee-led-ble-editor");
+    await panel.getByRole("button", { name: "Movie", exact: true }).click();
+    await expect(panel.locator("govee-video-profile-editor")).toBeVisible();
+    const live = panel.getByRole("button", { name: "Live", exact: true });
+    await expect(live).toHaveAttribute("aria-pressed", "false");
+    await live.click();
+    await expect.poll(async () => JSON.parse((await panel.getAttribute("data-calls")) ?? "[]")).toContain("preview/apply");
+    if (restorable) {
+      await expect(panel.locator(".error-dialog")).toContainText("the light's static appearance is not known yet");
+    } else {
+      await live.click();
+      await expect(panel.locator(".error-dialog")).toContainText(
+        "Live stopped, but the light stayed on the preview because its previous appearance could not be restored.",
+      );
+    }
+  });
+}
+
 for (const width of [320, 1280]) {
   test(`Canvas saves and recalls in the normal workspace at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

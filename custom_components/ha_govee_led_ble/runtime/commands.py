@@ -9,7 +9,19 @@ from contextlib import asynccontextmanager, suppress
 from bleak.exc import BleakError
 
 from ..models.versions import parse
-from ..models.vocab import ACK, IDENTITY_READS, Clock, ConnectRead, Evidence, Model, Read, Reread, part_mask_bits
+from ..models.vocab import (
+    ACK,
+    IDENTITY_READS,
+    Clock,
+    ConnectRead,
+    Evidence,
+    InlineVideoState,
+    Model,
+    Read,
+    Reread,
+    VideoSubmode,
+    part_mask_bits,
+)
 from ..protocol.transport import A1_PREFIX, A3_PREFIX, A4_PREFIX, BULK_PREFIX, BulkAssembly
 from . import intents, status
 from .identity import Identity
@@ -72,6 +84,12 @@ class Commands:
         confirmed every value it asked for."""
         if not isinstance(intent, Query) and owner is None:
             self.owner = None
+        if (
+            isinstance(intent, intents.VideoIntent)
+            and self.identity.current.video is not None
+            and self.identity.current.video.inline_zones
+        ):
+            return await self._submit_inline_video(intent, owner, when)
         mode = self.state.value("mode")
         intent = intents.complete(intent, self.state.reported, self.saved)
         m = self.identity.current
@@ -97,6 +115,12 @@ class Commands:
                             if new:  # the lamp may have changed while disconnected: read who it is, then build again
                                 await self._read_identity()
                                 m = self.identity.current
+                                if (
+                                    isinstance(intent, intents.VideoIntent)
+                                    and m.video is not None
+                                    and m.video.inline_zones
+                                ):
+                                    raise ValueError("inline video identity changed while connecting; retry")
                                 steps = self._build_steps(m, [step for step, _frames in steps])
                                 if (fresh := self._values(m, intent, steps)) != values:
                                     guarded = {key for key in fresh if isinstance(key, tuple) and key[0] == "part"}
@@ -131,7 +155,101 @@ class Commands:
 
     def check(self, intent: Intent) -> None:
         """Build an intent as `submit` would, sending nothing: raises what it would refuse."""
+        m = self.identity.current
+        if isinstance(intent, intents.VideoIntent) and m.video is not None and m.video.inline_zones:
+            self._inline_steps(m, intent)
+            return
         self._built(self.identity.current, intents.complete(intent, self.state.reported, self.saved))
+
+    def _inline_steps(
+        self, m: Model, intent: intents.VideoIntent
+    ) -> tuple[list[tuple[Intent, list[bytes]]], dict[FieldKey, object]]:
+        placeholder = InlineVideoState(VideoSubmode.ZERO, 0, 1, False, 0, (1, 1, 1, 1))
+        _target, _frames, remaining = intents.inline_video(m, intent, placeholder)
+        steps = [
+            item
+            for setting in remaining
+            for item in self._built(m, intents.complete(setting, self.state.reported, self.saved))
+        ]
+        return steps, {key: value for step, _frames in steps for key, value in self._fields(m, step).items()}
+
+    async def _read_inline_video(self) -> InlineVideoState:
+        fresh = await self.read([Query(Read.COLOUR_MODE)], once=True)
+        observed = fresh.get("video_inline")
+        if not isinstance(observed, InlineVideoState) or fresh.get("mode") != ("video", observed.source):
+            raise ValueError("inline video needs a fresh complete video reply")
+        return observed
+
+    async def _confirm_inline_video(self, values: Mapping[FieldKey, object]) -> bool:
+        fresh = await self.read([Query(Read.COLOUR_MODE)], once=True)
+        return all(fresh.get(key) == value for key, value in values.items())
+
+    def _rebuild_inline_steps(
+        self, m: Model, steps: list[tuple[Intent, list[bytes]]], values: Mapping[FieldKey, object]
+    ) -> list[tuple[Intent, list[bytes]]]:
+        rebuilt = [(step, list(intents.frames(m, step))) for step, _frames in steps]
+        if values != {key: value for step, _frames in rebuilt for key, value in self._fields(m, step).items()}:
+            raise ValueError("video setting identity changed while connecting; retry")
+        return rebuilt
+
+    async def _submit_inline_video(
+        self, intent: intents.VideoIntent, owner: object, when: Callable[[], bool] | None
+    ) -> bool:
+        m = self.identity.current
+        requested_mode = intents.leaves(m, intent)
+        if requested_mode is None:
+            raise ValueError("inline video mode is not available")
+        extra_steps, extra_values = self._inline_steps(m, intent)
+        generations = self.state.request({"mode": requested_mode, **extra_values})
+        attempted = False
+        extras_started = False
+        key = _inline_control(intent)
+        token = self._latest[key] = object()
+        try:
+            async with self._lock:
+                if self._latest.get(key) is not token or (when is not None and not when()):
+                    return False
+                self.owner = owner
+                # An earlier timed-out mode query has no transaction ID. Retire that subscription before the read.
+                await self.link.release()
+                try:
+                    async with self.link.session():
+                        await self._read_identity(strict=True)
+                        if self.identity.missing:
+                            raise ValueError("inline video identity is incomplete")
+                        m = self.identity.current
+                        observed = await self._read_inline_video()
+                        target, frames, _remaining = intents.inline_video(m, intent, observed)
+                        if requested_mode != ("video", target.source):
+                            raise ValueError("inline video mode changed while connecting; retry")
+                        extra_steps = self._rebuild_inline_steps(m, extra_steps, extra_values)
+                        values: dict[FieldKey, object] = {
+                            "mode": ("video", target.source),
+                            "video_inline": target,
+                        }
+                        if self._latest.get(key) is not token or (when is not None and not when()):
+                            return False
+                        generations.update(self.state.request({"video_inline": target}))
+                        attempted = True
+                        events = await self._send(frames, m.pacing.reply)
+                        if any(isinstance(event, Ack) and not event.ok for event in events):
+                            self.state.withdraw(generations)
+                            raise RejectedError(f"{m.sku} refused video")
+                        if not await self._confirm_inline_video(values):
+                            return False
+                        self.state.confirm({key: generations[key] for key in values})
+                        extras_started = True
+                        extra_generations = {key: generations[key] for key in extra_values}
+                        return await self._execute(m, intent, extra_steps, extra_generations, extra_values)
+                finally:
+                    await self.link.release()
+        finally:
+            if not attempted:
+                self.state.withdraw(generations)
+            elif not extras_started:
+                self.state.withdraw({key: generations[key] for key in extra_values})
+            if self._latest.get(key) is token:
+                del self._latest[key]
 
     def _built(self, m: Model, intent: Intent) -> list[tuple[Intent, list[bytes]]]:
         return self._build_steps(m, intents.steps(m, intent, self.state.reported, self.saved))
@@ -183,11 +301,11 @@ class Commands:
         if identity or settings or self._power_changed(before, fresh):
             await self.read([Query(read) for read in m.setting_reads])
 
-    async def _read_identity(self) -> None:
+    async def _read_identity(self, *, strict: bool = False) -> None:
         """The connect reads that say who the lamp is, in their order."""
         for step in self.identity.model.status.connect:
             if step.read in IDENTITY_READS:
-                await self.read(self._queries(self.identity.current, step.read), once=step.optional)
+                await self.read(self._queries(self.identity.current, step.read), once=step.optional and not strict)
 
     def _next_connect_read(self, done: set[Read], *, identity: bool) -> ConnectRead | None:
         """The next connect read not yet made: the declared model's while identity is read, then its rules' outcome's
@@ -546,6 +664,19 @@ def _checks(m: Model, evidence: Evidence | None, values: Mapping[FieldKey, objec
         ]
         return [Query(Read.COLOUR_MODE), *queries] if m.status.kelvin_bars else queries
     return [Query(evidence)]
+
+
+def _inline_control(intent: intents.VideoIntent) -> Hashable:
+    zones = tuple(i for i, value in enumerate(intent.inline_zones or ()) if value is not None)
+    return (
+        "inline_video",
+        intent.whole_screen is not None or intent.submode is not None,
+        intent.saturation is not None,
+        intent.sound_effects is not None,
+        intent.softness is not None,
+        zones,
+        tuple(type(setting) for setting in intent.settings),
+    )
 
 
 def _control(intent: Intent) -> Hashable:

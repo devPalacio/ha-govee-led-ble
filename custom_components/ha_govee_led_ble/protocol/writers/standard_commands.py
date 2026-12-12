@@ -130,6 +130,21 @@ def video_selector(
     return serialize_frame(root)
 
 
+def inline_zone_video_selector(
+    source: int, *, submode: int, saturation: int, sound_effects: bool, softness: int, zones: tuple[int, int, int, int]
+) -> bytes:
+    root, body = _multi(Cmd.MultiSub.video, Selectors.InlineZoneVideoSelector)
+    body.submode = submode
+    body.source = Selectors.VideoSource(source)
+    body.saturation = saturation
+    body.sound_effects = int(sound_effects)
+    body.softness = softness
+    body.reserved = bytes(1)
+    body.zones = list(zones)
+    body.padding = bytes(6)
+    return serialize_frame(root)
+
+
 def diy_selector(code: int) -> bytes:
     root, body = _multi(Cmd.MultiSub.diy, Selectors.DiySelector)
     body.code = code

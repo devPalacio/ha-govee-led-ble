@@ -6,7 +6,17 @@ from typing import Any
 
 from kaitaistruct import KaitaiStructError
 
-from ..models.vocab import BlankScreenPolicy, Model, Read, SectionLayout, VideoSettings, part_mask_bits
+from ..models.vocab import (
+    INLINE_VIDEO_ZONES,
+    BlankScreenPolicy,
+    InlineVideoState,
+    Model,
+    Read,
+    SectionLayout,
+    VideoSettings,
+    VideoSubmode,
+    part_mask_bits,
+)
 from ..protocol.converters import PAIR_SIZE
 from ..protocol.frame import parse, schema_root
 from ..protocol.transport import (
@@ -217,7 +227,7 @@ def _mode(data: Any) -> tuple[str, int | None]:
 
 
 def _colour_mode(model: Model, data: Any) -> dict[FieldKey, object]:
-    fields: dict[FieldKey, object] = {"mode": _mode(data), **_video_settings(data)}
+    fields: dict[FieldKey, object] = {"mode": _mode(data), **_video_settings(model, data)}
     if model.status.mode_colour:
         fields.update(_whole_colour(model, data))
     if model.status.mode_pair_colour:
@@ -265,10 +275,26 @@ def _bar_kelvin(model: Model, data: Any) -> dict[FieldKey, object]:
     return fields
 
 
-def _video_settings(data: Any) -> dict[FieldKey, object]:
+def _video_settings(model: Model, data: Any) -> dict[FieldKey, object]:
     if getattr(data.mode, "name", None) != "video":
         return {}
     body = data.mode_body
+    if model.video is not None and model.video.inline_zones:
+        if not hasattr(body, "zones"):
+            return {}
+        zones = tuple(body.zones)
+        if len(zones) != len(INLINE_VIDEO_ZONES):
+            return {}
+        return {
+            "video_inline": InlineVideoState(
+                VideoSubmode(body.submode),
+                int(body.source),
+                body.saturation,
+                bool(body.sound_effects),
+                body.softness,
+                (zones[0], zones[1], zones[2], zones[3]),
+            )
+        }
     return {f"video_{name}": type(default)(getattr(body, name)) for name, default in asdict(VideoSettings()).items()}
 
 

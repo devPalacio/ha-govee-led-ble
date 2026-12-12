@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from dataclasses import replace as _replace
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from types import MappingProxyType
 from typing import Literal, NamedTuple
 
@@ -609,6 +609,29 @@ class VideoSettings:
     brightness: int = _VIDEO_START
 
 
+class VideoSubmode(IntEnum):
+    """Raw inline-video submode; its labels depend on the resolved layout."""
+
+    ZERO = 0
+    ONE = 1
+    TWO = 2
+
+
+INLINE_VIDEO_ZONES = ("left", "top", "right", "bottom")
+
+
+@dataclass(frozen=True)
+class InlineVideoState:
+    """A complete video-mode reply in the inline four-zone layout."""
+
+    submode: VideoSubmode
+    source: int
+    saturation: int
+    sound_effects: bool
+    softness: int
+    zones: tuple[int, int, int, int]
+
+
 @dataclass(frozen=True)
 class BlankScreenPolicy:
     """When the lamp treats the screen as blank: by low brightness (1) or a single tone (2), each after its delay."""
@@ -635,6 +658,8 @@ class Video:
     blank_screen: BlankScreenPolicy | None = None  # the policy sent when a profile names none
     sound_effects: bool = False
     registers: frozenset[VideoSetting] = frozenset()  # white balance, relative brightness, blank screen
+    inline_zones: bool = False  # four brightness values travel in the mode selector, not 0xae
+    three_submodes: bool = False  # the resolved inline layout offers value 2 as well as 0 and 1
 
 
 @dataclass(frozen=True)
@@ -738,7 +763,12 @@ class Model:
             if control in self.controls and (read := CONTROL_SPECS[control].read) not in IDENTITY_READS
         )
         video = (
-            tuple(read for setting, read in VIDEO_SETTING_READS.items() if setting in self.video.registers)
+            tuple(
+                read
+                for setting, read in VIDEO_SETTING_READS.items()
+                if setting in self.video.registers
+                and not (self.video.inline_zones and setting is VideoSetting.RELATIVE_BRIGHTNESS)
+            )
             if self.video is not None
             else ()
         )
@@ -824,6 +854,7 @@ __all__ = [
     "EARLY_GRADUAL_QUERY",
     "GRAFFITI_MUSIC_MODE",
     "GREEN",
+    "INLINE_VIDEO_ZONES",
     "LAYERED_ROUTE",
     "MUSIC_PALETTE",
     "MUSIC_SELECTOR_0F",
@@ -866,6 +897,7 @@ __all__ = [
     "Evidence",
     "Geometry",
     "IdentityValue",
+    "InlineVideoState",
     "KelvinRange",
     "Model",
     "Music",
@@ -909,6 +941,7 @@ __all__ = [
     "VideoMode",
     "VideoSetting",
     "VideoSettings",
+    "VideoSubmode",
     "When",
     "WhiteBalanceGains",
     "Writers",

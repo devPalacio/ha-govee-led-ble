@@ -295,6 +295,7 @@ function decodeVideoSettingDescriptor(value: unknown, name: string): VideoSettin
       min: number(setting.min, `${name}.min`),
       max: number(setting.max, `${name}.max`),
       default: number(setting.default, `${name}.default`),
+      ...(setting.partial === undefined ? {} : { partial: boolean(setting.partial, `${name}.partial`) }),
     };
   }
   return {
@@ -314,6 +315,7 @@ function decodeVideoSettingDescriptor(value: unknown, name: string): VideoSettin
     blank_screen_policy: setting.blank_screen_policy === null
       ? null
       : decodeVideoBlankScreenPolicy(setting.blank_screen_policy, `${name}.blank_screen_policy`),
+    ...(setting.partial === undefined ? {} : { partial: boolean(setting.partial, `${name}.partial`) }),
   };
 }
 

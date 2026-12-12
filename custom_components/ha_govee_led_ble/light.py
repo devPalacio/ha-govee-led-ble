@@ -53,7 +53,12 @@ _PART_TAKES = {
     ATTR_COLOR_TEMP_KELVIN: {Capability.COLOUR_TEMP},
     ATTR_BRIGHTNESS: {Capability.BRIGHTNESS, Capability.SEGMENT_BRIGHTNESS},
 }
-_UNCONFIRMED_NAMES = {"power": "is_on", "brightness": "brightness_pct", "mode": "color_mode"}
+_UNCONFIRMED_NAMES = {
+    "power": "is_on",
+    "brightness": "brightness_pct",
+    "mode": "color_mode",
+    "video_inline": "video_settings",
+}
 
 
 async def async_setup_entry(

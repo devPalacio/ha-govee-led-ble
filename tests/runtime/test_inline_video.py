@@ -1,0 +1,379 @@
+"""State-preserving inline video writes at the BLE boundary."""
+
+import asyncio
+from dataclasses import replace
+from unittest.mock import patch
+
+import pytest
+
+from custom_components.ha_govee_led_ble.effects.compiler import compile_content
+from custom_components.ha_govee_led_ble.effects.templates import video_template
+from custom_components.ha_govee_led_ble.models.registry import MODELS
+from custom_components.ha_govee_led_ble.models.vocab import (
+    COLOUR_MODE_1,
+    VERSION_READS,
+    ConnectRead,
+    InlineVideoState,
+    Pacing,
+    Read,
+    VideoSetting,
+    VideoSubmode,
+)
+from custom_components.ha_govee_led_ble.protocol.transport import COMMAND_PREFIX, QUERY_PREFIX
+from custom_components.ha_govee_led_ble.runtime.device import Device
+from custom_components.ha_govee_led_ble.runtime.intents import VideoIntent
+from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
+from custom_components.ha_govee_led_ble.studio import DATA_KEY
+from custom_components.ha_govee_led_ble.studio.projection import _video_setting, video_settings
+from tests.fake_lamp import ADDRESS, Domain, Speaks, frame
+from tests.lamps import HVIDEO
+from tests.studio_client import SESSION, cancel, live, ws
+
+assert HVIDEO.video is not None
+MODEL = replace(
+    HVIDEO,
+    sku="HINLINE",
+    rules=(),
+    pacing=Pacing(reply=0.05, read=0.05),
+    status=replace(
+        HVIDEO.status,
+        connect=(*VERSION_READS, ConnectRead(Read.COLOUR_MODE)),
+        queries=replace(HVIDEO.status.queries, colour_mode=COLOUR_MODE_1),
+    ),
+    video=replace(
+        HVIDEO.video,
+        inline_zones=True,
+        three_submodes=True,
+        sound_effects=True,
+        registers=frozenset({VideoSetting.RELATIVE_BRIGHTNESS}),
+    ),
+)
+SPEAKS = Speaks(MODEL, "HINLINE_EEFF", b"1.10.04", b"3.02.01", "segments", 4)
+pytestmark = pytest.mark.parametrize("lamp", [SPEAKS], indirect=True)
+INITIAL = bytes([0, 2, 0, 35, 1, 25, 0, 10, 20, 30, 40])
+
+
+@pytest.fixture
+async def device(hass, lamp):
+    lamp.mode = INITIAL
+    device = Device(hass, ADDRESS, MODEL)
+    yield device
+    await device.release()
+
+
+@pytest.mark.parametrize("submode", list(VideoSubmode))
+def test_inline_mode_reply_retains_all_values(lamp, submode) -> None:
+    reply = decode(MODEL, frame(QUERY_PREFIX, Domain.colour_mode, bytes([0, submode, *INITIAL[2:]])))
+
+    assert isinstance(reply, Reply)
+    assert reply.fields["video_inline"] == InlineVideoState(submode, 0, 35, True, 25, (10, 20, 30, 40))
+
+
+async def test_partial_zone_write_keeps_other_fields_and_zones(device, lamp) -> None:
+    device.state.remembered["video_inline"] = "stale"
+    assert await device.submit(VideoIntent("game", inline_zones=(None, 55, None, 65)))
+
+    assert lamp.mode == bytes([0, 2, 1, 35, 1, 25, 0, 10, 55, 30, 65])
+    assert all(item[2] == 1 for item in lamp.written if item[:2] == bytes([QUERY_PREFIX, Domain.colour_mode]))
+    assert device.state.field("video_inline").confirmed
+
+
+async def test_profile_compiles_into_one_inline_zone_write(device, lamp) -> None:
+    content = {
+        **video_template(MODEL, "game"),
+        "capture_mode": "vivid",
+        "relative_brightness": {"left": 15, "top": 25, "right": 35, "bottom": 45},
+    }
+
+    assert await device.submit(compile_content(MODEL, content).intent)
+    assert lamp.mode == bytes([0, 0, 1, 35, 1, 25, 0, 15, 25, 35, 45])
+    assert all(item[:2] != bytes([COMMAND_PREFIX, Domain.relative_brightness]) for item in lamp.written)
+
+
+async def test_partial_profile_preserves_unedited_zones(device, lamp) -> None:
+    content = {**video_template(MODEL, "movie"), "relative_brightness": {"top": 55}}
+
+    assert await device.submit(compile_content(MODEL, content).intent)
+    assert lamp.mode == bytes([0, 2, 0, 35, 1, 25, 0, 10, 55, 30, 40])
+
+
+async def test_queued_partial_writes_merge_from_each_fresh_reply(device, lamp) -> None:
+    results = await asyncio.gather(
+        device.submit(VideoIntent("movie", saturation=75)),
+        device.submit(VideoIntent("movie", inline_zones=(None, 55, None, None))),
+    )
+
+    assert results[0] is True and results[1] is True
+    assert lamp.mode == bytes([0, 2, 0, 75, 1, 25, 0, 10, 55, 30, 40])
+
+
+async def test_queued_updates_to_the_same_field_coalesce(device, lamp) -> None:
+    lamp.delay[Domain.colour_mode] = 0.01
+    results = await asyncio.gather(
+        device.submit(VideoIntent("movie", saturation=10)),
+        device.submit(VideoIntent("movie", saturation=20)),
+        device.submit(VideoIntent("movie", saturation=30)),
+    )
+
+    assert results[0] is False and results[1] is False and results[2] is True
+    assert lamp.mode == bytes([0, 2, 0, 30, 1, 25, 0, 10, 20, 30, 40])
+
+
+async def test_older_inline_confirmation_cannot_replace_a_newer_mode_request(device, lamp, monkeypatch) -> None:
+    reply = lamp._reply
+    requested = False
+
+    def newer(domain, group):
+        nonlocal requested
+        if domain == Domain.colour_mode and not requested:
+            requested = True
+            device.state.request({"mode": ("scene", 123)})
+        return reply(domain, group)
+
+    monkeypatch.setattr(lamp, "_reply", newer)
+    assert await device.submit(VideoIntent("movie", saturation=75))
+    mode = device.state.field("mode")
+    assert mode.requested == ("scene", 123) and not mode.confirmed
+
+
+@pytest.mark.parametrize("submode", list(VideoSubmode))
+async def test_each_submode_round_trips_without_changing_zones(device, lamp, submode) -> None:
+    assert await device.submit(VideoIntent("movie", submode=submode))
+    assert lamp.mode == bytes([0, submode, 0, 35, 1, 25, 0, 10, 20, 30, 40])
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [None, bytes([0, 2, 0, 35, 1, 25]), INITIAL[:6] + b"\x01" + INITIAL[7:], INITIAL + b"\x01"],
+    ids=["non-video", "incomplete", "unknown-reserved", "unknown-tail"],
+)
+async def test_non_video_or_invalid_reply_never_writes(device, lamp, mode) -> None:
+    lamp.mode = mode
+
+    with pytest.raises(ValueError, match="fresh complete"):
+        await device.submit(VideoIntent("movie", saturation=75))
+
+    assert not [item for item in lamp.written if item[0] == COMMAND_PREFIX]
+
+
+async def test_ack_without_matching_readback_does_not_confirm(device, lamp) -> None:
+    lamp.ignore_writes = True
+
+    assert not await device.submit(VideoIntent("movie", saturation=75))
+    assert not device.state.field("video_inline").confirmed
+    assert lamp.mode == INITIAL
+
+
+async def test_inline_video_snapshot_does_not_promise_unsafe_restoration(device) -> None:
+    assert await device.submit(VideoIntent("movie", saturation=75))
+    assert device.snapshot() is None
+
+
+@pytest.mark.parametrize("restorable", [False, True], ids=["live-only", "restorable"])
+async def test_live_with_inline_video_without_a_snapshot(hass, setup_entry, lamp, hass_ws_client, restorable) -> None:
+    model = replace(
+        MODEL,
+        status=replace(
+            MODEL.status,
+            connect=(*VERSION_READS, ConnectRead(Read.POWER), ConnectRead(Read.COLOUR_MODE)),
+            mode_colour=restorable,
+            polled=(),
+        ),
+    )
+    lamp.power, lamp.mode = True, INITIAL
+    with patch.dict(MODELS, {model.sku: model}):
+        entry = await setup_entry(model.sku)
+        assert entry.state.value == "loaded", entry.reason
+        assert entry.runtime_data.resolved.restorable is restorable
+        client = await hass_ws_client(hass)
+        (listed,) = (await ws(client, "devices"))["result"]["devices"]
+        assert listed["live_restore"] is restorable
+        before = len(lamp.written)
+        assert (await live(client, entry, 1, {**video_template(model, "movie"), "saturation": 75}))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        session = hass.data[DATA_KEY].sessions[SESSION]
+        assert session.snapshot is None
+        assert session.status is not None
+        if restorable:
+            assert (session.status["phase"], session.status["error_code"]) == ("failed", "recovery_not_ready")
+            assert not [item for item in lamp.written[before:] if item[0] == COMMAND_PREFIX]
+            assert (await cancel(client))[0]["outcome"] == "not_written"
+            assert lamp.mode == INITIAL
+        else:
+            assert session.status["phase"] == "confirmed"
+            assert lamp.mode == bytes([0, 2, 0, 75, 1, 25, 0, 10, 20, 30, 40])
+            before_cancel = len(lamp.written)
+            assert (await cancel(client))[0]["outcome"] == "live_only"
+            assert len(lamp.written) == before_cancel
+            assert lamp.mode == bytes([0, 2, 0, 75, 1, 25, 0, 10, 20, 30, 40])
+
+
+async def test_live_only_ownership_and_cancellation_keep_foreground_write(
+    hass, setup_entry, lamp, hass_ws_client
+) -> None:
+    model = replace(
+        MODEL,
+        status=replace(
+            MODEL.status, connect=(*VERSION_READS, ConnectRead(Read.POWER), ConnectRead(Read.COLOUR_MODE)), polled=()
+        ),
+    )
+    lamp.power, lamp.mode = True, INITIAL
+    with patch.dict(MODELS, {model.sku: model}):
+        entry = await setup_entry(model.sku)
+        client, rival = await hass_ws_client(hass), await hass_ws_client(hass)
+        first = {**video_template(model, "movie"), "saturation": 75}
+        assert (await live(client, entry, 1, first))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        session = hass.data[DATA_KEY].sessions[SESSION]
+        assert session.written and session.snapshot is None
+        assert entry.runtime_data.device.commands.owner is session
+        refused = await ws(rival, "preview/cancel", session_id=SESSION)
+        assert refused["error"]["code"] == "preview_session_unauthorized"
+        assert entry.runtime_data.device.commands.owner is session
+        assert await entry.runtime_data.submit(VideoIntent("movie", saturation=45))
+        assert entry.runtime_data.device.commands.owner is None
+        before = len(lamp.written)
+        assert (await live(client, entry, 2, {**first, "saturation": 90}))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert (await cancel(client))[0]["outcome"] == "live_only"
+        assert len(lamp.written) == before
+        assert lamp.mode == bytes([0, 2, 0, 45, 1, 25, 0, 10, 20, 30, 40])
+
+
+async def test_live_only_cancel_waits_for_active_work_and_drops_queued_update(
+    hass, setup_entry, lamp, hass_ws_client
+) -> None:
+    model = replace(
+        MODEL,
+        status=replace(
+            MODEL.status, connect=(*VERSION_READS, ConnectRead(Read.POWER), ConnectRead(Read.COLOUR_MODE)), polled=()
+        ),
+    )
+    lamp.power, lamp.mode = True, INITIAL
+    with patch.dict(MODELS, {model.sku: model}):
+        entry = await setup_entry(model.sku)
+        client = await hass_ws_client(hass)
+        first = {**video_template(model, "movie"), "saturation": 75}
+        assert (await live(client, entry, 1, first))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        studio = hass.data[DATA_KEY]
+        session = studio.sessions[SESSION]
+        assert session.written and session.snapshot is None
+        before = len(lamp.written)
+        started, release, closing = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        submit, close = entry.runtime_data.submit, studio._close
+
+        async def blocked(*args, **kwargs):
+            started.set()
+            await release.wait()
+            return await submit(*args, **kwargs)
+
+        async def mark_closing(current):
+            closing.set()
+            await close(current)
+
+        with (
+            patch.object(entry.runtime_data, "submit", side_effect=blocked),
+            patch.object(studio, "_close", side_effect=mark_closing),
+        ):
+            assert (await live(client, entry, 2, {**first, "saturation": 80}))["success"]
+            await asyncio.wait_for(started.wait(), 2)
+            assert (await live(client, entry, 3, {**first, "saturation": 90}))["success"]
+            cancellation = asyncio.create_task(cancel(client))
+            await asyncio.wait_for(closing.wait(), 2)
+            assert session.closed and not cancellation.done()
+            release.set()
+            assert (await asyncio.wait_for(cancellation, 2))[0]["outcome"] == "live_only"
+        assert len(lamp.written) == before
+        assert lamp.mode == bytes([0, 2, 0, 75, 1, 25, 0, 10, 20, 30, 40])
+
+
+async def test_unanswered_mode_read_never_writes(device, lamp) -> None:
+    lamp.drop[Domain.colour_mode] = 1
+
+    with pytest.raises(ValueError, match="fresh complete"):
+        await device.submit(VideoIntent("movie", saturation=75))
+
+    assert not [item for item in lamp.written if item[0] == COMMAND_PREFIX]
+
+
+async def test_readback_must_preserve_the_other_zones(device, lamp, monkeypatch) -> None:
+    reply = lamp._reply
+    reads = 0
+
+    def changed(domain, group):
+        nonlocal reads
+        if domain == Domain.colour_mode:
+            reads += 1
+            if reads == 2:
+                lamp.mode = bytes([0, 2, 0, 75, 1, 25, 0, 10, 20, 99, 40])
+        return reply(domain, group)
+
+    monkeypatch.setattr(lamp, "_reply", changed)
+    assert not await device.submit(VideoIntent("movie", saturation=75))
+    assert not device.state.field("video_inline").confirmed
+
+
+async def test_unsolicited_matching_state_does_not_confirm_a_mismatching_readback(device, lamp, monkeypatch) -> None:
+    send = device.commands._send
+
+    async def unsolicited(frames, wait, **kwargs):
+        events = await send(frames, wait, **kwargs)
+        if frames[0][0] == COMMAND_PREFIX:
+            device._frame(frame(QUERY_PREFIX, Domain.colour_mode, lamp.mode))
+            lamp.mode = bytes([0, 2, 0, 75, 1, 25, 0, 10, 20, 99, 40])
+        return events
+
+    monkeypatch.setattr(device.commands, "_send", unsolicited)
+    assert not await device.submit(VideoIntent("movie", saturation=75))
+    assert not device.state.field("video_inline").confirmed
+
+
+async def test_prior_subscription_cannot_answer_a_later_read(device, lamp, monkeypatch) -> None:
+    lamp.drop[Domain.colour_mode] = 1
+    with pytest.raises(ValueError, match="fresh complete"):
+        await device.submit(VideoIntent("movie", saturation=75))
+    old_client = lamp.clients[-1]
+    original = lamp._reply
+
+    def delayed(domain, group):
+        if domain == Domain.colour_mode:
+            stale = frame(QUERY_PREFIX, Domain.colour_mode, INITIAL)
+            device.link._receive(old_client, None, bytearray(stale))
+        return original(domain, group)
+
+    monkeypatch.setattr(lamp, "_reply", delayed)
+    lamp.mode = bytes([0, 1, 0, 40, 0, 15, 0, 11, 22, 33, 44])
+    assert await device.submit(VideoIntent("movie", saturation=75))
+    assert lamp.mode == bytes([0, 1, 0, 75, 0, 15, 0, 11, 22, 33, 44])
+
+
+@pytest.mark.parametrize(
+    ("three", "names", "capture", "submode"),
+    [
+        (False, ["Part", "All"], "part", VideoSubmode.ZERO),
+        (True, ["Smooth", "Vivid", "Solid"], "smooth", VideoSubmode.TWO),
+    ],
+)
+def test_profile_layout_and_compiler_preserve_omitted_fields(lamp, three, names, capture, submode) -> None:
+    assert MODEL.video is not None
+    model = replace(MODEL, video=replace(MODEL.video, three_submodes=three))
+    assert VideoSetting.CAPTURE_REGION in video_settings(model)
+    assert Read.RELATIVE_BRIGHTNESS not in model.setting_reads
+    descriptor = _video_setting(model, VideoSetting.CAPTURE_REGION)
+    assert [option["label"] for option in descriptor["fields"][0]["control"]["options"]] == names
+    content = video_template(model, "movie")
+    assert content["capture_mode"] is None
+    assert content["saturation"] is None
+    assert content["relative_brightness"] is None
+    intent = compile_content(model, {**content, "capture_mode": capture}).intent
+    assert isinstance(intent, VideoIntent) and intent.submode is submode
+
+
+def test_inline_profile_bounds_follow_its_wire_fields(lamp) -> None:
+    saturation = _video_setting(MODEL, VideoSetting.SATURATION)["fields"][0]["control"]
+    softness = _video_setting(MODEL, VideoSetting.SOUND_EFFECTS)["fields"][1]["control"]
+    assert (saturation["min"], saturation["max"]) == (1, 100)
+    assert (softness["min"], softness["max"]) == (0, 99)
+    assert _video_setting(MODEL, VideoSetting.SOUND_EFFECTS)["partial"] is True
+    assert _video_setting(MODEL, VideoSetting.RELATIVE_BRIGHTNESS)["partial"] is True

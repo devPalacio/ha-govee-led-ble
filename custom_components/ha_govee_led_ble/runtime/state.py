@@ -130,7 +130,13 @@ class DeviceState:
             complete = required is None or (
                 bool(required) and all(k in values and self.matches(k, v, values[k]) for k, v in required.items())
             )
-            if not item.confirmed and not mode_colour and complete and self.matches(key, item.requested, value):
+            if (
+                key != "video_inline"
+                and not item.confirmed
+                and not mode_colour
+                and complete
+                and self.matches(key, item.requested, value)
+            ):
                 item.confirmed = True  # any later reply carrying the requested value is its evidence
         # Segment pages show the static appearance in static mode, or always where the palette is retained.
         mode = self.field("mode").observed

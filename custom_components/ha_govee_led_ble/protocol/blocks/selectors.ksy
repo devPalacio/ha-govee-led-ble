@@ -49,6 +49,42 @@ types:
           max: 100
       - id: unknown_tail
         size-eos: true
+  inline_zone_video_selector:
+    doc: Video mode with a three-value submode and four inline zone levels.
+    seq:
+      - id: submode
+        type: u1
+        valid:
+          max: 2
+      - id: source
+        type: u1
+        enum: video_source
+        valid:
+          any-of: [video_source::movie, video_source::game]
+      - id: saturation
+        type: u1
+        valid:
+          min: 1
+          max: 100
+      - id: sound_effects
+        type: u1
+        valid:
+          max: 1
+      - id: softness
+        type: u1
+        valid:
+          max: 99
+      - id: reserved
+        contents: [0]
+      - id: zones
+        type: u1
+        valid:
+          min: 1
+          max: 100
+        repeat: expr
+        repeat-expr: 4
+      - id: padding
+        contents: [0, 0, 0, 0, 0, 0]
   music_selector:
     doc: >
       Modes whose parameters travel in an uploaded companion body carry only mode and

@@ -82,6 +82,7 @@ _.backwards  # protocol/writers/effect_bodies.py _fit
 _.brightness_algorithm
 _.is_calm  # protocol/writers/early_commands.py music_selector
 _.static_sub  # protocol/writers/standard_commands.py
+_.reserved  # protocol/writers/standard_commands.py inline video selector
 _.rgb_preview
 _.unknown_tail
 _.style

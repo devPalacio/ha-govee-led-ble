@@ -53,6 +53,31 @@ test("video descriptors toggle custom scalar fields and all declared zones", () 
   expect(content.relative_brightness).toEqual({ left: 70, top: 70, right: 70 });
 });
 
+test("partial video settings do not invent sibling values", () => {
+  const sound: VideoSettingDescriptor = {
+    id: "sound_effects", label: "Sound effects", kind: "scalar", partial: true,
+    fields: [
+      { key: "sound_effects", label: "Sound effects", section: "general", control: { kind: "switch", default: false } },
+      { key: "sound_effects_softness", label: "Softness", section: "general",
+        control: { kind: "number", default: 50, min: 0, max: 99 } },
+    ],
+    blank_screen_policy: null,
+  };
+  const content: VideoProfileContent = { kind: "video", mode: "movie", sound_effects: null, sound_effects_softness: null };
+  const zones: VideoSettingDescriptor = {
+    id: "relative_brightness", label: "Relative brightness", kind: "zones", partial: true,
+    key: "relative_brightness", zones: ["left", "top", "right", "bottom"], min: 1, max: 100, default: 100,
+  };
+  const catalogue = {
+    custom_kinds: [], destinations: {}, painted: null, palette: null, layered: null, music: null,
+    video: { modes: [], settings: [sound, zones] },
+  };
+  expect(decodeModelEffectCatalogue(catalogue).video?.settings).toEqual([sound, zones]);
+  updateVideoSetting(content, sound, true);
+  expect(content.sound_effects).toBe(false);
+  expect(content.sound_effects_softness).toBeNull();
+});
+
 test("video profile decoding preserves unknown scalar setting keys", () => {
   expect(decodeEffectContent({
     kind: "video",

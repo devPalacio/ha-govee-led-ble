@@ -67,6 +67,8 @@ class Device:
         if static:
             return None if state.baseline is None else Snapshot(state.baseline)
         mode = state.field("mode").observed
+        if m.video is not None and m.video.inline_zones and isinstance(mode, tuple) and mode[0] == "video":
+            return None
         effect = intents.resumed(m, mode, state.scene, state.reported)
         appearance = state.baseline if m.restorable else None
         if effect is None and appearance is None:

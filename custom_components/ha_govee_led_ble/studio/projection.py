@@ -222,6 +222,30 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
         raise ValueError("video settings need a video specification")
     defaults = video.authoring_defaults
     if setting is VideoSetting.CAPTURE_REGION:
+        if video.inline_zones:
+            options = (
+                [("smooth", "Smooth"), ("vivid", "Vivid"), ("solid", "Solid")]
+                if video.three_submodes
+                else [("part", "Part"), ("all", "All")]
+            )
+            return {
+                "id": setting.value,
+                "label": "Capture region",
+                "kind": "scalar",
+                "fields": [
+                    {
+                        "key": "capture_mode",
+                        "label": "Capture mode",
+                        "section": "general",
+                        "control": {
+                            "kind": "select",
+                            "default": options[0][0],
+                            "options": [{"value": value, "label": label} for value, label in options],
+                        },
+                    }
+                ],
+                "blank_screen_policy": None,
+            }
         return {
             "id": setting.value,
             "label": "Capture region",
@@ -263,12 +287,13 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
                     "control": {
                         "kind": "number",
                         "default": defaults.softness,
-                        "min": 1,
-                        "max": 100,
+                        "min": 0 if video.inline_zones else 1,
+                        "max": _DEFAULT_PERCENT - 1 if video.inline_zones else _DEFAULT_PERCENT,
                     },
                 },
             ],
             "blank_screen_policy": None,
+            **({"partial": True} if video.inline_zones else {}),
         }
     if setting is VideoSetting.BLANK_SCREEN:
         policy = video.blank_screen
@@ -307,8 +332,8 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
                     "control": {
                         "kind": "number",
                         "default": defaults.saturation,
-                        "min": 0,
-                        "max": 100,
+                        "min": 1 if video.inline_zones else 0,
+                        "max": _DEFAULT_PERCENT,
                     },
                 }
             ],
@@ -344,4 +369,5 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
         "min": 1,
         "max": _DEFAULT_PERCENT,
         "default": _DEFAULT_PERCENT,
+        **({"partial": True} if video.inline_zones else {}),
     }

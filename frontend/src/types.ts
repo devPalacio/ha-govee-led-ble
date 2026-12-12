@@ -300,6 +300,7 @@ export interface VideoScalarSetting {
   kind: "scalar";
   fields: VideoScalarField[];
   blank_screen_policy: VideoBlankScreenPolicySpec | null;
+  partial?: boolean;
 }
 export interface VideoZonesSetting {
   id: string;
@@ -310,6 +311,7 @@ export interface VideoZonesSetting {
   min: number;
   max: number;
   default: number;
+  partial?: boolean;
 }
 export type VideoSettingDescriptor = VideoScalarSetting | VideoZonesSetting;
 export interface VideoProfileContent {
@@ -317,6 +319,7 @@ export interface VideoProfileContent {
   kind: "video";
   mode: string;
   full_screen?: boolean | null;
+  capture_mode?: string | null;
   saturation?: number | null;
   sound_effects?: boolean | null;
   sound_effects_softness?: number | null;

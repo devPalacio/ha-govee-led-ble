@@ -6,7 +6,16 @@ from typing import Any
 
 from ..models.catalogue import Scene
 from ..models.music import MusicMode, check_music_palette, check_music_parameters
-from ..models.vocab import BlankScreenPolicy, Capability, EffectKind, EffectRoute, Model, outcomes
+from ..models.vocab import (
+    INLINE_VIDEO_ZONES,
+    BlankScreenPolicy,
+    Capability,
+    EffectKind,
+    EffectRoute,
+    Model,
+    VideoSubmode,
+    outcomes,
+)
 from ..protocol.converters import PERCENT_MAX, Rgb
 from ..runtime import intents
 from . import native, scenes
@@ -40,6 +49,7 @@ _ALLOWED_VIDEO_KEYS = frozenset(
         "kind",
         "mode",
         "full_screen",
+        "capture_mode",
         "saturation",
         "sound_effects",
         "sound_effects_softness",
@@ -283,6 +293,20 @@ def _music_for_mode(content: Mapping[str, Any], mode: MusicMode, sensitivity: in
     )
 
 
+def _capture_mode(model: Model, capture: object) -> VideoSubmode:
+    video = model.video
+    if video is None or not video.inline_zones:
+        raise EffectError(f"{model.sku} has no three-value video capture mode")
+    options = (
+        {"smooth": VideoSubmode.TWO, "vivid": VideoSubmode.ZERO, "solid": VideoSubmode.ONE}
+        if video.three_submodes
+        else {"part": VideoSubmode.ZERO, "all": VideoSubmode.ONE}
+    )
+    if not isinstance(capture, str) or capture not in options:
+        raise EffectError(f"{model.sku} does not support video capture mode {capture!r}")
+    return options[capture]
+
+
 def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
     """A profile's settings; which ones the lamp takes depends on identity, so frames refuse the rest."""
     video = model.video
@@ -294,12 +318,14 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
     given: dict[str, Any] = {}
     if content.get("full_screen") is not None:
         given["whole_screen"] = _flag(content, "full_screen")
+    if (capture := content.get("capture_mode")) is not None:
+        given["submode"] = _capture_mode(model, capture)
     if content.get("saturation") is not None:
-        given["saturation"] = integer(content, "saturation", 0, PERCENT_MAX)
+        given["saturation"] = integer(content, "saturation", 1 if video.inline_zones else 0, PERCENT_MAX)
     if content.get("sound_effects") is not None:
         given["sound_effects"] = _flag(content, "sound_effects")
     if content.get("sound_effects_softness") is not None:
-        softness = (1, PERCENT_MAX)
+        softness = (0, PERCENT_MAX - 1) if video.inline_zones else (1, PERCENT_MAX)
         given["softness"] = integer(content, "sound_effects_softness", *softness)
     position = None
     if content.get("white_balance_position") is not None:
@@ -308,7 +334,14 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
     if (levels := content.get("relative_brightness")) is not None:
         if not isinstance(levels, Mapping):
             raise EffectError("relative brightness must give a level for each zone")
-        zones = tuple(integer(levels, zone, 0, PERCENT_MAX) for zone in video.brightness_zones)
+        if video.inline_zones and any(zone not in video.brightness_zones for zone in levels):
+            raise EffectError("relative brightness contains an unknown zone")
+        zones = tuple(
+            None
+            if video.inline_zones and zone not in levels
+            else integer(levels, zone, 1 if video.inline_zones else 0, PERCENT_MAX)
+            for zone in video.brightness_zones
+        )
     blank = None if content.get("blank_screen") is None else _flag(content, "blank_screen")
     policy = None
     if any(content.get(key) is not None for key in _BLANK_POLICY):
@@ -324,7 +357,12 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
     if position is not None:
         settings.append(intents.WhiteBalance(position))
     if zones is not None:
-        settings.append(intents.EdgeBrightness(zones))
+        if video.inline_zones:
+            if len(zones) != len(INLINE_VIDEO_ZONES):
+                raise EffectError("inline video needs four zones")
+            given["inline_zones"] = (zones[0], zones[1], zones[2], zones[3])
+        else:
+            settings.append(intents.EdgeBrightness(tuple(level for level in zones if level is not None)))
     if blank is not None:
         settings.append(intents.BlankScreen(blank, policy))
     return intents.VideoIntent(content["mode"], **given, settings=tuple(settings))

@@ -84,6 +84,7 @@ _MODE_SUBS = {
 }
 _MODE_ECHO = slice(2, 5)  # a mode command's sub-command and code, which the mode reply carries back
 _VIDEO_ECHO = slice(2, 9)  # sub-command, source and settings
+_INLINE_VIDEO_ECHO = slice(2, 13)
 _DISPLAY_SETTING = Domain.display_setting
 _RELATIVE_BRIGHTNESS = Domain.relative_brightness
 WHITE_BALANCE, BLANK_SCREEN = 0x00, 0x0A  # video_settings.ksy display_setting_id
@@ -379,7 +380,8 @@ class Lamp:
         if self.ignore_writes:
             return
         if multi.sub == Cmd.MultiSub.video:
-            self.mode = data[_VIDEO_ECHO]
+            video = self.speaks.model.video
+            self.mode = data[_INLINE_VIDEO_ECHO if video is not None and video.inline_zones else _VIDEO_ECHO]
         elif multi.sub in _MODE_SUBS:
             self.mode = data[_MODE_ECHO]
         elif int(multi.sub) == Cmd.MultiSub.whole_static:

@@ -93,3 +93,16 @@ test("custom scalar settings and partial edge zones are descriptor-driven", asyn
   await expect(page.getByLabel("Bottom", { exact: true })).toHaveCount(0);
   await expect(page.locator(".screen-edge-bottom")).toHaveCount(0);
 });
+
+test("inline brightness edits leave unedited zones unset", async ({ page }) => {
+  await page.goto("/tests/browser/fixtures/video-profile-editor.html?inline");
+  await page.getByLabel("Include relative brightness", { exact: true }).check();
+  await page.getByLabel("Top", { exact: true }).fill("55");
+  expect(await page.locator("govee-video-profile-editor").evaluate(editor =>
+    (editor as unknown as GoveeVideoProfileEditor).content?.relative_brightness
+  )).toEqual({ top: 55 });
+  await page.getByLabel("Uniform brightness", { exact: true }).fill("70");
+  expect(await page.locator("govee-video-profile-editor").evaluate(editor =>
+    (editor as unknown as GoveeVideoProfileEditor).content?.relative_brightness
+  )).toEqual({ left: 70, top: 70, right: 70, bottom: 70 });
+});

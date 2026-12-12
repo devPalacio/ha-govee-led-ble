@@ -10,6 +10,7 @@ from ..models.music import check_music_palette, check_music_parameters
 from ..models.vocab import (
     ACK,
     DISPLAY_SETTING_READS,
+    INLINE_VIDEO_ZONES,
     NO_COLOUR,
     REGISTER_VALUES,
     BlankScreenPolicy,
@@ -18,6 +19,7 @@ from ..models.vocab import (
     EffectKind,
     EffectRoute,
     Evidence,
+    InlineVideoState,
     Model,
     MusicPreset,
     NativeFamily,
@@ -27,6 +29,7 @@ from ..models.vocab import (
     Start,
     VideoSetting,
     VideoSettings,
+    VideoSubmode,
     part_mask_bits,
 )
 from ..protocol.converters import KELVIN_DIRECT_RGB, PERCENT_MAX, Rgb
@@ -126,7 +129,7 @@ class MusicIntent:
 
 @dataclass(frozen=True)
 class VideoIntent:
-    """A setting left None keeps what the lamp last reported, or the model's default."""
+    """A setting left None keeps a reported value; inline layouts require a fresh reply, never a default."""
 
     mode: str
     whole_screen: bool | None = None
@@ -135,6 +138,8 @@ class VideoIntent:
     softness: int | None = None
     brightness: int | None = None
     settings: tuple[VideoSettingIntent, ...] = ()
+    submode: VideoSubmode | None = None
+    inline_zones: tuple[int | None, int | None, int | None, int | None] | None = None
 
 
 VIDEO_MODE_FIELDS = tuple(f.name for f in fields(VideoSettings))
@@ -404,7 +409,9 @@ def resumed(
             return None if slug is None else MusicIntent(slug)
         case ("video", int(source)) if m.video is not None and Capability.VIDEO in m.capabilities:
             slug = next((each.slug for each in m.video.modes if each.source == source), None)
-            return None if slug is None else complete(VideoIntent(slug), reported)
+            if slug is None:
+                return None
+            return VideoIntent(slug) if m.video.inline_zones else complete(VideoIntent(slug), reported)
     return None
 
 
@@ -677,6 +684,8 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
             return [video_settings.white_balance(*m.video.white_balance[position - 1])]
         case EdgeBrightness(levels):
             assert m.video is not None
+            if m.video.inline_zones:
+                raise ValueError("inline video brightness requires a fresh mode reply")
             _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
             if len(levels) != len(m.video.brightness_zones):
                 raise ValueError(f"relative brightness needs a level for each of {', '.join(m.video.brightness_zones)}")
@@ -903,6 +912,10 @@ def _blank_policy(m: Model) -> BlankScreenPolicy:
 
 def _video(m: Model, intent: VideoIntent) -> bytes:
     assert m.video is not None
+    if m.video.inline_zones:
+        raise ValueError("inline video writes require a fresh mode reply")
+    if intent.submode is not None or intent.inline_zones is not None:
+        raise ValueError("this video layout does not support inline settings")
     defaults = m.video.defaults
     settings = replace(
         defaults, **{name: value for name in VIDEO_MODE_FIELDS if (value := getattr(intent, name)) is not None}
@@ -917,6 +930,68 @@ def _video(m: Model, intent: VideoIntent) -> bytes:
         softness=settings.softness,
         brightness=settings.brightness,
     )
+
+
+def inline_video(
+    m: Model, intent: VideoIntent, observed: InlineVideoState
+) -> tuple[InlineVideoState, list[bytes], tuple[VideoSettingIntent, ...]]:
+    """Merge a partial request into one complete observed inline mode, without consulting remembered state."""
+    if m.video is None or not m.video.inline_zones or Capability.VIDEO not in m.capabilities:
+        raise ValueError(f"{m.sku} does not support inline video")
+    if m.video.brightness_zones != INLINE_VIDEO_ZONES:
+        raise ValueError("inline video must identify its four zones in wire order")
+    if Read.COLOUR_MODE not in m.reads:
+        raise ValueError("inline video requires a colour-mode read")
+    if intent.brightness is not None:
+        raise ValueError("this video layout has no whole-strip brightness field")
+    if intent.submode is not None and not isinstance(intent.submode, VideoSubmode):
+        raise ValueError("invalid video submode")
+    if intent.whole_screen is not None:
+        if m.video.three_submodes or intent.submode is not None:
+            raise ValueError("Boolean capture area is not valid for this video layout")
+        submode = VideoSubmode(int(intent.whole_screen))
+    else:
+        submode = intent.submode if intent.submode is not None else observed.submode
+    if intent.submode is VideoSubmode.TWO and not m.video.three_submodes:
+        raise ValueError("this identity does not support the third video submode")
+    requested_zones = intent.inline_zones
+    remaining = []
+    for setting in intent.settings:
+        if isinstance(setting, EdgeBrightness):
+            if requested_zones is not None or len(setting.levels) != len(INLINE_VIDEO_ZONES):
+                raise ValueError("inline video needs one value for each of four zones")
+            requested_zones = (setting.levels[0], setting.levels[1], setting.levels[2], setting.levels[3])
+        else:
+            remaining.append(setting)
+    if requested_zones is not None:
+        _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
+        if len(requested_zones) != len(INLINE_VIDEO_ZONES):
+            raise ValueError("inline video needs four zone positions")
+        zones = tuple(
+            old if value is None else value for old, value in zip(observed.zones, requested_zones, strict=True)
+        )
+    else:
+        zones = observed.zones
+    target = replace(
+        observed,
+        source=video_source(m, intent.mode),
+        submode=submode,
+        saturation=observed.saturation if intent.saturation is None else intent.saturation,
+        sound_effects=observed.sound_effects if intent.sound_effects is None else intent.sound_effects,
+        softness=observed.softness if intent.softness is None else intent.softness,
+        zones=(zones[0], zones[1], zones[2], zones[3]),
+    )
+    if target.sound_effects:
+        _require(m, VideoSetting.SOUND_EFFECTS)
+    frame = standard_commands.inline_zone_video_selector(
+        target.source,
+        submode=target.submode,
+        saturation=target.saturation,
+        sound_effects=target.sound_effects,
+        softness=target.softness,
+        zones=target.zones,
+    )
+    return target, guard(m.schema, [frame], m.transfers), tuple(remaining)
 
 
 def _music(

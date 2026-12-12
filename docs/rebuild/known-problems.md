@@ -91,6 +91,12 @@ Migration from master is deferred and no model carries any of it: see [migration
   write there kept the lamp's own softness and brightness. A lamp reports them only while a video mode runs, so a
   mode write uses what it last reported, kept across restarts, and otherwise the reference's values.
   White balance gains outside the model's scale show as unknown.
+- **Inline four-zone video is untested on a lamp.** Its writes require a complete current video reply and matching read-back;
+  they fail rather than assume settings while another mode runs. Live refuses a preview from inline video on a lamp
+  marked restorable because no safe snapshot exists. On a non-restorable lamp Live can run, but Cancel leaves the
+  current appearance in place and reports `live_only`, even if a newer foreground command has taken ownership.
+  Replies have no transaction ID. Another controller can change the lamp between the read and write; the integration's
+  lock cannot prevent that protocol race.
 - **What a lamp reports unasked is untested.** The brightness report and the H6199's power report come from the
   reference alone. Power is the lowest bit of the light-status detail, as the reference reads it, and other lamps'
   captures show the same frame start (`ee 30 01`). An H6199 (firmware 1.10.04) sent neither when the integration

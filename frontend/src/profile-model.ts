@@ -50,14 +50,14 @@ export function updateVideoSetting(
     content[setting.key] = included
       ? (content[setting.key] && typeof content[setting.key] === "object"
           ? content[setting.key]
-          : Object.fromEntries(setting.zones.map(zone => [zone, setting.default])))
+          : setting.partial ? {} : Object.fromEntries(setting.zones.map(zone => [zone, setting.default])))
       : null;
     return;
   }
-  for (const field of setting.fields) {
+  for (const [index, field] of setting.fields.entries()) {
     if (!included) {
       content[field.key] = null;
-    } else if (content[field.key] === null || content[field.key] === undefined) {
+    } else if ((!setting.partial || index === 0) && (content[field.key] === null || content[field.key] === undefined)) {
       content[field.key] = field.control.default;
     }
   }
