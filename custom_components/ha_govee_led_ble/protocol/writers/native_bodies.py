@@ -367,23 +367,11 @@ def _diy_layer(value: DiyLayer) -> tuple[object, type[object], dict[str, object]
         return (
             Layers.LayerKind.area_flow,
             Layers.AreaFlow,
-            {
-                "speed": value.speed,
-                "start_x": value.start_x,
-                "start_y": value.start_y,
-                "width": value.width,
-                "height": value.height,
-                "direction": value.direction,
-                "point_1_x": value.point_1_x,
-                "point_1_y": value.point_1_y,
-                "point_2_x": value.point_2_x,
-                "point_2_y": value.point_2_y,
-                "scale_start": value.scale_start,
-                "scale_end": value.scale_end,
-                "mode": value.mode,
-                "rebound": value.rebound,
-                "unknown_tail": value.unknown_tail,
-            },
+            _diy_fields(
+                value,
+                "speed start_x start_y width height direction point_1_x point_1_y point_2_x point_2_y "
+                "scale_start scale_end mode rebound unknown_tail",
+            ),
             14,
         )
     if isinstance(value, LineFlowLayer):
@@ -396,12 +384,7 @@ def _diy_layer(value: DiyLayer) -> tuple[object, type[object], dict[str, object]
                 "random_points": value.random_points,
                 "num_points": len(value.points),
                 "points": list(value.points),
-                "range_start": value.range_start,
-                "range_end": value.range_end,
-                "mode": value.mode,
-                "colourful": value.colourful,
-                "rebound": value.rebound,
-                "unknown_tail": value.unknown_tail,
+                **_diy_fields(value, "range_start range_end mode colourful rebound unknown_tail"),
             },
             9 + len(value.points),
         )
@@ -409,69 +392,35 @@ def _diy_layer(value: DiyLayer) -> tuple[object, type[object], dict[str, object]
         return (
             Layers.LayerKind.spread_gather,
             Layers.SpreadGather,
-            {
-                "speed": value.speed,
-                "mode": value.mode,
-                "laps": value.laps,
-                "direction": value.direction,
-                "range_start": value.range_start,
-                "range_end": value.range_end,
-                "style": value.style,
-                "rebound": value.rebound,
-                "unknown_tail": value.unknown_tail,
-            },
+            _diy_fields(value, "speed mode laps direction range_start range_end style rebound unknown_tail"),
             8,
         )
     if isinstance(value, RotationLayer):
         return (
             Layers.LayerKind.rotation,
             Layers.Rotation,
-            {
-                "speed": value.speed,
-                "direction": value.direction,
-                "angle": value.angle,
-                "rebound": value.rebound,
-                "unknown_tail": value.unknown_tail,
-            },
+            _diy_fields(value, "speed direction angle rebound unknown_tail"),
             5,
         )
     if isinstance(value, RandomBreathingLayer):
         return (
             Layers.LayerKind.random_breathing,
             Layers.RandomBreathing,
-            {
-                "speed": value.speed,
-                "led_count": value.led_count,
-                "synchronised": value.synchronised,
-                "unknown_tail": value.unknown_tail,
-            },
+            _diy_fields(value, "speed led_count synchronised unknown_tail"),
             3,
         )
     if isinstance(value, MeteorLayer):
         return (
             Layers.LayerKind.meteor,
             Layers.Meteor,
-            {
-                "speed": value.speed,
-                "direction": value.direction,
-                "led_count": value.led_count,
-                "trail_length": value.trail_length,
-                "interval_seconds": value.interval_seconds,
-                "mode": value.mode,
-                "unknown_tail": value.unknown_tail,
-            },
+            _diy_fields(value, "speed direction led_count trail_length interval_seconds mode unknown_tail"),
             6,
         )
     if isinstance(value, RandomGradientLayer):
         return (
             Layers.LayerKind.random_gradient,
             Layers.RandomGradient,
-            {
-                "speed": value.speed,
-                "block_min": value.block_min,
-                "block_max": value.block_max,
-                "unknown_tail": value.unknown_tail,
-            },
+            _diy_fields(value, "speed block_min block_max unknown_tail"),
             3,
         )
     kind = Layers.LayerKind(value.kind)
@@ -480,9 +429,13 @@ def _diy_layer(value: DiyLayer) -> tuple[object, type[object], dict[str, object]
     return (
         kind,
         Layers.SingleParameter,
-        {"speed": value.speed, "mode": value.mode, "unknown_tail": value.unknown_tail},
+        _diy_fields(value, "speed mode unknown_tail"),
         2,
     )
+
+
+def _diy_fields(value: object, names: str) -> dict[str, object]:
+    return {name: getattr(value, name) for name in names.split()}
 
 
 def _paint(content: PaintBody) -> bytes:
