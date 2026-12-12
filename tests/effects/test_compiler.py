@@ -321,6 +321,24 @@ def test_authored_automatic_music_colour_overrides_a_fixed_colour_default() -> N
     assert complete(authored, lambda _key: None, lambda _intent: saved).colour is None
 
 
+def test_music_target_defaults_can_be_overridden_by_whole_light_or_automatic() -> None:
+    saved = MusicIntent("rhythm", colour=(1, 2, 3), colour_target="left")
+    inherit = complete(MusicIntent("rhythm"), lambda _key: None, lambda _intent: saved)
+    whole = complete(MusicIntent("rhythm", whole_colour=True), lambda _key: None, lambda _intent: saved)
+    automatic = complete(MusicIntent("rhythm", auto_colour=True), lambda _key: None, lambda _intent: saved)
+    assert inherit.colour_target == "left"
+    assert whole.colour_target is None and whole.colour is None
+    assert automatic.colour_target is None and automatic.colour is None
+    with pytest.raises(ValueError, match="needs a fixed colour"):
+        complete(MusicIntent("rhythm", colour_target="right"), lambda _key: None, lambda _intent: saved)
+    profile = compile_content(MODEL, {"kind": "music", "mode": "rhythm", "sensitivity": 50, "colour": [4, 5, 6]}).intent
+    result = complete(profile, lambda _key: None, lambda _intent: saved)
+    assert isinstance(result, MusicIntent) and result.colour_target is None
+    missing_colour = compile_content(MODEL, {"kind": "music", "mode": "rhythm", "sensitivity": 50}).intent
+    result = complete(missing_colour, lambda _key: None, lambda _intent: saved)
+    assert isinstance(result, MusicIntent) and result.colour is None and result.colour_target is None
+
+
 @pytest.mark.parametrize(
     ("spec", "value", "refusal"),
     [

@@ -132,6 +132,10 @@ and you extend it with what you learn. It stays outside the repository.
   companion mode's editable colour limits;
   its preset, runtime, effects compiler and Studio all use them. A mode's slug names the effect independently of a
   selector that another model may use for a differently named effect.
+- **Music colour targets:** `MusicMode.colour_targets` maps each evidenced single-light target to its selector mask.
+  Declare it separately for each supported mode and identity, with a matching mask-capable music writer and schema.
+  A missing target addresses the whole light; fixed colour is required for a selected target.
+  Targeted edits are independent requests, not an automatic multi-colour transaction.
 - **Shared pieces come from `vocab`** (`STANDARD_CONFIRM`, `STANDARD_MUSIC_MODES`, `MUSIC_PALETTE`); never copy them.
   Keep a model-specific spec or preset in `models/<sku>/__init__.py` (using `vocab` constructors) until a second model
   uses it unchanged.

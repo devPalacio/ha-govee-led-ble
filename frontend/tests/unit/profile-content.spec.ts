@@ -23,6 +23,13 @@ test("music profiles normalise omitted optional fields when decoding and cloning
   expect(cloneMusicProfileContent(raw as MusicProfileContent)).toEqual(expected);
 });
 
+test("music target survives decoding and cloning and rejects non-string targets", () => {
+  const raw = {kind: "music", mode: "rhythm", sensitivity: 80, colour: [1, 2, 3], colour_target: "left"};
+  const decoded = decodeEffectContent(raw) as MusicProfileContent;
+  expect(cloneMusicProfileContent(decoded).colour_target).toBe("left");
+  expect(() => decodeEffectContent({...raw, colour_target: ["left", "right"]})).toThrow();
+});
+
 test("video descriptors toggle custom scalar fields and all declared zones", () => {
   const custom: VideoSettingDescriptor = {
     id: "custom",

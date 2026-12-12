@@ -250,6 +250,7 @@ export interface MusicProfileContent {
   calm: boolean | null;
   parameters: Record<string, MusicParameterValue>;
   palette?: RGB[];
+  colour_target?: string | null;
 }
 export type MusicParameterSpec =
   | { kind: "number"; default: number; min: number; max: number; options: [] }
@@ -262,6 +263,7 @@ export interface MusicSettings {
   calm_default: boolean;
   colour: boolean;
   colour_default?: RGB;
+  colour_targets?: EffectStudioModeOption[];
   evidence: string | null;
   palette_size: number;
   palette?: { min: number; max: number; default: RGB[] };

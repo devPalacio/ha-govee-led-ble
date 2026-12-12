@@ -217,6 +217,7 @@ function decodeMusicSettings(value: unknown, name: string): void {
   nullableString(settings.evidence, `${name}.evidence`);
   number(settings.palette_size, `${name}.palette_size`);
   if (settings.colour_default !== undefined) rgb(settings.colour_default, `${name}.colour_default`);
+  if (settings.colour_targets !== undefined) decodeModeOptions(settings.colour_targets, `${name}.colour_targets`);
   if (settings.palette !== undefined) {
     const palette = record(settings.palette, `${name}.palette`);
     number(palette.min, `${name}.palette.min`);
@@ -562,6 +563,9 @@ export function decodeEffectContent(value: unknown): EffectContent {
   const kind = string(content.kind, "effect content kind");
   if (kind === "music") {
     const music = content as unknown as import("./types").MusicProfileContent;
+    if (content.colour_target !== undefined && content.colour_target !== null) {
+      string(content.colour_target, "music colour target");
+    }
     return {
       ...music,
       colour: music.colour ? cloneRgb(music.colour) : null,

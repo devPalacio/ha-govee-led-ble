@@ -265,6 +265,12 @@ def _music_for_mode(content: Mapping[str, Any], mode: MusicMode, sensitivity: in
     colour = None if content.get("colour") is None else rgb(content.get("colour"), "music colour")
     if colour is not None and "specified" not in mode.colour_modes:
         raise EffectError(f"{mode.slug} has no fixed colour")
+    target = content.get("colour_target")
+    if target is not None:
+        if not isinstance(target, str) or target not in mode.colour_targets:
+            raise EffectError(f"{mode.slug} has no colour target {target!r}")
+        if colour is None:
+            raise EffectError("a music colour target needs a fixed colour")
     palette_raw = content.get("palette")
     palette = None
     if palette_raw is not None:
@@ -290,6 +296,8 @@ def _music_for_mode(content: Mapping[str, Any], mode: MusicMode, sensitivity: in
         palette,
         tuple(checked.items()),
         auto_colour="colour" in content and content["colour"] is None,
+        colour_target=target,
+        whole_colour=target is None,
     )
 
 

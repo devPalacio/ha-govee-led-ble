@@ -271,6 +271,7 @@ def _templates(model: Model) -> list[str]:
         except (EffectError, KeyError, TypeError, ValueError) as error:
             errors.append(f"template {template_id} does not compile: {error}")
     errors += _music_parameters(model)
+    errors += list(dict.fromkeys(error for outcome in outcomes(model) for error in _music_targets(outcome)))
     return errors
 
 
@@ -338,6 +339,21 @@ def _music_parameters(model: Model) -> list[str]:
                                 intents.frames(model, step)
                     except (EffectError, KeyError, TypeError, ValueError) as error:
                         errors.append(f"music {mode.slug} parameter {name}={value!r} does not compile: {error}")
+    return errors
+
+
+def _music_targets(model: Model) -> list[str]:
+    errors = []
+    if model.music is not None:
+        for mode in model.music.modes:
+            for target in mode.colour_targets:
+                try:
+                    intents.frames(
+                        model,
+                        intents.MusicIntent(mode.slug, colour=(1, 2, 3), power_on=False, colour_target=target),
+                    )
+                except (KeyError, TypeError, ValueError) as error:
+                    errors.append(f"music {mode.slug} colour target {target} cannot be written: {error}")
     return errors
 
 

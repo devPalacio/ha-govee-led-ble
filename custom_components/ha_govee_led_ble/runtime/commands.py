@@ -730,6 +730,8 @@ def _control(intent: Intent) -> Hashable:
             return "segment_level", segments
         case intents.PartPower(key):
             return "part", key
+        case intents.MusicIntent(colour_target=target) if target is not None:
+            return "music_colour_target", target
         case intents.SetRegister(register):
             return "register", register
     return type(intent).__name__

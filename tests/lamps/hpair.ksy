@@ -32,11 +32,15 @@ types:
         type: u1
         enum: standard_commands::command_op
         valid: standard_commands::command_op::multi
+      - id: body
+        type: multi
+  multi:
+    seq:
       - id: sub
         type: u1
         valid:
           any-of: [0x0c, 0x0d, 0x13]
-      - id: body
+      - id: sub_body
         size: 16
         type:
           switch-on: sub

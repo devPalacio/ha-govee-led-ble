@@ -139,6 +139,23 @@ export class GoveeMusicProfileEditor extends LitElement {
 
           ${wholeColour && colourMode === "fixed"
             ? html`
+                ${this.settings?.colour_targets?.length ? html`
+                  <label class="field">
+                    <span>Apply colour to</span>
+                    <select aria-label="Apply colour to" ?disabled=${this.disabled}
+                      .value=${this.content.colour_target ?? ""}
+                      @change=${(event: Event) => this.updateContent(content => {
+                        content.colour_target = (event.target as HTMLSelectElement).value || null;
+                        if (content.colour_target !== null && content.colour === null) content.colour = cloneRgb(fixedColour);
+                        return content;
+                      })}>
+                      <option value="">Whole light</option>
+                      ${this.settings.colour_targets.map(target => html`
+                        <option value=${target.id}>${target.label}</option>
+                      `)}
+                    </select>
+                  </label>
+                ` : nothing}
                 <govee-single-colour-field
                   label="Fixed colour"
                   .visibleLabel=${false}
@@ -399,6 +416,7 @@ export class GoveeMusicProfileEditor extends LitElement {
       if (!fixed) {
         this.lastFixedColour = content.colour === null ? this.lastFixedColour : cloneRgb(content.colour);
         content.colour = null;
+        if (content.colour_target !== undefined) content.colour_target = null;
         return content;
       }
 

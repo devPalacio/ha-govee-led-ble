@@ -127,6 +127,8 @@ class MusicIntent:
     auto_colour: bool = False
     power_on: bool = True
     sensitivity_only: bool = False
+    colour_target: str | None = None
+    whole_colour: bool = False
 
 
 @dataclass(frozen=True)
@@ -575,11 +577,27 @@ def complete[I: Intent](intent: I, reported: Callable[[FieldKey], object], saved
         case Scene(_key, speed, None) if isinstance(default := saved(intent), Scene):
             return replace(intent, speed=default.speed if speed is None else speed, body=default.body)
         case MusicIntent() if isinstance(default := saved(intent), MusicIntent):
+            if intent.colour_target is not None and intent.colour is None:
+                raise ValueError("a music colour target needs a fixed colour")
             return replace(
                 intent,
                 sensitivity=intent.sensitivity if intent.sensitivity is not None else default.sensitivity,
                 calm=intent.calm if intent.calm is not None else default.calm,
-                colour=None if intent.auto_colour else intent.colour if intent.colour is not None else default.colour,
+                colour=(
+                    None
+                    if intent.auto_colour
+                    or (intent.whole_colour and default.colour_target is not None and intent.colour is None)
+                    else intent.colour
+                    if intent.colour is not None
+                    else default.colour
+                ),
+                colour_target=(
+                    None
+                    if (intent.auto_colour or intent.whole_colour) and intent.colour_target is None
+                    else intent.colour_target
+                    if intent.colour_target is not None
+                    else default.colour_target
+                ),
                 palette=intent.palette if intent.palette is not None else default.palette,
                 parameters=tuple({**dict(default.parameters), **dict(intent.parameters)}.items()),
             )
@@ -717,20 +735,26 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
 
 
 def _music_frames(m: Model, intent: MusicIntent) -> list[bytes]:
+    if intent.colour_target is not None and (intent.auto_colour or intent.whole_colour):
+        raise ValueError("a music colour target cannot be combined with automatic or whole-light colour")
     mode, value, preset, calm, colour = _music(
         m, intent.mode, intent.sensitivity, intent.calm, intent.colour, intent.palette, dict(intent.parameters)
     )
     assert m.music is not None
+    target_mask = _music_colour_target(m, intent.mode, intent.colour_target, colour)
+    if target_mask is not None and (intent.sensitivity_only or m.music.body_format == "compact"):
+        raise ValueError("this music selector cannot target a fixed colour")
     if intent.sensitivity_only:
         if m.music.body_format != "compact":
             raise ValueError("this music format has no sensitivity-only selector")
         return [compact_music.selector(mode, value)]
     writer = compact_music.music_body if m.music.body_format == "compact" else effect_bodies.music_body
     upload = writer(mode, preset.palette, preset.settings) if preset else []
+    options = {"mask": target_mask} if target_mask is not None else {}
     selector = (
         compact_music.selector(mode, value)
         if m.music.body_format == "compact"
-        else m.commands.writers.music_selector(mode, value, calm=calm, colour=colour)
+        else m.commands.writers.music_selector(mode, value, calm=calm, colour=colour, **options)
     )
     return [*([standard_commands.power(True)] if intent.power_on else []), *upload, selector]
 
@@ -1032,6 +1056,18 @@ def inline_video(
         zones=target.zones,
     )
     return target, guard(m.schema, [frame], m.transfers), tuple(remaining)
+
+
+def _music_colour_target(m: Model, slug: str, target: str | None, colour: Rgb | None) -> int | None:
+    if target is None:
+        return None
+    assert m.music is not None
+    mode = next((mode for mode in m.music.modes if mode.slug == slug), None)
+    if mode is None or target not in mode.colour_targets:
+        raise ValueError(f"{m.sku} music mode {slug} has no colour target {target!r}")
+    if colour is None:
+        raise ValueError("a music colour target needs a fixed colour")
+    return mode.colour_targets[target]
 
 
 def _music(

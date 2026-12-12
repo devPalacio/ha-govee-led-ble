@@ -1,6 +1,20 @@
 import { expect, test } from "./test";
 import type { GoveeMusicProfileEditor } from "../../src/music-profile-editor";
 
+test("music target selects one light and resets for automatic colour", async ({ page }) => {
+  await page.goto("/tests/browser/fixtures/music-profile-editor.html?targets");
+  const editor = page.locator("govee-music-profile-editor");
+  const target = page.getByLabel("Apply colour to");
+  await expect(target.locator("option")).toHaveText(["Whole light", "Left", "Right"]);
+  await target.selectOption("right");
+  expect(await editor.evaluate(element => (element as GoveeMusicProfileEditor).content!.colour_target)).toBe("right");
+  await page.getByLabel("Colour mode").selectOption("automatic");
+  await expect(target).toBeHidden();
+  expect(await editor.evaluate(element => (element as GoveeMusicProfileEditor).content!.colour_target)).toBeNull();
+  await page.getByLabel("Colour mode").selectOption("fixed");
+  await expect(target).toHaveValue("");
+});
+
 test("fixed-colour-only music keeps its picker without offering automatic colour", async ({ page }) => {
   await page.goto("/tests/browser/fixtures/music-profile-editor.html?fixed-colour-only");
   await expect(page.getByLabel("Colour mode")).toBeHidden();

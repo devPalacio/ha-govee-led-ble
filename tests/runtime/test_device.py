@@ -6,13 +6,26 @@ from dataclasses import replace
 import pytest
 from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
-from custom_components.ha_govee_led_ble.models.vocab import Case, ConnectRead, Geometry, Pacing, Read, Rule, When
+from custom_components.ha_govee_led_ble.models.vocab import (
+    ACK,
+    Capability,
+    Case,
+    ConnectRead,
+    Geometry,
+    Music,
+    MusicMode,
+    Pacing,
+    Read,
+    Rule,
+    When,
+)
 from custom_components.ha_govee_led_ble.protocol.transport import A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
-from custom_components.ha_govee_led_ble.protocol.writers import parts
+from custom_components.ha_govee_led_ble.protocol.writers import paired_colour, parts
 from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DROP, RejectedError
 from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import (
     Brightness,
+    MusicIntent,
     PaletteDiy,
     PartPower,
     Power,
@@ -23,6 +36,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     frames,
 )
 from tests.fake_lamp import ADDRESS, Domain, Lamp, Speaks, frame
+from tests.lamps import HPAGES as PAGES
 from tests.lamps import HRGBIC as MODEL
 from tests.lamps import PARTS
 
@@ -45,6 +59,33 @@ COMBINED_PARTS = replace(
 COMBINED_LAMP = pytest.mark.parametrize(
     "lamp", [Speaks(COMBINED_PARTS, "ihoment_HPART_EEFF", b"1.00.00", b"1.00.00", "segments", 3)], indirect=True
 )
+PAIRED_MUSIC = replace(
+    PAGES,
+    sku="HPAIR",
+    capabilities=frozenset({Capability.MUSIC}),
+    music=Music(modes=(MusicMode("rhythm", 3, colour_targets={"left": 1, "right": 16}),)),
+    commands=replace(PAGES.commands, writers=replace(PAGES.commands.writers, music_selector=paired_colour.music)),
+    status=replace(PAGES.status, connect=(), polled=()),
+    confirm={Capability.MUSIC: ACK},
+    rules=(),
+    pacing=Pacing(reply=0.05, read=0.1, state_poll=0, segment_poll=0),
+)
+
+
+@pytest.mark.parametrize(
+    "lamp", [Speaks(PAIRED_MUSIC, "synthetic", b"1.00.00", b"1.00.00", "segments", 2)], indirect=True
+)
+async def test_independent_music_target_requests_survive_queueing(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, PAIRED_MUSIC)
+    left = MusicIntent("rhythm", colour=(1, 2, 3), colour_target="left", power_on=False)
+    right = MusicIntent("rhythm", colour=(4, 5, 6), colour_target="right", power_on=False)
+    async with device.commands._lock:
+        first = asyncio.create_task(device.submit(left))
+        second = asyncio.create_task(device.submit(right))
+        await asyncio.sleep(0)
+    assert all(await asyncio.gather(first, second))
+    assert [packet[7] for packet in lamp.written if packet[:3] == b"\x33\x05\x13"] == [1, 16]
+    await device.release()
 
 
 @COMBINED_LAMP

@@ -1,16 +1,29 @@
 """Replies decode in the form the lamp's identity gives: segment page layouts, and acknowledgements of its uploads."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
-from custom_components.ha_govee_led_ble.models.vocab import Capability, Geometry, Music, MusicMode, Read, resolve
+from custom_components.ha_govee_led_ble.effects.compiler import compile_content
+from custom_components.ha_govee_led_ble.effects.content import EffectError
+from custom_components.ha_govee_led_ble.models.vocab import (
+    Capability,
+    Case,
+    Geometry,
+    Music,
+    MusicMode,
+    Read,
+    Rule,
+    When,
+    resolve,
+)
 from custom_components.ha_govee_led_ble.protocol.converters import segment_mask_pair
 from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A1_UPLOAD, COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.protocol.writers import paired_colour
 from custom_components.ha_govee_led_ble.protocol.writers.standard_commands import Cmd
 from custom_components.ha_govee_led_ble.protocol.writers.standard_queries import Query
-from custom_components.ha_govee_led_ble.runtime.commands import _checks
+from custom_components.ha_govee_led_ble.runtime.commands import _checks, _control
 from custom_components.ha_govee_led_ble.runtime.intents import (
     MusicIntent,
     PaletteDiy,
@@ -22,10 +35,12 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
 from custom_components.ha_govee_led_ble.runtime.intents import Query as QueryIntent
 from custom_components.ha_govee_led_ble.runtime.state import DeviceState
 from custom_components.ha_govee_led_ble.runtime.status import Ack, Reply, decode, reply_keys
-from tests.fake_lamp import frame
+from custom_components.ha_govee_led_ble.studio import projection
+from tests.fake_lamp import Lamp, Speaks, frame
 from tests.lamps import HPAGES as MODEL
 from tests.lamps import HRGBIC, NATIVE
 from tests.lamps import HVIDEO as VIDEO_MODEL
+from tests.models.check import _music_targets
 
 RED, GREEN, BLUE, WHITE = (255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)
 PAGE = [(10, RED), (20, GREEN), (30, BLUE), (40, WHITE)]
@@ -157,6 +172,106 @@ def test_paired_music_uses_the_identity_writer(writer, code: int, prefix: str) -
     sent = frames(model, MusicIntent("rhythm", sensitivity=30, calm=True, colour=RED, power_on=False))
     assert sent[0].hex().startswith(prefix)
     assert reply_keys(model, sent) == [("ack", 0x33, 5)]
+
+
+@pytest.mark.parametrize(
+    ("writer", "code", "selector"),
+    [(paired_colour.legacy_music, 5, 0x0C), (paired_colour.music, 3, 0x13)],
+)
+@pytest.mark.parametrize(("target", "mask"), [("left", 0x01), ("right", 0x10), (None, 0x11)])
+def test_studio_paired_music_target_reaches_fake_lamp(
+    writer, code: int, selector: int, target: str | None, mask: int
+) -> None:
+    model = replace(
+        MODEL,
+        sku="HPAIR",
+        capabilities=frozenset({Capability.MUSIC}),
+        music=Music(modes=(MusicMode("rhythm", code, supports_calm=True, colour_targets={"left": 1, "right": 16}),)),
+        commands=replace(MODEL.commands, writers=replace(MODEL.commands.writers, music_selector=writer)),
+    )
+    settings = projection.catalogue(model)["music"]["settings"]["rhythm"]
+    assert settings["colour_targets"] == [{"id": "left", "label": "Left"}, {"id": "right", "label": "Right"}]
+    content = {"kind": "music", "mode": "rhythm", "sensitivity": 30, "colour": [1, 2, 3], "colour_target": target}
+    intent = replace(compile_content(model, content).intent, power_on=False)
+    packet = frames(model, intent)[0]
+    lamp = Lamp(Speaks(model, "synthetic", b"1.0", b"1.0", "segments", 2))
+    replies: list[bytes] = []
+    lamp.handle(SimpleNamespace(notify=replies.append), packet)
+    assert lamp.written == [packet]
+    assert packet[:11] == bytes([0x33, 5, selector, code, 30, 0, 1, mask, 1, 2, 3])
+    assert replies and lamp.mode == packet[2:5]
+
+
+def test_music_targets_are_mode_and_identity_specific() -> None:
+    model = replace(
+        MODEL,
+        sku="HPAIR",
+        capabilities=frozenset({Capability.MUSIC}),
+        music=Music(modes=(MusicMode("rhythm", 3, colour_targets={"left": 1}), MusicMode("other", 1))),
+        commands=replace(MODEL.commands, writers=replace(MODEL.commands.writers, music_selector=paired_colour.music)),
+    )
+    base = {"kind": "music", "mode": "rhythm", "sensitivity": 30, "colour": [1, 2, 3]}
+    for content in (
+        {**base, "colour_target": "right"},
+        {**base, "mode": "other", "colour_target": "left"},
+        {**base, "colour": None, "colour_target": "left"},
+    ):
+        with pytest.raises(EffectError):
+            compile_content(model, content)
+    intent = replace(compile_content(model, {**base, "colour_target": "left"}).intent, power_on=False)
+    other_identity = replace(model, music=Music(modes=(MusicMode("rhythm", 3),)))
+    with pytest.raises(ValueError, match="no colour target"):
+        frames(other_identity, intent)
+    with pytest.raises(ValueError, match="fixed colour"):
+        frames(model, MusicIntent("rhythm", colour_target="left", power_on=False))
+    assert "colour_targets" not in projection.catalogue(other_identity)["music"]["settings"]["rhythm"]
+    assert _control(intent) != _control(replace(intent, colour_target="right"))
+    assert _control(intent) == _control(replace(intent, colour=(4, 5, 6)))
+
+
+def test_music_target_declarations_require_a_compatible_writer_and_mask() -> None:
+    mode = MusicMode("rhythm", 3, colour_targets={"left": 1})
+    model = replace(
+        MODEL,
+        sku="HPAIR",
+        capabilities=frozenset({Capability.MUSIC}),
+        music=Music(modes=(mode,)),
+        commands=replace(MODEL.commands, writers=replace(MODEL.commands.writers, music_selector=paired_colour.music)),
+    )
+    assert _music_targets(model) == []
+    wrong_writer = replace(model, commands=MODEL.commands)
+    assert "cannot be written" in " ".join(_music_targets(wrong_writer))
+    wrong_mask = replace(model, music=Music(modes=(replace(mode, colour_targets={"left": 2}),)))
+    assert "cannot be written" in " ".join(_music_targets(wrong_mask))
+    with pytest.raises(ValueError, match="distinct positive masks"):
+        replace(mode, colour_targets={"left": 1, "right": 1})
+
+
+def test_music_target_compilation_cannot_mix_identity_capabilities() -> None:
+    targeted = MusicMode("rhythm", 3, colour_targets={"left": 1})
+    styled = MusicMode("rhythm", 3, supports_calm=True)
+    rule = Rule(
+        "target by identity",
+        cases=(Case((When("2.00.00"),), {"music.modes": (targeted,)}),),
+        otherwise={"music.modes": (styled,)},
+    )
+    model = replace(
+        MODEL,
+        sku="HPAIR",
+        capabilities=frozenset({Capability.MUSIC}),
+        music=Music(modes=(styled,)),
+        rules=(rule,),
+        commands=replace(MODEL.commands, writers=replace(MODEL.commands.writers, music_selector=paired_colour.music)),
+    )
+    content = {"kind": "music", "mode": "rhythm", "sensitivity": 30, "colour": [1, 2, 3], "colour_target": "left"}
+    with pytest.raises(EffectError):
+        compile_content(model, {**content, "calm": True})
+    intent = replace(compile_content(model, content).intent, power_on=False)
+    old = resolve(model, "1.00.00", "1.00.00", None)
+    new = resolve(model, "2.00.00", "1.00.00", None)
+    assert frames(new, intent)[0][7] == 1
+    with pytest.raises(ValueError, match="no colour target"):
+        frames(old, intent)
 
 
 @pytest.mark.parametrize("selector", [Cmd.MultiSub.static, Cmd.MultiSub.whole_static])

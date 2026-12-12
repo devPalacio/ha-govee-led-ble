@@ -68,11 +68,22 @@ class MusicMode:
     supports_calm: bool = False
     parameters: Mapping[str, MusicParameterSpec] = field(default_factory=dict)
     palette_range: tuple[int, int] = (1, MUSIC_PALETTE_MAX)
+    colour_targets: Mapping[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         minimum, maximum = self.palette_range
         if not 1 <= minimum <= maximum <= MUSIC_PALETTE_MAX:
             raise ValueError("invalid music palette range")
+        if self.colour_targets and (
+            self.preset is not None
+            or "specified" not in self.colour_modes
+            or any(
+                not isinstance(key, str) or not key or not isinstance(mask, int) or isinstance(mask, bool) or mask <= 0
+                for key, mask in self.colour_targets.items()
+            )
+            or len(set(self.colour_targets.values())) != len(self.colour_targets)
+        ):
+            raise ValueError("music colour targets need distinct positive masks and a fixed-colour selector")
         if self.preset is not None:
             if not minimum <= len(self.preset.palette) <= maximum:
                 raise ValueError("music preset palette is outside its mode's range")

@@ -404,8 +404,10 @@ test.each([false, true])("actual music controller uses Bloom variant style %s th
   expect(model.previewCapability).toBeUndefined();
   controller.newCustomEffect("music");
   expect(model.content).toMatchObject({mode: "bloom", calm: style ? true : null});
+  if (model.content.kind === "music") model.content.colour_target = "left";
   controller.musicModeChanged("rhythm");
   expect(model.content).toMatchObject({mode: "rhythm", calm: false});
+  expect(model.content).not.toHaveProperty("colour_target");
   controller.resetContent();
   expect(model.content).toMatchObject({mode: "bloom", calm: style ? true : null});
   controller.musicModeChanged("rhythm");

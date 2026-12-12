@@ -70,6 +70,13 @@ if (query.has("fixed-colour-only")) {
   delete catalogue.music!.settings.separation.parameters.background;
   editor.content = { ...editor.content, colour: [12, 34, 56] };
 }
+if (query.has("targets")) {
+  catalogue.music!.settings.separation.colour = true;
+  catalogue.music!.settings.separation.colour_targets = [
+    { id: "left", label: "Left" }, { id: "right", label: "Right" },
+  ];
+  editor.content = { ...editor.content, colour: [12, 34, 56] };
+}
 if (query.has("selector-parameter")) {
   catalogue.music!.settings.separation.parameters = {
     response: { kind: "select", default: "soft", min: 0, max: 0, options: ["dynamic", "soft"] },
