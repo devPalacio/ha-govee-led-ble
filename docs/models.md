@@ -27,6 +27,12 @@ Make it generic and name it for what it does, never for a model. No SKU appears 
 or new behaviour in `runtime/`, `effects/`, `studio/`, `frontend/`, `protocol/frame.py`, `protocol/transport.py`
 or integration-root Python modules. Editing `UNGRADED` in `tests/models/test_baseline.py` also needs approval.
 
+**Map to existing vocabulary first.** Before asking for approval, map each reference feature to existing vocabulary
+by what it means. Different names, opcodes, selectors or encodings alone do not make a new setting: use an
+evidence-backed dialect of an existing setting or geometry source (its own writer, query or schema). Ask before adding
+user-visible behaviour, changing a control's supported options, entity kind or confirmation, or making another change
+listed above. Never invent options the reference lacks to fit an existing control.
+
 ## Reference code that counts
 
 **Start with the reference, not a guess.** Trace what it reads, writes and accepts as confirmation.
@@ -118,9 +124,7 @@ and you extend it with what you learn. It stays outside the repository.
   that product type in the reference. `master`'s flags are not evidence that a control belongs there.
   `Control.CURRENT_LIMIT` explicitly opts into the current-limit switch: `aa 0e` reads it, `33 0e` writes 0 or 1,
   and only a fresh matching read-back confirms a change.  A first reply byte of 1 means enabled; any other value means disabled.
-  If the reference exposes different options, message codes,
-  entity types or only a subset of controls, stop and report the exact message and UI facts rather than reusing
-  a mismatched `Control` or dropping it.
+  Match a reference setting to a `Control` as [map to existing vocabulary first](#a-models-files) says.
 - **Parts:** only lamps built from physically separate lights the reference switches one by one. Each `Part` key is
   the entity's existing translation key; its segments are the lamp's numbers.
   A combined part writer uses `Part.enable` as a bit position and requires a standalone `Read.PARTS`: each write reads

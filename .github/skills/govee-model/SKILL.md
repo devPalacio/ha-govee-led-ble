@@ -43,11 +43,9 @@ rules), `models/vocab.py` and the closest existing model. Moving a model over fr
      `services.yaml`, `strings.json` and `translations/en.json`, `protocol/blocks/`, `protocol/writers/`,
      `protocol/converters.py`, `models/` presets, `docs/rebuild/known-problems.md`, and `tests/fake_lamp.py` (plus
      `tests/models/test_baseline.py` during migration). For a [change that needs approval](../../../docs/models.md#a-models-files),
-     stop and ask, returning `Result: BLOCKED` with the reference evidence.
-     Existing `Control` entries in `models/vocab.py` whose options, entity kind and
-     wire semantics match the reference are pre-approved (follow the reference over `master`, recording any `master`
-     baseline difference in `KNOWN_FAILURES`); stop and return `Result: BLOCKED` only when a setting is not in
-     `vocab.Control` or differs in options, entity kind or wire semantics.
+     stop and ask, returning `Result: BLOCKED` with the reference evidence, but only after mapping the feature to
+     existing vocabulary as that section says. Follow the reference over `master`, recording any `master` baseline
+     difference in `KNOWN_FAILURES`.
    - Treat `tests/models/check.py` failures as evidence alarms, never invariants to weaken: re-trace reachability from
      the device-list entry (or verify on a real lamp) before proposing any change to `check.py` or `Model`.
 5. **Findings:** each difference as `match`, `defect`, `missing support`, `evidence conflict`, `deviation` (we follow
