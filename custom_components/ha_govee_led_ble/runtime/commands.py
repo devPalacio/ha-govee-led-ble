@@ -95,8 +95,7 @@ class Commands:
         m = self.identity.current
         steps = self._built(m, intent)  # refused before anything is sent
         values = self._values(m, intent, steps)
-        guarded: set[FieldKey] = {key for key in values if isinstance(key, tuple) and key[0] == "part"}
-        generations = self.state.request(values, guarded=guarded if m.commands.writers.part_mask else None)
+        generations = self._request(m, values)
         key = object() if isinstance(intent, intents.SwapParts) else _control(intent)
         token = self._latest[key] = object()
         sent = False
@@ -123,13 +122,7 @@ class Commands:
                                     raise ValueError("inline video identity changed while connecting; retry")
                                 steps = self._build_steps(m, [step for step, _frames in steps])
                                 if (fresh := self._values(m, intent, steps)) != values:
-                                    guarded = {key for key in fresh if isinstance(key, tuple) and key[0] == "part"}
-                                    values, generations = (
-                                        fresh,
-                                        self.state.request(
-                                            fresh, guarded=guarded if m.commands.writers.part_mask else None
-                                        ),
-                                    )
+                                    values, generations = fresh, self._request(m, fresh)
                             ready = time.monotonic()
                             ok = await self._execute(m, intent, steps, generations, values)
                             current = self.identity.current
@@ -152,6 +145,10 @@ class Commands:
             if self._latest.get(key) is token:
                 del self._latest[key]
         return sent and ok
+
+    def _request(self, m: Model, values: Mapping[FieldKey, object]) -> dict[FieldKey, int]:
+        guarded: set[FieldKey] = {key for key in values if isinstance(key, tuple) and key[0] == "part"}
+        return self.state.request(values, guarded=guarded if m.commands.writers.part_mask else None)
 
     def check(self, intent: Intent) -> None:
         """Build an intent as `submit` would, sending nothing: raises what it would refuse."""
