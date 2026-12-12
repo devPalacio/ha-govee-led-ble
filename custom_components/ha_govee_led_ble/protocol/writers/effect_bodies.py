@@ -278,7 +278,8 @@ def music_body(code: int, palette: Sequence[Rgb], settings: Mapping[str, int | s
     root.num_palette = len(palette)
     root.palette = [rgb_node(root, colour) for colour in palette]
     if settings:
-        tail = root.tail = child(getattr(EffectBodies, f"{root.mode.name.title().replace('_', '')}Tail"), root)
+        name = "piano_keys" if root.mode == Selectors.MusicMode.piano_keys_alternate else root.mode.name
+        tail = root.tail = child(getattr(EffectBodies, f"{name.title().replace('_', '')}Tail"), root)
         for name, value in settings.items():
             wire_value = (
                 EffectBodies.MusicStartPoint[value] if name == "start_point" and isinstance(value, str) else value

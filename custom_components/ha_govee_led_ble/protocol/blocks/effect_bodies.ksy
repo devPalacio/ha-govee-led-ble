@@ -115,6 +115,7 @@ types:
             'selectors::music_mode::separation': separation_tail
             'selectors::music_mode::hopping': hopping_tail
             'selectors::music_mode::piano_keys': piano_keys_tail
+            'selectors::music_mode::piano_keys_alternate': piano_keys_tail
             'selectors::music_mode::fountain': fountain_tail
             'selectors::music_mode::day_and_night': day_and_night_tail
             'selectors::music_mode::sprawl': sprawl_tail
@@ -126,7 +127,7 @@ types:
       tail_len:
         value: >-
           mode == selectors::music_mode::hopping ? 9 :
-          mode == selectors::music_mode::piano_keys ? 5 :
+          (mode == selectors::music_mode::piano_keys or mode == selectors::music_mode::piano_keys_alternate) ? 5 :
           mode == selectors::music_mode::fountain ? 4 :
           mode == selectors::music_mode::separation ? 3 :
           mode == selectors::music_mode::shiny ? 3 :

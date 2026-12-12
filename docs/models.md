@@ -110,6 +110,14 @@ and you extend it with what you learn. It stays outside the repository.
   count, and `fit_layered` fits authored layered uploads to the resolved light count. Light-dependent music modes and
   layered presets declare a closed `Recipe` (`Music(recipe=Recipe.RGBIC)`, `layered_recipe=Recipe.RGBIC`) rather than
   pre-building factory values; `resolve()` builds them for the resolved light count alongside any fixed `music.modes`.
+- **Music variations:** `Music.rgbic.scaled_piano` selects the count-dependent piano key and speed behaviour, and
+  `scaled_day_and_night` selects its count, speed and speed limit. `Music.recipe_overrides`
+  changes a generated mode's selector or classic colour options; selectors declared in `Music.modes` also override recipe
+  selectors, with `recipe_overrides` taking precedence. A declaration duplicating a recipe mode must otherwise match it,
+  and unchanged standard modes must be the shared `STANDARD_MUSIC_MODES` objects. `MusicMode.palette_range` gives a
+  companion mode's editable colour limits;
+  its preset, runtime, effects compiler and Studio all use them. A mode's slug names the effect independently of a
+  selector that another model may use for a differently named effect.
 - **Shared pieces come from `vocab`** (`STANDARD_CONFIRM`, `STANDARD_MUSIC_MODES`, `MUSIC_PALETTE`); never copy them.
   Keep a model-specific spec or preset in `models/<sku>/__init__.py` (using `vocab` constructors) until a second model
   uses it unchanged.

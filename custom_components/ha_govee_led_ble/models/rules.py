@@ -203,8 +203,26 @@ def build(model: Model) -> Model:
     lights = model.geometry.lights
     music = model.music
     if music is not None and music.recipe is Recipe.RGBIC and lights is not None and lights >= 1:
+        unknown = set(music.recipe_overrides) - RGBIC_SLUGS
+        if unknown:
+            raise ValueError(f"unknown RGBIC music mode override: {min(unknown)}")
+        selectors = {mode.slug: mode.code for mode in music.modes if mode.slug in RGBIC_SLUGS}
         fixed = tuple(mode for mode in music.modes if mode.slug not in RGBIC_SLUGS)
-        music = replace(music, modes=(*rgbic_music(lights).modes, *fixed))
+        generated = []
+        for recipe_mode in rgbic_music(lights, music.rgbic).modes:
+            mode = recipe_mode
+            override = music.recipe_overrides.get(mode.slug)
+            code = override.code if override is not None and override.code is not None else selectors.get(mode.slug)
+            if code is not None and code != mode.code:
+                mode = replace(mode, code=code)
+            if override is not None and override.colour_modes is not None:
+                if mode.preset is not None:
+                    raise ValueError(f"music mode {mode.slug} has no inline colour")
+                mode = replace(
+                    mode, colour_modes=override.colour_modes, default_colour_mode=override.default_colour_mode
+                )
+            generated.append(mode)
+        music = replace(music, modes=(*generated, *fixed))
     layered = model.layered_presets
     if model.layered_recipe is Recipe.RGBIC and lights is not None and lights >= 1:
         layered = rgbic_layered_presets(lights)

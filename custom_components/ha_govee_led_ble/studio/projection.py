@@ -175,7 +175,13 @@ def _music_settings(model: Model) -> dict[str, Any]:
             "colour": "specified" in mode.colour_modes,
             "palette_size": len(mode.preset.palette) if mode.preset else 0,
             **(
-                {"palette": {"min": 1, "max": MUSIC_PALETTE_MAX, "default": [list(c) for c in mode.preset.palette]}}
+                {
+                    "palette": {
+                        "min": mode.palette_range[0],
+                        "max": mode.palette_range[1],
+                        "default": [list(c) for c in mode.preset.palette],
+                    }
+                }
                 if mode.preset
                 else {}
             ),

@@ -116,6 +116,7 @@ enums:
     0x03: rhythm
     0x04: spectrum
     0x06: rolling
+    0x07: piano_keys_alternate
     0x30: bloom
     0x31: shiny
     0x32: separation
@@ -130,6 +131,10 @@ enums:
     0x4f: fusion
     0x50: torch
     0x51: shiny_palette
+    0x84: palette_84
+    0x85: palette_85
+    0x92: palette_92
+    0xa3: palette_a3
   music_0f_mode:
     0x00: energetic
     0x02: hopping

@@ -23,6 +23,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     MUSIC_PALETTE,
     POWER_ON_QUERY_2,
     REGISTER_VALUES,
+    STANDARD_MUSIC_MODES,
     WIFI_VERSION_READS,
     Capability,
     Case,
@@ -34,12 +35,14 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Model,
     Music,
     MusicMode,
+    MusicModeOverride,
     MusicPreset,
     PolledRead,
     ProtocolId,
     Queries,
     Read,
     Recipe,
+    RgbicMusicOptions,
     Rule,
     SectionLayout,
     Transfer,
@@ -48,6 +51,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     outcomes,
     resolve,
     rgbic_layered_presets,
+    rgbic_music,
 )
 from custom_components.ha_govee_led_ble.protocol.frame import RefusedFrameError, guard, parse, schema_root
 from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX, xor_checksum
@@ -77,7 +81,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     settings,
 )
 from tests.lamps import PARTS
-from tests.models.check import check
+from tests.models.check import _recipes, check
 
 MODELS = list(registry.MODELS.values())
 
@@ -532,6 +536,58 @@ def test_copied_standard_music_mode_is_flagged() -> None:
     assert any("STANDARD_MUSIC_MODES" in error for error in check(model))
 
 
+def test_recipe_selector_overrides_keep_standard_modes_and_reject_duplicate_declarations() -> None:
+    piano = next(mode for mode in rgbic_music(15).modes if mode.slug == "piano_keys")
+    recipe = replace(H617A, music=Music(recipe=Recipe.RGBIC, modes=STANDARD_MUSIC_MODES))
+    assert recipe.music is not None
+    assert check(recipe) == []
+    resolved = resolve(recipe, "1.06.00", "1.00.03", (10, 1))
+    assert resolved.music is not None
+    assert all(mode is standard for mode, standard in zip(resolved.music.modes, STANDARD_MUSIC_MODES, strict=False))
+
+    copied = replace(recipe, music=replace(recipe.music, modes=(replace(STANDARD_MUSIC_MODES[0]),)))
+    assert any("STANDARD_MUSIC_MODES" in error for error in check(copied))
+    unchanged_piano = replace(recipe, music=replace(recipe.music, modes=(piano,)))
+    assert any("selector code only" in error for error in check(unchanged_piano))
+    changed_attributes = replace(
+        STANDARD_MUSIC_MODES[0], code=0x03, colour_modes=("auto", "specified"), default_colour_mode="auto"
+    )
+    altered = replace(recipe, music=replace(recipe.music, modes=(changed_attributes,)))
+    assert any("selector code only" in error for error in check(altered))
+    assert piano.preset is not None
+    changed_preset = replace(
+        piano, code=0x07, preset=replace(piano.preset, settings={**piano.preset.settings, "speed": 1})
+    )
+    altered = replace(recipe, music=replace(recipe.music, modes=(changed_preset,)))
+    assert any("selector code only" in error for error in check(altered))
+    duplicate = replace(
+        recipe,
+        music=replace(
+            recipe.music,
+            modes=(replace(STANDARD_MUSIC_MODES[0], code=0x03), replace(STANDARD_MUSIC_MODES[0], code=0x04)),
+        ),
+    )
+    assert any("slugs and codes must be unique" in error for error in check(duplicate))
+
+
+def test_recipe_checker_accepts_identity_selected_standard_codes_with_scaled_companions() -> None:
+    standard = tuple(replace(mode, code=0x10 + index) for index, mode in enumerate(STANDARD_MUSIC_MODES))
+    model = replace(
+        H617A,
+        music=Music(
+            recipe=Recipe.RGBIC,
+            modes=standard,
+            rgbic=RgbicMusicOptions(scaled_piano=True),
+            recipe_overrides={"piano_keys": MusicModeOverride(code=0x07)},
+        ),
+    )
+    assert _recipes(model) == []
+    resolved = resolve(model, "1.06.00", "1.00.03", (10, 1))
+    assert resolved.music is not None
+    assert [mode.code for mode in resolved.music.modes[:4]] == [0x10, 0x11, 0x12, 0x13]
+    assert next(mode for mode in resolved.music.modes if mode.slug == "piano_keys").code == 0x07
+
+
 def test_geometry_and_recipe_invariants_are_flagged() -> None:
     no_lights = replace(H617A, geometry=Geometry(sections=15, lights=None, fit_layered=True))
     errors = check(no_lights)
@@ -552,7 +608,7 @@ def test_geometry_and_recipe_invariants_are_flagged() -> None:
             recipe=Recipe.RGBIC,
         ),
     )
-    assert any("must not duplicate recipe modes" in e for e in check(colliding))
+    assert any("may override their selector code only" in e for e in check(colliding))
 
     both_layered = replace(H617A, layered_recipe=Recipe.RGBIC, layered_presets=rgbic_layered_presets(15))
     assert any("layered_recipe and layered_presets cannot both be set" in e for e in check(both_layered))

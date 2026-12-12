@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Any, Literal
 
 from ..models.catalogue import SceneType
-from ..models.music import check_music_parameters
+from ..models.music import check_music_palette, check_music_parameters
 from ..models.vocab import (
     ACK,
     DISPLAY_SETTING_READS,
@@ -905,8 +905,8 @@ def _music(
         raise ValueError(f"music mode {slug} has no calm style")
     if colour is not None and "specified" not in mode.colour_modes:
         raise ValueError(f"music mode {slug} has no fixed colour")
-    if palette is not None and mode.preset is None:
-        raise ValueError(f"music mode {slug} has no editable palette")
+    if palette is not None:
+        check_music_palette(mode, palette)
     checked = check_music_parameters(slug, mode.parameters, parameters)
     preset = mode.preset
     changed_parameters = {
@@ -916,7 +916,15 @@ def _music(
     }
     changed_palette = palette if palette != (preset.palette if preset is not None else None) else None
     if preset is not None and (calm is not None or changed_palette is not None or changed_parameters):
-        preset = _edited_music_preset(mode.slug, preset, calm, changed_palette, changed_parameters, m.lights)
+        preset = _edited_music_preset(
+            mode.slug,
+            preset,
+            calm,
+            changed_palette,
+            changed_parameters,
+            m.lights,
+            m.music.rgbic.scaled_piano,
+        )
     # A lamp whose scale stops short of 100 runs a higher request at its top.
     return mode.code, min(sensitivity, m.music.sensitivity_max), preset, calm is True, colour
 
@@ -947,6 +955,7 @@ def _edited_music_preset(
     palette: tuple[Rgb, ...] | None,
     parameters: Mapping[str, Any],
     lights: int | None,
+    preserve_piano_speed: bool,
 ) -> MusicPreset:
     settings = dict(preset.settings)
     values = dict(parameters)
@@ -971,7 +980,8 @@ def _edited_music_preset(
     elif slug == "piano_keys":
         if {"off_minimum", "key_count"} & values.keys():
             if lights is not None and "off_minimum" not in values:
-                settings["speed"] = 35 if lights > _RGBIC_LONG_STRIP_LIGHTS else 10
+                if not preserve_piano_speed:
+                    settings["speed"] = 35 if lights > _RGBIC_LONG_STRIP_LIGHTS else 10
                 settings["off_minimum"] = 1 if long else max(1, (lights + 3) // 4)
             settings["off_maximum"] = max(
                 _music_number(settings, "off_minimum"),

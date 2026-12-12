@@ -58,9 +58,15 @@ class MusicMode:
     default_colour_mode: Literal["auto", "specified"] | None = "auto"
     supports_calm: bool = False
     parameters: Mapping[str, MusicParameterSpec] = field(default_factory=dict)
+    palette_range: tuple[int, int] = (1, MUSIC_PALETTE_MAX)
 
     def __post_init__(self) -> None:
+        minimum, maximum = self.palette_range
+        if not 1 <= minimum <= maximum <= MUSIC_PALETTE_MAX:
+            raise ValueError("invalid music palette range")
         if self.preset is not None:
+            if not minimum <= len(self.preset.palette) <= maximum:
+                raise ValueError("music preset palette is outside its mode's range")
             object.__setattr__(self, "colour_modes", ())
             object.__setattr__(self, "default_colour_mode", None)
 
@@ -84,22 +90,51 @@ STANDARD_MUSIC_MODES = (
 
 
 @dataclass(frozen=True)
+class MusicModeOverride:
+    code: int | None = None
+    colour_modes: tuple[Literal["auto", "specified"], ...] | None = None
+    default_colour_mode: Literal["auto", "specified"] | None = None
+
+    def __post_init__(self) -> None:
+        if self.default_colour_mode is not None and (
+            self.colour_modes is None or self.default_colour_mode not in self.colour_modes
+        ):
+            raise ValueError("the default music colour mode must be among its colour modes")
+
+
+@dataclass(frozen=True)
+class RgbicMusicOptions:
+    scaled_piano: bool = False
+    scaled_day_and_night: bool = False
+
+
+@dataclass(frozen=True)
 class Music:
     modes: tuple[MusicMode, ...] = ()
     recipe: Recipe | None = None
     sensitivity_max: int = 99
     sensitivity_default: int | None = None  # what a mode starts with when none is asked for; None: the maximum
+    rgbic: RgbicMusicOptions = field(default_factory=RgbicMusicOptions)
+    recipe_overrides: Mapping[str, MusicModeOverride] = field(default_factory=dict)
 
     @property
     def sensitivity(self) -> int:
         return self.sensitivity_max if self.sensitivity_default is None else self.sensitivity_default
 
 
-def rgbic_music(lights: int) -> Music:
+def rgbic_music(lights: int, options: RgbicMusicOptions = RgbicMusicOptions()) -> Music:
     """The standard and companion music modes of the unified RGBIC strip screen, scaled to its IC count."""
     long = lights >= _RGBIC_LONG_STRIP_LIGHTS
-    piano_keys = 15 if long else max(1, (lights * 3) // 4)
+    if options.scaled_piano:
+        piano_keys = (lights * 3 + (9 if long else 3)) // (10 if long else 4)
+    else:
+        piano_keys = 15 if long else (lights * 3) // 4
+    piano_keys = max(1, piano_keys)
     piano_off_min = 1 if long else max(1, (lights + 3) // 4)
+    piano_fast = long if options.scaled_piano else lights > _RGBIC_LONG_STRIP_LIGHTS
+    day_and_night_count = max(1, lights // 2)
+    if long:
+        day_and_night_count = (lights * 7 + 49) // 50 if options.scaled_day_and_night else 7
     modes = (
         *STANDARD_MUSIC_MODES,
         MusicMode(
@@ -131,7 +166,7 @@ def rgbic_music(lights: int) -> Music:
                 {
                     "gradient": 0,
                     "key_count": piano_keys,
-                    "speed": 35 if lights > _RGBIC_LONG_STRIP_LIGHTS else 10,
+                    "speed": 35 if piano_fast else 10,
                     "off_minimum": piano_off_min,
                     "off_maximum": max(piano_off_min, piano_keys // 2),
                 },
@@ -155,7 +190,11 @@ def rgbic_music(lights: int) -> Music:
             0x37,
             MusicPreset(
                 MUSIC_PALETTE,
-                {"piece_count": 7 if long else max(1, lights // 2), "speed": 20, "gradient": 0},
+                {
+                    "piece_count": day_and_night_count,
+                    "speed": 10 if options.scaled_day_and_night and not long else 20,
+                    "gradient": 0,
+                },
             ),
         ),
         MusicMode(
@@ -173,15 +212,23 @@ def rgbic_music(lights: int) -> Music:
     )
     return Music(
         modes=tuple(
-            replace(mode, parameters=_rgbic_parameter_specs(mode.slug, lights, mode.preset.settings))
+            replace(
+                mode,
+                parameters=_rgbic_parameter_specs(
+                    mode.slug, lights, mode.preset.settings, 50 if options.scaled_day_and_night else _DEFAULT_PERCENT
+                ),
+            )
             if mode.preset is not None
             else mode
             for mode in modes
-        )
+        ),
+        rgbic=options,
     )
 
 
-def _rgbic_parameter_specs(slug: str, lights: int, preset: Mapping[str, Any]) -> dict[str, MusicParameterSpec]:
+def _rgbic_parameter_specs(
+    slug: str, lights: int, preset: Mapping[str, Any], day_and_night_speed_max: int
+) -> dict[str, MusicParameterSpec]:
     if slug in {"bloom", "shiny"}:
         return {}
     if slug == "separation":
@@ -218,13 +265,21 @@ def _rgbic_parameter_specs(slug: str, lights: int, preset: Mapping[str, Any]) ->
         default = min(max(1, int(preset["piece_count"])), seg_max)
         return {
             "segment_count": MusicParameterSpec("number", default, 1, seg_max),
-            "speed": MusicParameterSpec("number", int(preset["speed"]), 1, _DEFAULT_PERCENT),
+            "speed": MusicParameterSpec("number", int(preset["speed"]), 1, day_and_night_speed_max),
             "gradient": MusicParameterSpec("switch", bool(preset["gradient"])),
         }
     return {}
 
 
 RGBIC_SLUGS: frozenset[str] = frozenset(mode.slug for mode in rgbic_music(1).modes)
+
+
+def check_music_palette(mode: MusicMode, palette: Sequence[object]) -> None:
+    minimum, maximum = mode.palette_range
+    if mode.preset is None:
+        raise ValueError(f"music mode {mode.slug} has no editable palette")
+    if not minimum <= len(palette) <= maximum:
+        raise ValueError(f"music palette must contain {minimum} to {maximum} colours")
 
 
 def check_music_parameters(

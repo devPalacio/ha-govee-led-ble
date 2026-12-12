@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..models.catalogue import Scene
-from ..models.music import MUSIC_PALETTE_MAX, check_music_parameters
+from ..models.music import MusicMode, check_music_palette, check_music_parameters
 from ..models.vocab import BlankScreenPolicy, Capability, EffectKind, EffectRoute, Model, outcomes
 from ..protocol.converters import PERCENT_MAX, Rgb
 from ..runtime import intents
@@ -226,18 +226,27 @@ def _palette(content: Mapping[str, Any], model: Model, speed: int, code: int) ->
 
 def _music(content: Mapping[str, Any], model: Model) -> intents.MusicIntent:
     # Content is compiled before identity is known; any identity's mode names it, and frames use the lamp's own.
-    slugs = {mode.slug for resolved in outcomes(model) if resolved.music for mode in resolved.music.modes}
-    if content.get("mode") not in slugs:
+    modes = [
+        mode
+        for resolved in outcomes(model)
+        if resolved.music
+        for mode in resolved.music.modes
+        if mode.slug == content.get("mode")
+    ]
+    if not modes:
         raise EffectError(f"unknown music mode {content.get('mode')!r}")
     sensitivity_max = max((m.music.sensitivity_max for m in outcomes(model) if m.music is not None), default=0)
     sensitivity = integer(content, "sensitivity", 0, sensitivity_max)
-    mode = next(
-        each
-        for outcome in outcomes(model)
-        if outcome.music
-        for each in outcome.music.modes
-        if each.slug == content["mode"]
-    )
+    errors = []
+    for mode in modes:
+        try:
+            return _music_for_mode(content, mode, sensitivity)
+        except EffectError as error:
+            errors.append(error)
+    raise errors[0]
+
+
+def _music_for_mode(content: Mapping[str, Any], mode: MusicMode, sensitivity: int) -> intents.MusicIntent:
     calm = content.get("calm")
     if calm is not None and not isinstance(calm, bool):
         raise EffectError("calm must be true, false or null")
@@ -249,8 +258,12 @@ def _music(content: Mapping[str, Any], model: Model) -> intents.MusicIntent:
     palette_raw = content.get("palette")
     palette = None
     if palette_raw is not None:
-        if not isinstance(palette_raw, Sequence) or not 1 <= len(palette_raw) <= MUSIC_PALETTE_MAX:
-            raise EffectError(f"music palette must contain 1 to {MUSIC_PALETTE_MAX} colours")
+        if not isinstance(palette_raw, Sequence) or isinstance(palette_raw, (str, bytes)):
+            raise EffectError("music palette must be a sequence of colours")
+        try:
+            check_music_palette(mode, palette_raw)
+        except ValueError as error:
+            raise EffectError(str(error)) from error
         palette = tuple(rgb(value, "music palette colour") for value in palette_raw)
     parameters = content.get("parameters", {})
     if not isinstance(parameters, Mapping):
@@ -260,7 +273,7 @@ def _music(content: Mapping[str, Any], model: Model) -> intents.MusicIntent:
     except ValueError as error:
         raise EffectError(str(error)) from error
     return intents.MusicIntent(
-        content["mode"],
+        mode.slug,
         sensitivity,
         calm,
         colour,

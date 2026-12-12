@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import MISSING, fields
+from dataclasses import MISSING, fields, replace
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,6 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     COLOUR_SEGMENTS,
     CONTROL_SPECS,
     IDENTITY_READS,
-    RGBIC_SLUGS,
     STANDARD_MUSIC_MODES,
     VERSION_READS,
     Capability,
@@ -45,6 +44,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     outcomes,
     raw_outcomes,
     required,
+    rgbic_music,
 )
 from custom_components.ha_govee_led_ble.protocol.frame import schema_root
 from custom_components.ha_govee_led_ble.runtime import intents
@@ -161,8 +161,22 @@ def _recipes(model: Model) -> list[str]:
     if model.music is not None and model.music.recipe is not None:
         if not has_lights:
             errors.append("music recipe needs a positive light count")
-        if model.music.recipe is Recipe.RGBIC and any(mode.slug in RGBIC_SLUGS for mode in model.music.modes):
-            errors.append("fixed music modes must not duplicate recipe modes")
+        if model.music.recipe is Recipe.RGBIC and has_lights:
+            recipe_modes = {mode.slug: mode for mode in rgbic_music(lights, model.music.rgbic).modes}
+            modes = model.music.modes
+            if len({mode.slug for mode in modes}) != len(modes) or len({mode.code for mode in modes}) != len(modes):
+                errors.append("music mode slugs and codes must be unique")
+            if any(
+                mode.slug in recipe_modes
+                and (
+                    replace(mode, code=recipe_modes[mode.slug].code) != recipe_modes[mode.slug]
+                    or (mode.code == recipe_modes[mode.slug].code and mode is not recipe_modes[mode.slug])
+                )
+                for mode in modes
+            ):
+                errors.append("fixed recipe modes may override their selector code only")
+            if any(mode == standard and mode is not standard for mode in modes for standard in STANDARD_MUSIC_MODES):
+                errors.append("music modes identical to STANDARD_MUSIC_MODES must come from vocab")
     if model.layered_recipe is not None:
         if not has_lights:
             errors.append("layered recipe needs a positive light count")

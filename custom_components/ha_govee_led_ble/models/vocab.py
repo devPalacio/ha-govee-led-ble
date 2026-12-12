@@ -77,9 +77,11 @@ from .music import (
     YELLOW,
     Music,
     MusicMode,
+    MusicModeOverride,
     MusicParameterSpec,
     MusicPreset,
     Rgb,
+    RgbicMusicOptions,
     rgbic_music,
 )
 from .rules import (
@@ -856,6 +858,7 @@ __all__ = [
     "Model",
     "Music",
     "MusicMode",
+    "MusicModeOverride",
     "MusicParameterSpec",
     "MusicPreset",
     "NativeFamily",
@@ -875,6 +878,7 @@ __all__ = [
     "Register",
     "Reread",
     "Rgb",
+    "RgbicMusicOptions",
     "Rule",
     "Scene",
     "SceneType",

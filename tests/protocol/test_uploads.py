@@ -18,7 +18,7 @@ from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import (
     palette_diy_a1,
     palette_diy_body,
 )
-from custom_components.ha_govee_led_ble.protocol.writers.standard_commands import Cmd, music_selector_0f
+from custom_components.ha_govee_led_ble.protocol.writers.standard_commands import Cmd, music_selector, music_selector_0f
 from custom_components.ha_govee_led_ble.runtime.status import Ack, Reply, decode, reply_keys
 from tests.fake_lamp import frame
 from tests.lamps import HRGBIC, HVIDEO, PARTS
@@ -137,6 +137,26 @@ def test_palette_only_music_body_writes_empty_tail() -> None:
     frames = music_body(0x50, [(255, 0, 0), (0, 255, 0)], {})
     assert guard(SCHEMA, frames) == frames
     assert frames[0][4:13] == bytes([0x41, 0x50, 0x02, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00])
+
+
+@pytest.mark.parametrize("code", [0x51, 0x84, 0x85, 0x92, 0xA3])
+def test_palette_only_music_selectors_round_trip(code: int) -> None:
+    uploaded = music_body(code, [(255, 0, 0)], {})
+    assert guard(SCHEMA, uploaded) == uploaded
+    assert uploaded[0][4:10] == bytes([0x41, code, 1, 255, 0, 0])
+    command = music_selector(code, 99)
+    assert guard(SCHEMA, [command]) == [command]
+    decoded = decode(HRGBIC, frame(0xAA, 0x05, 0x13, code, 99))
+    assert isinstance(decoded, Reply) and decoded.fields == {"mode": ("music", code)}
+
+
+@pytest.mark.parametrize("code", [0x07, 0x34])
+def test_piano_selectors_share_a_tail_without_changing_the_wire_selector(code: int) -> None:
+    settings = {"gradient": 0, "key_count": 15, "speed": 10, "off_minimum": 5, "off_maximum": 7}
+    uploaded = music_body(code, [(255, 0, 0)], settings)
+    assert guard(SCHEMA, uploaded) == uploaded
+    assert uploaded[0][4:15] == bytes([0x41, code, 1, 255, 0, 0, 0, 15, 10, 5, 7])
+    assert guard(SCHEMA, [music_selector(code, 99)])
 
 
 @pytest.mark.parametrize(("code", "settings", "tail"), [(0x7C, {"start_point": "out"}, b"\x01"), (0x7D, {}, b"")])
