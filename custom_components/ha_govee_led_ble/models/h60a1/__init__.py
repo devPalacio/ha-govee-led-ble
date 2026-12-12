@@ -11,6 +11,7 @@ from ..vocab import (
     Clock,
     ConnectRead,
     EffectKind,
+    Geometry,
     KelvinRange,
     Model,
     PaletteSpec,
@@ -40,13 +41,13 @@ MODEL = Model(
     sku="H60A1",
     protocol_ids=_PROTOCOL_IDS,
     capabilities=frozenset({Capability.POWER, Capability.BRIGHTNESS, Capability.SCENE}),
-    commands=StandardCommands(segments=14, kelvin=KelvinRange(2700, 6500)),
+    geometry=Geometry(sections=14, lights=14),
+    commands=StandardCommands(kelvin=KelvinRange(2700, 6500)),
     status=_STATUS,
     confirm={**STANDARD_CONFIRM, Capability.BRIGHTNESS: ACK},  # panel brightness is write-only on H60A1
     scenes=Scenes("h60a1", scene_formats=frozenset({0, 1})),
     effects={EffectKind.PALETTE: _PALETTE_ROUTE, EffectKind.PALETTE_COMBINED: _PALETTE_ROUTE},
     palette=PaletteSpec(families=palette_families(whole_label="Whole light", include_music=False, chase_max=8)),
-    lights=14,
     rules=(
         Rule(
             "colour temperature range by hardware version",

@@ -21,8 +21,9 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     VERSION_READS,
     ConnectRead,
     Control,
+    Geometry,
     Read,
-    SegmentLayout,
+    SectionLayout,
     resolve,
 )
 from tests.conftest import call, govee_entry, setup_loaded
@@ -34,8 +35,7 @@ LIGHTS = 72  # 18 segments, past what two mask bytes address
 COUNTED = replace(
     PARTS,
     parts=(),
-    lights=LIGHTS,
-    segment_layout=SegmentLayout(lights_per_segment=4, max_segments=56),
+    geometry=Geometry(SectionLayout(per_section=4, max_sections=56), lights=LIGHTS),
     controls=frozenset({Control.LIGHT_COUNT}),
     status=replace(
         PARTS.status, connect=(*VERSION_READS, ConnectRead(Read.PHYSICAL_IC_COUNT), *STATE_READS, *SEGMENT_READS)
@@ -112,7 +112,7 @@ async def test_light_count_number_updates_segments_live_without_dropping_hold(ha
     coordinator = entry.runtime_data
     assert coordinator.resolved.lights == 12
     assert coordinator.resolved.light_capacity == LIGHTS
-    assert coordinator.resolved.commands.segments == 3
+    assert coordinator.resolved.segments == 3
     snapshot = coordinator.device.snapshot(static=True)
     assert snapshot is not None and snapshot.appearance is not None
     assert max(key[1] for key in snapshot.appearance if isinstance(key, tuple) and key[0] == "colour") == 3
@@ -124,7 +124,7 @@ async def test_light_count_number_updates_segments_live_without_dropping_hold(ha
     assert len(lamp.segments) == LIGHTS // 4
     assert lamp.clients[-1] is client and client.connected
     assert float(hass.states.get(number_id).state) == LIGHTS
-    assert coordinator.resolved.commands.segments == LIGHTS // 4
+    assert coordinator.resolved.segments == LIGHTS // 4
     light_state = hass.states.get(MAIN)
     assert light_state is not None and light_state.attributes["color_mode"] != ColorMode.UNKNOWN
 
@@ -184,13 +184,16 @@ async def test_light_count_start_refusal_skips_cancel_and_dropped_confirm_ack_re
     calibration = [frame for frame in lamp.written[before:] if frame[:2] == b"\x33\x46"]
     assert [frame[2] for frame in calibration] == [0, 1, 4]
     assert float(hass.states.get(number_id).state) == 12
-    assert entry.runtime_data.resolved.commands.segments == 3
+    assert entry.runtime_data.resolved.segments == 3
 
 
 def test_installed_rounding_and_minimum_one_segment() -> None:
-    floor_model = replace(COUNTED, segment_layout=SegmentLayout(lights_per_segment=4, max_segments=56, round_up=False))
-    assert resolve(COUNTED, "1.00.00", "1.00.00", lights=1).commands.segments == 1
-    assert resolve(COUNTED, "1.00.00", "1.00.00", lights=5).commands.segments == 2
-    assert resolve(floor_model, "1.00.00", "1.00.00", lights=1).commands.segments == 1
-    assert resolve(floor_model, "1.00.00", "1.00.00", lights=7).commands.segments == 1
-    assert resolve(floor_model, "1.00.00", "1.00.00", lights=8).commands.segments == 2
+    floor_model = replace(
+        COUNTED,
+        geometry=Geometry(SectionLayout(per_section=4, max_sections=56, round_up=False), lights=LIGHTS),
+    )
+    assert resolve(COUNTED, "1.00.00", "1.00.00", lights=1).segments == 1
+    assert resolve(COUNTED, "1.00.00", "1.00.00", lights=5).segments == 2
+    assert resolve(floor_model, "1.00.00", "1.00.00", lights=1).segments == 1
+    assert resolve(floor_model, "1.00.00", "1.00.00", lights=7).segments == 1
+    assert resolve(floor_model, "1.00.00", "1.00.00", lights=8).segments == 2

@@ -280,7 +280,7 @@ async def test_services_keep_names_and_fields(hass, setup_entry) -> None:
         await hass.services.async_call(
             DOMAIN,
             "set_segment_color",
-            {"entity_id": ENTITY, "segments": [MODEL.commands.segments + 1], "color": [1, 2, 3]},
+            {"entity_id": ENTITY, "segments": [MODEL.segments + 1], "color": [1, 2, 3]},
             blocking=True,
         )
 

@@ -28,7 +28,6 @@ from ..protocol.writers import (
     whole_colour,
 )
 from ..protocol.writers import light_count as _light_count
-from ..protocol.writers.effect_bodies import SceneGeometry as _SceneGeometry
 from .authoring import (
     PHYSICAL_IC_PAINT as _PHYSICAL_IC_PAINT,
 )
@@ -58,6 +57,7 @@ from .authoring import (
 )
 from .catalogue import Scene, scenes
 from .catalogue import SceneType as _SceneType
+from .geometry import Geometry, Recipe, SectionLayout
 from .layered_presets import DEFAULT_BLANK_LAYER as _DEFAULT_BLANK_LAYER
 from .layered_presets import LayeredPreset
 from .layered_presets import rgbic_layered_presets as _rgbic_layered_presets
@@ -70,6 +70,7 @@ from .music import (
     NO_COLOUR,
     ORANGE,
     RED,
+    RGBIC_SLUGS,
     SPRAWL_MUSIC_MODE,
     STANDARD_MUSIC_MODES,
     VIOLET,
@@ -81,10 +82,6 @@ from .music import (
     Rgb,
     rgbic_music,
 )
-from .music import music_parameter_specs as _music_parameter_specs
-from .music import (
-    music_with_parameters as _music_with_parameters,
-)
 from .rules import (
     Case,
     IdentityValue,
@@ -93,8 +90,10 @@ from .rules import (
     When,
     _given,
     any_identity,
+    build,
     facet,
     outcomes,
+    raw_outcomes,
     required,
 )
 from .versions import Version, parse
@@ -120,13 +119,11 @@ ProtocolId = _ProtocolId
 STANDARD_PAINT = _STANDARD_PAINT
 STANDARD_PALETTE = _STANDARD_PALETTE
 WHOLE_LIGHT_PALETTE = _WHOLE_LIGHT_PALETTE
-SceneGeometry = _SceneGeometry
 SceneType = _SceneType
 Transfer = _Transfer
 palette_families = _palette_families
 replace = _replace
 rgbic_layered_presets = _rgbic_layered_presets
-music_with_parameters = _music_with_parameters
 
 
 @dataclass(frozen=True)
@@ -485,7 +482,6 @@ class Writers:
 class StandardCommands:
     """Command axis: the standard "33" frame and its selectors."""
 
-    segments: int
     kelvin: _KelvinRange
     brightness: Callable[[int], int] = brightness_percent  # a percentage to what the frame carries
     brightness_reply: Callable[[int], int] = brightness_percent  # what a reply carries to a percentage
@@ -559,7 +555,6 @@ class StandardStatus:
 class Scenes:
     catalogue: str  # the model folder whose scenes.json this is: normally the model's own
     scene_formats: frozenset[int] = frozenset({0})  # scene formats the lamp accepts for type-2 catalogue scenes
-    geometry: _SceneGeometry | None = None
     selector_codes: frozenset[int] = frozenset()  # built-in scenes it runs by their selector alone, uploading nothing
     uploads: bool = True  # it takes scene uploads, which every other scene needs
     # Lamps that run uploaded scenes of a type through one selector, whichever scene it is.
@@ -637,22 +632,11 @@ class DreamView:
 
 
 @dataclass(frozen=True)
-class SegmentLayout:
-    """How a lamp's segments follow from its reported physical light count: `lights_per_segment` lights each, rounded
-    up unless `round_up` is false, at least one and up to `max_segments`. `factory_lights` preserves the uncut factory
-    capacity when `resolve()` replaces `Model.lights` with the reported count."""
-
-    lights_per_segment: int
-    max_segments: int
-    round_up: bool = True
-    factory_lights: int | None = None
-
-
-@dataclass(frozen=True)
 class Model:
     sku: str
     protocol_ids: frozenset[ProtocolId]
     capabilities: frozenset[Capability]
+    geometry: Geometry
     commands: StandardCommands
     status: StandardStatus
     rules: tuple[Rule, ...] = ()
@@ -666,10 +650,9 @@ class Model:
     effects: Mapping[EffectKind, EffectRoute] = field(default_factory=dict)
     paint: PaintSpec | None = None
     palette: PaletteSpec | None = None
+    layered_recipe: Recipe | None = None
     layered_presets: tuple[LayeredPreset, ...] = ()
     native_presets: tuple[NativePreset, ...] = ()
-    lights: int | None = None  # physical lights, independent of logical segments
-    segment_layout: SegmentLayout | None = None  # segments and lights from the lamp's own count, which it must report
     # Native effect families by ID: how each body travels. Its scenes need only this; authored content of a family also
     # needs the family's body format among `effects`.
     native_families: Mapping[int, NativeFamily] = field(default_factory=dict)
@@ -682,10 +665,16 @@ class Model:
     experimental: bool = False
     confirmation_issue: int | None = None  # the model's support request, linked from setup and Studio
 
-    def __post_init__(self) -> None:
-        if self.music is None or self.lights is None:
-            return
-        object.__setattr__(self, "music", music_with_parameters(self.music, self.lights))
+    @property
+    def segments(self) -> int:
+        sections = self.geometry.sections
+        if isinstance(sections, SectionLayout):
+            return sections.count(self.geometry.lights) if self.geometry.lights is not None else 0
+        return sections
+
+    @property
+    def lights(self) -> int | None:
+        return self.geometry.lights
 
     @property
     def restorable(self) -> bool:
@@ -720,10 +709,11 @@ class Model:
 
     @property
     def light_capacity(self) -> int | None:
-        """The uncut factory light count, preserved when `segment_layout` resolves a reported count."""
-        if self.segment_layout is not None and self.segment_layout.factory_lights is not None:
-            return self.segment_layout.factory_lights
-        return self.lights
+        """The uncut factory light count, preserved when `SectionLayout` resolves a reported count."""
+        sections = self.geometry.sections
+        if isinstance(sections, SectionLayout):
+            return sections.max_lights or self.geometry.lights
+        return self.geometry.lights
 
     @property
     def setting_reads(self) -> tuple[Read, ...]:
@@ -796,50 +786,12 @@ def resolve(
     protocol = max(model.protocol_ids) if unlisted else normalised
     seen = Seen(parse(firmware), parse(hardware), protocol, advertised, parse(wifi_firmware), parse(wifi_hardware))
     resolved = _given(model, [rule.outcome(seen) for rule in model.rules])
-    if model.segment_layout is not None and lights is not None:
-        resolved = _segment_layout(resolved, model.segment_layout, lights)
+    sections = resolved.geometry.sections
+    if isinstance(sections, SectionLayout) and lights is not None:
+        layout = replace(sections, max_lights=resolved.light_capacity)
+        resolved = replace(resolved, geometry=replace(resolved.geometry, sections=layout, lights=lights))
+    resolved = build(resolved)
     return replace(resolved, experimental=True) if unlisted else resolved
-
-
-def _segment_layout(model: Model, layout: SegmentLayout, lights: int) -> Model:
-    raw = (
-        (lights + layout.lights_per_segment - 1) // layout.lights_per_segment
-        if layout.round_up
-        else lights // layout.lights_per_segment
-    )
-    segments = min(max(1, raw), layout.max_segments)
-    scenes = model.scenes
-    if scenes is not None and scenes.geometry is not None:
-        scenes = replace(scenes, geometry=replace(scenes.geometry, physical_ic_count=lights))
-    music = model.music
-    if music is not None and model.lights is not None:
-        cleared = tuple(replace(m, parameters={}) if m.preset is not None else m for m in music.modes)
-        if cleared == rgbic_music(model.lights).modes:
-            music = replace(music, modes=rgbic_music(lights).modes)
-        else:
-            music = replace(
-                music,
-                modes=tuple(
-                    replace(mode, parameters={})
-                    if mode.preset is not None
-                    and mode.parameters == _music_parameter_specs(mode.slug, model.lights, mode.preset.settings)
-                    else mode
-                    for mode in music.modes
-                ),
-            )
-    layered = model.layered_presets
-    if model.lights is not None and layered == rgbic_layered_presets(model.lights):
-        layered = rgbic_layered_presets(lights)
-    commands = replace(model.commands, segments=segments)
-    return replace(
-        model,
-        lights=lights,
-        segment_layout=replace(layout, factory_lights=model.light_capacity),
-        commands=commands,
-        scenes=scenes,
-        music=music,
-        layered_presets=layered,
-    )
 
 
 __all__ = [
@@ -868,6 +820,7 @@ __all__ = [
     "PHYSICAL_IC_PAINT",
     "POWER_ON_QUERY_2",
     "RED",
+    "RGBIC_SLUGS",
     "SPRAWL_MUSIC_MODE",
     "STANDARD_CONFIRM",
     "STANDARD_EFFECTS",
@@ -896,6 +849,7 @@ __all__ = [
     "EffectKind",
     "EffectRoute",
     "Evidence",
+    "Geometry",
     "IdentityValue",
     "KelvinRange",
     "Model",
@@ -916,16 +870,16 @@ __all__ = [
     "ProtocolId",
     "Queries",
     "Read",
+    "Recipe",
     "Register",
     "Reread",
     "Rgb",
     "Rule",
     "Scene",
-    "SceneGeometry",
     "SceneType",
     "Scenes",
+    "SectionLayout",
     "Seen",
-    "SegmentLayout",
     "SelectSpec",
     "SensorSpec",
     "StandardCommands",
@@ -943,11 +897,12 @@ __all__ = [
     "Writers",
     "any_identity",
     "brightness_percent",
+    "build",
     "facet",
-    "music_with_parameters",
     "outcomes",
     "palette_families",
     "parse",
+    "raw_outcomes",
     "replace",
     "required",
     "resolve",

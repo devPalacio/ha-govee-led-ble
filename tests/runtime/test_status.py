@@ -85,7 +85,7 @@ def test_binary_serial_device_info_reply_stays_out_of_identity_and_waiter_key() 
 def test_standalone_whole_static_mode_decodes_rgb_and_kelvin(payload: bytes, expected: object) -> None:
     bulb = replace(
         MODEL,
-        commands=replace(MODEL.commands, segments=1),
+        geometry=replace(MODEL.geometry, sections=1),
         status=replace(MODEL.status, mode_colour=True),
     )
     reply = decode(bulb, frame(QUERY_PREFIX, Query.Domain.colour_mode, Cmd.MultiSub.whole_static, payload))

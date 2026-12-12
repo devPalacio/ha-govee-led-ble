@@ -30,6 +30,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     ConnectRead,
     Control,
     EffectKind,
+    Geometry,
     Model,
     Music,
     MusicMode,
@@ -38,12 +39,15 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     ProtocolId,
     Queries,
     Read,
+    Recipe,
     Rule,
+    SectionLayout,
     Transfer,
     VideoSetting,
     When,
     outcomes,
     resolve,
+    rgbic_layered_presets,
 )
 from custom_components.ha_govee_led_ble.protocol.frame import RefusedFrameError, guard, parse, schema_root
 from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX, xor_checksum
@@ -91,7 +95,10 @@ def test_segment_action_pickers_offer_every_models_segments() -> None:
         if name == "segments"
     ]
     most = max(
-        max((m.segment_layout.max_segments if m.segment_layout else m.commands.segments) for m in outcomes(model))
+        max(
+            (m.geometry.sections.max_sections if isinstance(m.geometry.sections, SectionLayout) else m.segments)
+            for m in outcomes(model)
+        )
         for model in MODELS
     )
     assert pickers and all(options == [str(n) for n in range(1, most + 1)] for options in pickers)
@@ -150,7 +157,8 @@ def test_every_declared_scene_mode_and_read_builds(model: Model) -> None:
         for read in resolved.reads - {Read.SEGMENTS}:
             assert frames(resolved, Query(read))
         if Read.SEGMENTS in resolved.reads and (size := resolved.status.segment_group_size):
-            segments = resolved.segment_layout.max_segments if resolved.segment_layout else resolved.commands.segments
+            sections = resolved.geometry.sections
+            segments = sections.max_sections if isinstance(sections, SectionLayout) else resolved.segments
             for group in range(1, (segments + size - 1) // size + 1):
                 assert frames(resolved, Query(Read.SEGMENTS, group=group))
         for register in resolved.registers:
@@ -193,7 +201,11 @@ def test_schema_refuses_unlisted_queries_commands_uploads_and_replies(model: Mod
     for query_fn in {m.status.queries.segments for m in resolved_all if Read.SEGMENTS in m.reads}:
         matching = [m for m in resolved_all if Read.SEGMENTS in m.reads and m.status.queries.segments is query_fn]
         max_pages = max(
-            ((m.segment_layout.max_segments if m.segment_layout else m.commands.segments) + m.status.page_size - 1)
+            (
+                (m.geometry.sections.max_sections if isinstance(m.geometry.sections, SectionLayout) else m.segments)
+                + m.status.page_size
+                - 1
+            )
             // m.status.page_size
             for m in matching
         )
@@ -341,7 +353,7 @@ def test_music_palette_edit_keeps_unedited_companion_settings() -> None:
         0x34,
         MusicPreset(MUSIC_PALETTE, {"gradient": 0, "key_count": 9, "speed": 35, "off_minimum": 1, "off_maximum": 10}),
     )
-    model = replace(H617A, lights=30, music=Music(modes=(custom,)))
+    model = replace(H617A, geometry=replace(H617A.geometry, lights=30), music=Music(modes=(custom,)))
 
     sent = frames(model, MusicIntent(custom.slug, palette=tuple(reversed(MUSIC_PALETTE))))
 
@@ -395,10 +407,10 @@ def test_a_rule_copying_two_checks_is_flagged() -> None:
     welded = Rule(
         "test: scene format 1 and the installed light count in one rule",
         cases=(
-            Case((When("1.06.00", "1.00.03"),), {**formats, "scenes.geometry.physical_ic_count": 15}),
-            Case((When("1.06.00", "1.00.02"),), {**formats, "scenes.geometry.physical_ic_count": 30}),
+            Case((When("1.06.00", "1.00.03"),), {**formats, "geometry.lights": 15}),
+            Case((When("1.06.00", "1.00.02"),), {**formats, "geometry.lights": 30}),
         ),
-        otherwise={"scenes.scene_formats": frozenset({0}), "scenes.geometry.physical_ic_count": 30},
+        otherwise={"scenes.scene_formats": frozenset({0}), "geometry.lights": 30},
     )
 
     assert any("copies two checks" in error for error in check(replace(H617A, rules=(welded,))))
@@ -451,7 +463,7 @@ def test_duplicate_register_binding_and_mismatched_gradual_opcodes_are_flagged()
         "gradual write opcode 0xa3 does not match gradual query opcode 0x14" in found for found in check(mismatched)
     )
     missing_layout = replace(H617A, controls=frozenset({Control.LIGHT_COUNT}))
-    assert any("light count control needs a segment layout" in found for found in check(missing_layout))
+    assert any("light count control needs a section layout" in found for found in check(missing_layout))
 
 
 def test_standalone_power_on_queries_and_replies_decode_valid_and_unknown_values() -> None:
@@ -515,10 +527,35 @@ def test_inherited_music_sensitivity_follows_a_resolved_limit() -> None:
 
 
 def test_copied_standard_music_mode_is_flagged() -> None:
-    assert H617A.music is not None
-    copied = (MusicMode("energetic", 0x05, colour_modes=(), default_colour_mode=None), *H617A.music.modes[1:])
-    model = replace(H617A, music=replace(H617A.music, modes=copied))
+    copied = (MusicMode("energetic", 0x05, colour_modes=(), default_colour_mode=None),)
+    model = replace(H617A, music=Music(modes=copied))
     assert any("STANDARD_MUSIC_MODES" in error for error in check(model))
+
+
+def test_geometry_and_recipe_invariants_are_flagged() -> None:
+    no_lights = replace(H617A, geometry=Geometry(sections=15, lights=None, fit_layered=True))
+    errors = check(no_lights)
+    assert any("fit_layered needs a positive light count" in e for e in errors)
+    assert any("music recipe needs a positive light count" in e for e in errors)
+    assert any("layered recipe needs a positive light count" in e for e in errors)
+
+    no_layout_lights = replace(H617A, geometry=Geometry(sections=SectionLayout(per_section=2, max_sections=10)))
+    assert any("section layout needs a positive nominal light count" in e for e in check(no_layout_lights))
+
+    zero_layout = replace(H617A, geometry=Geometry(SectionLayout(per_section=0, max_sections=10), lights=15))
+    assert "section layout needs positive per_section and max_sections" in check(zero_layout)
+
+    colliding = replace(
+        H617A,
+        music=Music(
+            modes=(MusicMode("separation", 0x99, colour_modes=(), default_colour_mode=None),),
+            recipe=Recipe.RGBIC,
+        ),
+    )
+    assert any("must not duplicate recipe modes" in e for e in check(colliding))
+
+    both_layered = replace(H617A, layered_recipe=Recipe.RGBIC, layered_presets=rgbic_layered_presets(15))
+    assert any("layered_recipe and layered_presets cannot both be set" in e for e in check(both_layered))
 
 
 def test_h6076_separation_points_and_h6020_opaque_music_reply() -> None:

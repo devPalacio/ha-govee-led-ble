@@ -33,7 +33,7 @@ HA requires platform modules at the integration root, so the HA layer stays ther
 **Where a shared change lives:**
 
 - **Wire layouts, writers and scales:** `protocol/blocks/*.ksy`, `protocol/writers/`, `protocol/converters.py`; one frame's header, checksum and schema guard in `protocol/frame.py`; multi-frame uploads in `protocol/transport.py`.
-- **Model declarations:** `models/vocab.py` is the model-author import façade. Music data and rules live in `models/music.py` and `models/rules.py`; catalogue loading lives in `models/catalogue.py`. The checks every model must pass are in `tests/models/check.py`.
+- **Model declarations:** `models/vocab.py` is the model-author import façade. Geometry and recipes, music data and rules live in `models/geometry.py`, `models/music.py` and `models/rules.py`; catalogue loading lives in `models/catalogue.py`. The checks every model must pass are in `tests/models/check.py`.
 - **Connection, identity, state and command execution:** `runtime/link.py`, `identity.py`, `state.py`, `device.py`, `commands.py`, `intents.py`, `status.py`.
 - **Effect compilation and model-derived templates:** `effects/`; category mapping lives with effect names in `effect_names.py`.
 - **Entities, services and translations:** the platform modules and `services.py` at the integration root, plus `strings.json` and `translations/en.json` for each new `Part`, register entity, service or error key.

@@ -622,7 +622,7 @@ def frames(m: Model, intent: Intent) -> list[bytes]:
 
 def _build(m: Model, intent: Intent) -> list[bytes]:
     cmd = m.commands
-    every = tuple(range(1, cmd.segments + 1))
+    every = tuple(range(1, m.segments + 1))
     write = cmd.writers
     match intent:
         case Power(on):
@@ -630,15 +630,13 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
         case Brightness(percent):
             return [write.brightness(cmd.brightness(percent))]
         case Colour(rgb):
-            return [write.static_colour(rgb, 0, (0, 0, 0), cmd.mask(every, cmd.segments))]
+            return [write.static_colour(rgb, 0, (0, 0, 0), cmd.mask(every, m.segments))]
         case ColourTemp(kelvin):
             return [_kelvin(m, every, kelvin)]
         case SegmentColour(groups):
-            return [
-                write.static_colour(rgb, 0, (0, 0, 0), cmd.mask(segments, cmd.segments)) for segments, rgb in groups
-            ]
+            return [write.static_colour(rgb, 0, (0, 0, 0), cmd.mask(segments, m.segments)) for segments, rgb in groups]
         case SegmentBrightness(segments, percent):
-            return [write.static_brightness(cmd.brightness(percent), cmd.mask(segments, cmd.segments))]
+            return [write.static_brightness(cmd.brightness(percent), cmd.mask(segments, m.segments))]
         case SegmentColourTemp(segments, kelvin):
             return [_kelvin(m, segments, kelvin)]
         case PartPower(key, on):
@@ -714,7 +712,7 @@ def _uploaded(m: Model, intent: PaintDiy | PaletteDiy | LayeredEffect) -> list[b
             body = _PALETTE_UPLOADS[route.transfer](pairs, speed, palette, combined=combined, layout=layout, tail=tail)
             return [*body, _start(m, route, intent)]
     route = _transferred(m, EffectKind.LAYERED, Transfer.A3)
-    geometry = m.scenes.geometry if m.scenes is not None else None
+    geometry = effect_bodies.SceneGeometry(m.lights) if m.geometry.fit_layered and m.lights is not None else None
     return [*effect_bodies.layered_effect(intent.layers, geometry), _start(m, route, intent)]
 
 
@@ -780,7 +778,7 @@ def lamp_part(m: Model, key: str) -> Part:
 
 def _kelvin(m: Model, segments: tuple[int, ...], kelvin: int) -> bytes:
     value, preview = m.commands.kelvin(kelvin)
-    mask = m.commands.mask(segments, m.commands.segments)
+    mask = m.commands.mask(segments, m.segments)
     return m.commands.writers.static_colour(KELVIN_DIRECT_RGB, value, preview, mask)
 
 

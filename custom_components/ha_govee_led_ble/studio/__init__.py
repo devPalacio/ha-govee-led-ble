@@ -211,7 +211,7 @@ class Studio:
         return {
             "config_entry_id": entry.entry_id,
             "can_control": can_control,
-            "segment_count": model.commands.segments,
+            "segment_count": model.segments,
             "light_count": model.lights,
             "active_state": _public_active_state(self.docs[DEVICE_CACHE].data["devices"].get(entry.entry_id)),
             "effect_compatibilities": self.compatibilities(entry),
@@ -227,7 +227,7 @@ class Studio:
             "config_entry_id": entry.entry_id,
             "display_name": entry.title,
             "model": model.sku,
-            "segment_count": model.commands.segments,
+            "segment_count": model.segments,
             "light_entity_id": light,
             "confirmation_issue": model.confirmation_issue,
             "support_quality": "experimental" if coordinator.experimental else "supported",
@@ -339,7 +339,7 @@ class Studio:
             "item_version": record["item_version"],
         }
         if compiled.kind == STATIC_RGB_KIND and isinstance(compiled.intent, intents.SegmentColour):
-            expected: list[list[int] | None] = [None] * entry.runtime_data.resolved.commands.segments
+            expected: list[list[int] | None] = [None] * entry.runtime_data.resolved.segments
             for segments, colour in compiled.intent.groups:
                 for segment in segments:
                     expected[segment - 1] = list(colour)

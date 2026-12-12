@@ -23,6 +23,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     COLOUR_SEGMENTS,
     CONTROL_SPECS,
     IDENTITY_READS,
+    RGBIC_SLUGS,
     STANDARD_MUSIC_MODES,
     VERSION_READS,
     Capability,
@@ -32,7 +33,9 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Model,
     NumberSpec,
     Read,
+    Recipe,
     Register,
+    SectionLayout,
     SelectSpec,
     SensorSpec,
     SwitchSpec,
@@ -40,6 +43,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     VideoSetting,
     facet,
     outcomes,
+    raw_outcomes,
     required,
 )
 from custom_components.ha_govee_led_ble.protocol.frame import schema_root
@@ -126,12 +130,44 @@ def check(model: Model) -> list[str]:
         f"rule {rule.mirrors!r} has a case no identity reaches"
         for rule in model.rules
         for then in (*(case.then for case in rule.cases), rule.otherwise)
-        if not any(all(facet(m, path) == value for path, value in then.items()) for m in outcomes(model))
+        if not any(all(facet(m, path) == value for path, value in then.items()) for m in raw_outcomes(model))
     ]
+    for raw in raw_outcomes(model):
+        errors += [error for error in _recipes(raw) if error not in errors]
+    if errors:
+        return errors
     errors += _control_translations()
     # Every identity a lamp can have must make a whole model.
     for resolved in outcomes(model):
         errors += [error for error in _settings(resolved) if error not in errors]
+    return errors
+
+
+def _recipes(model: Model) -> list[str]:
+    """Recipe and geometry checks that must inspect raw outcomes before recipes are built."""
+    errors: list[str] = []
+    lights = model.geometry.lights
+    has_lights = isinstance(lights, int) and not isinstance(lights, bool) and lights >= 1
+    sections = model.geometry.sections
+    if isinstance(sections, SectionLayout):
+        if sections.per_section < 1 or sections.max_sections < 1:
+            errors.append("section layout needs positive per_section and max_sections")
+        if sections.max_lights is not None and sections.max_lights < 1:
+            errors.append("section layout max_lights must be positive")
+        if not has_lights:
+            errors.append("section layout needs a positive nominal light count")
+    if model.geometry.fit_layered and not has_lights:
+        errors.append("fit_layered needs a positive light count")
+    if model.music is not None and model.music.recipe is not None:
+        if not has_lights:
+            errors.append("music recipe needs a positive light count")
+        if model.music.recipe is Recipe.RGBIC and any(mode.slug in RGBIC_SLUGS for mode in model.music.modes):
+            errors.append("fixed music modes must not duplicate recipe modes")
+    if model.layered_recipe is not None:
+        if not has_lights:
+            errors.append("layered recipe needs a positive light count")
+        if model.layered_presets:
+            errors.append("layered_recipe and layered_presets cannot both be set")
     return errors
 
 
@@ -225,7 +261,7 @@ def _templates(model: Model) -> list[str]:
 def _authored(model: Model) -> dict[str, dict[str, Any]]:
     authored = dict(templates(model))
     if model.paint is not None and EffectKind.PAINTED in model.effects:
-        capacity = model.lights if model.paint.addressing == "lights" else model.commands.segments
+        capacity = model.lights if model.paint.addressing == "lights" else model.segments
         if capacity is not None:
             authored["painted"] = {
                 "kind": PAINTED_KIND,
@@ -318,9 +354,11 @@ def _controls(model: Model) -> list[str]:
         if write_op != query_op:
             errors.append(f"gradual write opcode 0x{write_op:02x} does not match gradual query opcode 0x{query_op:02x}")
     if Control.LIGHT_COUNT in model.controls and (
-        model.segment_layout is None or not isinstance(model.light_capacity, int) or model.light_capacity < 1
+        not isinstance(model.geometry.sections, SectionLayout)
+        or not isinstance(model.light_capacity, int)
+        or model.light_capacity < 1
     ):
-        errors.append("light count control needs a segment layout and a positive factory light count")
+        errors.append("light count control needs a section layout and a positive factory light count")
     return errors
 
 
@@ -358,15 +396,17 @@ def _settings(model: Model) -> list[str]:
         on_table = False
     if not on_table:
         errors.append("Kelvin range must lie on the companion table")
-    if _SEGMENT_CAPABILITIES & model.capabilities and cmd.segments < 1:
+    if _SEGMENT_CAPABILITIES & model.capabilities and model.segments < 1:
         errors.append("segment capabilities need segments")
     if model.status.mode_colour and (
-        cmd.segments != 1 or model.segment_layout is not None or not {Read.COLOUR_MODE, Read.BULK_STATUS} & model.reads
+        model.segments != 1
+        or isinstance(model.geometry.sections, SectionLayout)
+        or not {Read.COLOUR_MODE, Read.BULK_STATUS} & model.reads
     ):
         errors.append("colour from the mode reply needs a one-segment lamp that reads its mode")
     if Read.SEGMENTS in model.status.reads and (model.status.segment_group_size or 0) < 1:
         errors.append("segment pages need a positive group size")
-    if model.segment_layout is not None and IdentityValue.PHYSICAL_IC_COUNT not in required(model):
+    if isinstance(model.geometry.sections, SectionLayout) and IdentityValue.PHYSICAL_IC_COUNT not in required(model):
         errors.append("segments from installed lights need the installed light count as a required connect read")
     if model.dreamview is not None and model.dreamview.max_members < 1:
         errors.append("DreamView needs a positive member limit")
@@ -439,10 +479,8 @@ def _authoring(model: Model, resolved: tuple[Model, ...]) -> list[str]:
         errors.append("palette specification has no palette effect route")
     if any(m.layered_presets for m in resolved) and not any(EffectKind.LAYERED in m.effects for m in resolved):
         errors.append("layered presets have no layered effect route")
-    if any(m.scenes is not None and m.scenes.geometry is not None for m in resolved) and not any(
-        EffectKind.LAYERED in m.effects for m in resolved
-    ):
-        errors.append("scene geometry has no layered effect route")
+    if any(m.geometry.fit_layered for m in resolved) and not any(EffectKind.LAYERED in m.effects for m in resolved):
+        errors.append("fit_layered has no layered effect route")
     for kind, route in model.effects.items():
         if kind is EffectKind.LAYERED:
             continue
@@ -468,7 +506,7 @@ def parts(model: Model) -> list[str]:
     for values, what in (([p.key for p in model.parts], "keys"), ([p.enable for p in model.parts], "numbers")):
         if len(set(values)) != len(values):
             errors.append(f"part {what} must be unique")
-    lamp = set(range(1, model.commands.segments + 1))
+    lamp = set(range(1, model.segments + 1))
     errors += [f"part {p.key} must be made of the lamp's segments" for p in model.parts if not set(p.segments) <= lamp]
     return errors
 
@@ -497,7 +535,7 @@ def _identity(model: Model) -> list[str]:
         for value in sorted((used | required(model)) - readable)
     ]
     justified = used | {IdentityValue.FIRMWARE, IdentityValue.HARDWARE, IdentityValue.PROTOCOL_ID}
-    if model.segment_layout is not None:
+    if isinstance(model.geometry.sections, SectionLayout):
         justified |= {IdentityValue.PHYSICAL_IC_COUNT}
     errors += [
         f"status.connect reads the {value.described}, which no rule or setup uses"

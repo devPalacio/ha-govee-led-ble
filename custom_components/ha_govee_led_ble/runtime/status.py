@@ -6,7 +6,7 @@ from typing import Any
 
 from kaitaistruct import KaitaiStructError
 
-from ..models.vocab import BlankScreenPolicy, Model, Read, VideoSettings
+from ..models.vocab import BlankScreenPolicy, Model, Read, SectionLayout, VideoSettings
 from ..protocol.frame import parse, schema_root
 from ..protocol.transport import (
     A1_PREFIX,
@@ -50,9 +50,7 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
             bulk.reset()
         return None
     try:
-        notify = parse(
-            schema_root(model.schema).Notify, frame, model.commands.segments, model.status.segment_group_size
-        )
+        notify = parse(schema_root(model.schema).Notify, frame, model.segments, model.status.segment_group_size)
     except KaitaiStructError, EOFError, TypeError, UnicodeDecodeError, ValueError:
         if bulk is not None and frame[0] == BULK_PREFIX:
             bulk.reset()
@@ -74,7 +72,7 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
                 parse(
                     schema_root(model.schema).BulkPayload,
                     data,
-                    model.commands.segments,
+                    model.segments,
                     model.status.segment_group_size,
                 ),
             )
@@ -98,9 +96,10 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
                 return Reply((domain, 0), identity={domain: text})
             return Reply((domain, int(data.selector)))
         case "physical_ic_count":
+            sections = model.geometry.sections
             most = (
-                model.segment_layout.max_segments * model.segment_layout.lights_per_segment
-                if model.segment_layout
+                sections.max_lights or sections.max_sections * sections.per_section
+                if isinstance(sections, SectionLayout)
                 else model.light_capacity
             )
             if data.count < 1 or (most is not None and data.count > most):
@@ -201,7 +200,7 @@ def _mode(data: Any) -> tuple[str, int | None]:
 def _whole_colour(model: Model, data: Any) -> dict[FieldKey, object]:
     """A one-segment lamp's static colour from its mode reply: Kelvin as its number, or as the companion colour a
     Kelvin flag marks; a companion off the model's table is no colour."""
-    if getattr(data.mode, "name", None) != "whole_static" or model.commands.segments != 1:
+    if getattr(data.mode, "name", None) != "whole_static" or model.segments != 1:
         return {}
     body = data.mode_body
     if kelvin := getattr(body, "kelvin", 0):

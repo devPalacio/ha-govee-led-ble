@@ -202,7 +202,7 @@ class Commands:
     @staticmethod
     def _queries(m: Model, read: Read) -> list[Query]:
         if read is Read.SEGMENTS and Read.SEGMENTS not in m.status.bulk:
-            return [Query(Read.SEGMENTS, group) for group in _groups(m, range(1, m.commands.segments + 1))]
+            return [Query(Read.SEGMENTS, group) for group in _groups(m, range(1, m.segments + 1))]
         return [Query(read)]
 
     async def _rereads(self, queries: list[Query]) -> bool:
@@ -442,7 +442,7 @@ class Commands:
     def _fields(self, m: Model, intent: Intent) -> dict[FieldKey, object]:
         """The field values an intent requests, in the form replies report them."""
         cmd = m.commands
-        every = range(1, cmd.segments + 1)
+        every = range(1, m.segments + 1)
         match intent:
             case intents.Power(on):
                 return {"power": on}
@@ -512,7 +512,7 @@ def _combined(m: Model, read: Read) -> frozenset[FieldKey]:
     """What a combined read must carry to count as answered: the mode, and every segment it was asked for."""
     if not m.status.bulk or read not in (Read.COLOUR_MODE, Read.BULK_STATUS):
         return frozenset()
-    segments = {("colour", n) for n in range(1, m.commands.segments + 1)} if Read.SEGMENTS in m.status.bulk else set()
+    segments = {("colour", n) for n in range(1, m.segments + 1)} if Read.SEGMENTS in m.status.bulk else set()
     return frozenset({"mode", *segments})
 
 

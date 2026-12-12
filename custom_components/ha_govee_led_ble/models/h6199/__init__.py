@@ -19,6 +19,7 @@ from ..vocab import (
     Case,
     DreamView,
     EffectRoute,
+    Geometry,
     KelvinRange,
     Model,
     Music,
@@ -61,7 +62,7 @@ _CAPABILITIES = frozenset(
     }
 )
 
-_COMMANDS = StandardCommands(segments=15, kelvin=KelvinRange(2000, 9000))
+_COMMANDS = StandardCommands(kelvin=KelvinRange(2000, 9000))
 _REGISTER = BrightnessRegister(20, 254)
 _COMMANDS_EARLY = replace(
     _COMMANDS,
@@ -91,6 +92,7 @@ MODEL = Model(
     sku="H6199",
     protocol_ids=_PROTOCOL_IDS,
     capabilities=_CAPABILITIES,
+    geometry=Geometry(sections=15),
     commands=_COMMANDS,
     status=StandardStatus(
         segment_group_size=4,

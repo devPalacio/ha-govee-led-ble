@@ -35,6 +35,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Model,
     Read,
     Register,
+    SectionLayout,
     VideoSetting,
     outcomes,
     required,
@@ -496,14 +497,14 @@ def _templates(sku: str, lights: int | None = None) -> dict[str, Any]:
     templates: dict[str, Any] = {}
     candidates = [
         resolve(replace(m, rules=()), None, None, lights=lights)
-        if lights is not None and m.segment_layout is not None
+        if lights is not None and isinstance(m.geometry.sections, SectionLayout)
         else m
         for m in outcomes(MODELS[sku])
     ]
     for resolved in candidates:
         authored = dict(projection.templates(resolved))
         if resolved.paint is not None:
-            capacity = resolved.lights if resolved.paint.addressing == "lights" else resolved.commands.segments
+            capacity = resolved.lights if resolved.paint.addressing == "lights" else resolved.segments
             if capacity:
                 authored["template:paint"] = {
                     "kind": PAINTED_KIND,
@@ -557,8 +558,8 @@ def _ungraded(name: str) -> str | None:
 def _geometry_target(model: Model, name: str, args: dict[str, Any]) -> tuple[Model, str]:
     """Resolve `geometry.ic<N>.<inner>` records against the model's installed light count."""
     if name.startswith("geometry.ic") and "ic_count" in args.get("geometry", {}):
-        if model.segment_layout is None:
-            raise ValueError(f"{model.sku} has no segment layout")
+        if not isinstance(model.geometry.sections, SectionLayout):
+            raise ValueError(f"{model.sku} has no section layout")
         _, _, rest = name.partition(".")
         _, _, inner = rest.partition(".")
         return resolve(replace(model, rules=()), None, None, lights=args["geometry"]["ic_count"]), inner
@@ -699,7 +700,9 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
             return DREAMVIEW_INTENTS[args["setting"]](args)
         case "effect", _:
             lights = (
-                model.lights if model.segment_layout is not None and model.lights != MODELS[model.sku].lights else None
+                model.lights
+                if isinstance(model.geometry.sections, SectionLayout) and model.lights != MODELS[model.sku].lights
+                else None
             )
             template = _templates(model.sku.upper(), lights).get(args["template"])
             if template is None:

@@ -15,6 +15,7 @@ from ..vocab import (
     Control,
     EffectKind,
     EffectRoute,
+    Geometry,
     KelvinRange,
     Model,
     NativeFamily,
@@ -155,7 +156,6 @@ _PARTS = (
     Part("panel", (_SEGMENTS,), 0, frozenset({Capability.RGB, Capability.COLOUR_TEMP, Capability.BRIGHTNESS})),
     Part("ring", tuple(range(1, _SEGMENTS)), 1, frozenset({Capability.RGB, Capability.COLOUR_TEMP})),
 )
-_COMMANDS = StandardCommands(segments=_SEGMENTS, kelvin=KelvinRange(2700, 6500))
 _STATUS = StandardStatus(
     segment_group_size=4,
     connect=(*VERSION_READS, ConnectRead(Read.POWER), ConnectRead(Read.COLOUR_MODE)),
@@ -168,14 +168,16 @@ _WHOLE = {
     "capabilities.colour_temp": True,
     "capabilities.segment_rgb": False,
     "capabilities.segment_colour_temp": False,
-    "commands": replace(_COMMANDS, segments=1, writers=Writers(static_colour=WHOLE_COLOUR)),
+    "geometry.sections": 1,
+    "commands.writers": Writers(static_colour=WHOLE_COLOUR),
     "parts": (Part("panel", (), 0, frozenset({Capability.BRIGHTNESS})), Part("ring", (), 1)),
 }
 _SECTIONS = {
     **_WHOLE,
     "capabilities.segment_rgb": True,
     "capabilities.segment_colour_temp": True,
-    "commands": _COMMANDS,
+    "geometry.sections": _SEGMENTS,
+    "commands.writers": Writers(),
     "parts": _PARTS,
 }
 
@@ -183,7 +185,8 @@ MODEL = Model(
     sku="H60A6",
     protocol_ids=_PROTOCOL_IDS,
     capabilities=frozenset({Capability.POWER, Capability.BRIGHTNESS, Capability.SCENE}),
-    commands=_COMMANDS,
+    geometry=Geometry(sections=_SEGMENTS, lights=133),
+    commands=StandardCommands(kelvin=KelvinRange(2700, 6500)),
     status=_STATUS,
     confirm={**STANDARD_CONFIRM, Capability.BRIGHTNESS: ACK},  # no standalone brightness read; bulk replies carry it
     scenes=Scenes("h60a6"),
@@ -192,7 +195,6 @@ MODEL = Model(
         EffectKind.NATIVE_PAINT: EffectRoute(Transfer.A4, Start.DIY, fixed_code=254),
     },
     native_presets=_PRESETS,
-    lights=133,
     native_families={
         774: NativeFamily(EffectKind.NATIVE_PAINT, Transfer.A4, NATIVE_BODY_SUBTYPE),
         797: NativeFamily(EffectKind.NATIVE_DIY, Transfer.A3, NATIVE_BODY_SUBTYPE),
@@ -223,7 +225,8 @@ MODEL = Model(
                 **_WHOLE,
                 "capabilities.rgb": False,
                 "capabilities.colour_temp": False,
-                "commands": _COMMANDS,
+                "geometry.sections": _SEGMENTS,
+                "commands.writers": Writers(),
                 "parts": (Part("panel", (), 0), Part("ring", (), 1)),
             },
         ),

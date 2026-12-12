@@ -35,7 +35,7 @@ def _pages_read(lamp: Lamp) -> set[int]:
 @LAMPS
 async def test_setup_reads_every_segment_in_the_layout_the_lamp_speaks(hass, setup_entry, lamp) -> None:
     lamp.power = True
-    lamp.segments = [(n * 5, (n, 2 * n, 3 * n)) for n in range(1, MODEL.commands.segments + 1)]
+    lamp.segments = [(n * 5, (n, 2 * n, 3 * n)) for n in range(1, MODEL.segments + 1)]
     await setup_loaded(setup_entry, MODEL)
 
     state = hass.states.get(ENTITY)

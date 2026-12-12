@@ -10,6 +10,7 @@ from ..vocab import (
     Case,
     Control,
     EffectKind,
+    Geometry,
     KelvinRange,
     Model,
     Music,
@@ -55,8 +56,8 @@ MODEL = Model(
             Capability.SEGMENT_BRIGHTNESS,
         }
     ),
+    geometry=Geometry(sections=7, lights=14),
     commands=StandardCommands(
-        segments=7,
         kelvin=KelvinRange(2200, 6500),
         writers=Writers(music_selector=MUSIC_SELECTOR_0F),
     ),
@@ -117,7 +118,6 @@ MODEL = Model(
         basic_speed_min=0,
         combined_speed_min=0,
     ),
-    lights=14,
     controls=frozenset({Control.GRADUAL}),
     rules=(
         Rule(

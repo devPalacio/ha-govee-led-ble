@@ -10,6 +10,7 @@ from ..vocab import (
     Capability,
     Clock,
     EffectKind,
+    Geometry,
     KelvinRange,
     Model,
     Pacing,
@@ -38,8 +39,8 @@ MODEL = Model(
             Capability.SCENE,
         }
     ),
+    geometry=Geometry(sections=1),
     commands=StandardCommands(
-        segments=1,
         kelvin=KelvinRange(2700, 6500),
         writers=Writers(static_colour=WHOLE_COLOUR),
     ),

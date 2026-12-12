@@ -27,7 +27,7 @@ def catalogue(model: Model) -> dict[str, Any]:
         for kind in EffectKind
         if kind in model.effects and kind not in {EffectKind.NATIVE_DIY, EffectKind.NATIVE_PAINT}
     ]
-    if Capability.SEGMENT_RGB in model.capabilities and model.commands.segments > 0:
+    if Capability.SEGMENT_RGB in model.capabilities and model.segments > 0:
         custom_kinds.append(STATIC_RGB_KIND)
     return {
         "custom_kinds": custom_kinds,
@@ -70,7 +70,7 @@ def _painted(model: Model) -> dict[str, Any] | None:
     route = model.effects.get(EffectKind.PAINTED)
     if route is None or model.paint is None:
         return None
-    count = model.lights if model.paint.addressing == "lights" and model.lights is not None else model.commands.segments
+    count = model.lights if model.paint.addressing == "lights" and model.lights is not None else model.segments
     return {
         "count": count,
         "addressing": model.paint.addressing,

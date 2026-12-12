@@ -160,7 +160,7 @@ def _paint(content: Mapping[str, Any], model: Model, speed: int, code: int) -> i
         raise EffectError(f"unknown painted effect {content.get('effect')!r}")
     level = integer(content, "brightness", 0, PERCENT_MAX)
     segments = content.get("segments")
-    capacity = model.lights if paint.addressing == "lights" else model.commands.segments
+    capacity = model.lights if paint.addressing == "lights" else model.segments
     if not isinstance(capacity, int) or capacity < 1:
         raise EffectError("painted effects need addressing capacity")
     if not isinstance(segments, Sequence) or len(segments) != capacity:
@@ -331,7 +331,7 @@ def _advanced(model: Model, content: Mapping[str, Any], diy_code: int | None) ->
     content_code = content.get("preset_id")
     if content_code is not None and content_code not in codes:
         raise EffectError("layered effects need one of the model's preset identifiers")
-    if model.commands.segments < 1 and (model.lights is None or model.lights < 1):
+    if model.segments < 1 and (model.lights is None or model.lights < 1):
         raise EffectError("advanced effects need light geometry")
     if content_code is not None:
         if diy_code not in (None, 0, content_code):
@@ -400,8 +400,8 @@ def _static_rgb(content: Mapping[str, Any], model: Model) -> intents.SegmentColo
     if Capability.SEGMENT_RGB not in model.capabilities:
         raise EffectError(f"{model.sku} cannot render static RGB segments")
     segments = content.get("segments")
-    if not isinstance(segments, Sequence) or len(segments) != model.commands.segments:
-        raise EffectError(f"static RGB needs {model.commands.segments} segments")
+    if not isinstance(segments, Sequence) or len(segments) != model.segments:
+        raise EffectError(f"static RGB needs {model.segments} segments")
     scale = integer(content, "rgb_scale", 0, 100)
     groups: dict[Rgb, list[int]] = {}
     for index, value in enumerate(segments, 1):

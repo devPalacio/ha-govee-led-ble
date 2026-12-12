@@ -439,7 +439,7 @@ async def test_live_status_stays_scoped_to_its_preview_job(hass, setup_entry, la
 
 async def test_a_failed_live_write_is_still_put_back(hass, setup_entry, lamp, hass_ws_client) -> None:
     lamp.power = True
-    lamp.segments = [(100, (0, 255, 0))] * MODEL.commands.segments
+    lamp.segments = [(100, (0, 255, 0))] * MODEL.segments
     entry = await setup_entry(MODEL.sku)
     client = await hass_ws_client(hass)
     assert (await live(client, entry, 1, PAINT))["success"]
@@ -452,17 +452,17 @@ async def test_a_failed_live_write_is_still_put_back(hass, setup_entry, lamp, ha
 
     assert [device["outcome"] for device in cancelled] == ["restored"]
     assert lamp.mode is None
-    assert lamp.segments == [(100, (0, 255, 0))] * MODEL.commands.segments
+    assert lamp.segments == [(100, (0, 255, 0))] * MODEL.segments
 
 
 async def test_cancel_reports_a_put_back_the_lamp_did_not_take(hass, setup_entry, lamp, hass_ws_client) -> None:
     lamp.power = True
-    lamp.segments = [(100, (0, 255, 0))] * MODEL.commands.segments
+    lamp.segments = [(100, (0, 255, 0))] * MODEL.segments
     entry = await setup_entry(MODEL.sku)
     client = await hass_ws_client(hass)
     assert (await live(client, entry, 1, PAINT))["success"]
     await hass.async_block_till_done()
-    lamp.segments = [(100, (255, 0, 0))] * MODEL.commands.segments
+    lamp.segments = [(100, (255, 0, 0))] * MODEL.segments
     lamp.ignore_writes = True
 
     cancelled = await cancel(client)
@@ -519,7 +519,7 @@ async def test_a_foreground_control_supersedes_live(hass, setup_entry, lamp, has
 
 async def test_an_abandoned_live_session_restores_the_light(hass, setup_entry, lamp, hass_ws_client) -> None:
     lamp.power, lamp.brightness = True, 60
-    lamp.segments = [(100, (0, 255, 0))] * MODEL.commands.segments
+    lamp.segments = [(100, (0, 255, 0))] * MODEL.segments
     entry = await setup_entry(MODEL.sku)
     client = await hass_ws_client(hass)
     assert (await live(client, entry, 1, PAINT))["success"]
@@ -536,7 +536,7 @@ async def test_an_abandoned_live_session_restores_the_light(hass, setup_entry, l
     async_fire_time_changed(hass, utcnow() + timedelta(seconds=LIVE_IDLE_SECONDS + 1))
     await hass.async_block_till_done()
     assert lamp.mode is None
-    assert lamp.segments == [(100, (0, 255, 0))] * MODEL.commands.segments
+    assert lamp.segments == [(100, (0, 255, 0))] * MODEL.segments
 
 
 def _on_event_loop() -> bool:

@@ -7,12 +7,13 @@ import pytest
 from custom_components.ha_govee_led_ble.models.vocab import (
     Case,
     ConnectRead,
+    Geometry,
     Model,
     ProtocolId,
     Read,
     Rule,
     Scenes,
-    SegmentLayout,
+    SectionLayout,
     When,
 )
 from custom_components.ha_govee_led_ble.runtime.identity import Identity, ProtocolConflictError
@@ -148,7 +149,7 @@ def test_a_version_the_lamp_has_not_reported_holds_no_condition() -> None:
 def test_a_model_counting_installed_lights_waits_for_the_count() -> None:
     counted = replace(
         MODEL,
-        segment_layout=SegmentLayout(lights_per_segment=2, max_segments=10),
+        geometry=Geometry(SectionLayout(per_section=2, max_sections=10), lights=20),
         status=replace(MODEL.status, connect=(*MODEL.status.connect, ConnectRead(Read.PHYSICAL_IC_COUNT))),
     )
     identity = _identified(counted)

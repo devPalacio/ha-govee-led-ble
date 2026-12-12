@@ -22,7 +22,7 @@ PAINT = {
     "effect": "clockwise",
     "speed": 50,
     "brightness": 80,
-    "segments": [None] * MODEL.commands.segments,
+    "segments": [None] * MODEL.segments,
 }
 
 

@@ -43,7 +43,7 @@ PAINT = {
     "effect": "clockwise",
     "speed": 50,
     "brightness": 80,
-    "segments": [None] * MODEL.commands.segments,
+    "segments": [None] * MODEL.segments,
 }
 CURRENT = {
     "effect_library": "2.4",
@@ -292,7 +292,7 @@ async def test_library_round_trip_and_permissions(hass, setup_entry, hass_ws_cli
         "effect": "clockwise",
         "speed": 50,
         "brightness": 80,
-        "segments": [None] * MODEL.commands.segments,
+        "segments": [None] * MODEL.segments,
     }
 
     created = await ws(client, "library/create", name="Sunrise", content=paint)
@@ -336,7 +336,7 @@ async def test_apply_custom_effect_requires_primary_light_control(
             "effect": "clockwise",
             "speed": 50,
             "brightness": 80,
-            "segments": [None] * MODEL.commands.segments,
+            "segments": [None] * MODEL.segments,
         },
     )
     hass_admin_user.groups = []

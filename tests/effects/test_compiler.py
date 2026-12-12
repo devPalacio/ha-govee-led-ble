@@ -21,9 +21,17 @@ from custom_components.ha_govee_led_ble.models.music import (
 )
 from custom_components.ha_govee_led_ble.models.vocab import (
     BlankScreenPolicy,
+    Case,
     EffectKind,
-    SegmentLayout,
+    Geometry,
+    Music,
+    Recipe,
+    Rule,
+    SectionLayout,
+    When,
+    build,
     resolve,
+    rgbic_layered_presets,
     rgbic_music,
 )
 from custom_components.ha_govee_led_ble.runtime.intents import (
@@ -35,8 +43,10 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     frames,
 )
 from custom_components.ha_govee_led_ble.studio import projection
-from tests.lamps import HRGBIC as MODEL
+from tests.lamps import HRGBIC
 from tests.lamps import HVIDEO as VIDEO_MODEL
+
+MODEL = resolve(HRGBIC, "1.06.00", "1.00.03", (10, 1))
 
 FIXED_CODE = 7
 
@@ -190,7 +200,7 @@ def test_sprawl_music_start_point_is_a_named_mode_parameter() -> None:
 def test_static_rgb_groups_scaled_segments_from_one() -> None:
     content = {
         "kind": "static_rgb",
-        "segments": [[255, 0, 0], [255, 0, 0], *([None] * (MODEL.commands.segments - 2))],
+        "segments": [[255, 0, 0], [255, 0, 0], *([None] * (MODEL.segments - 2))],
         "rgb_scale": 50,
     }
     compiled = compile_content(MODEL, content)
@@ -259,7 +269,7 @@ def test_authored_automatic_music_colour_overrides_a_fixed_colour_default() -> N
 def test_music_parameters_follow_their_specs(spec: MusicParameterSpec, value: object, refusal: str) -> None:
     assert MODEL.music is not None
     mode = next(mode for mode in MODEL.music.modes if mode.slug == "rhythm")
-    model = replace(MODEL, music=replace(MODEL.music, modes=(replace(mode, parameters={"value": spec}),)))
+    model = replace(MODEL, music=Music(modes=(replace(mode, parameters={"value": spec}),)))
     content = {
         "kind": "music",
         "mode": mode.slug,
@@ -277,7 +287,7 @@ def test_music_colour_parameter_allows_none_only_when_its_spec_allows_it() -> No
     assert MODEL.music is not None
     mode = next(mode for mode in MODEL.music.modes if mode.slug == "rhythm")
     spec = MusicParameterSpec("colour", None, allow_none=True)
-    model = replace(MODEL, music=replace(MODEL.music, modes=(replace(mode, parameters={"value": spec}),)))
+    model = replace(MODEL, music=Music(modes=(replace(mode, parameters={"value": spec}),)))
     content = {
         "kind": "music",
         "mode": mode.slug,
@@ -295,10 +305,9 @@ def test_music_colour_parameter_allows_none_only_when_its_spec_allows_it() -> No
 
 def test_rgbic_music_scales_bounds_and_wire_tails_across_light_counts() -> None:
     strip = replace(
-        MODEL,
-        segment_layout=SegmentLayout(lights_per_segment=2, max_segments=15),
-        lights=20,
-        music=replace(rgbic_music(20), sensitivity_default=80),
+        HRGBIC,
+        geometry=Geometry(SectionLayout(per_section=2, max_sections=15), lights=20, fit_layered=True),
+        music=Music(recipe=Recipe.RGBIC, sensitivity_default=80),
     )
     at_15 = resolve(strip, "1.06.00", "1.00.03", lights=15)
     at_30 = resolve(strip, "1.06.00", "1.00.03", lights=30)
@@ -345,3 +354,78 @@ def test_rgbic_music_scales_bounds_and_wire_tails_across_light_counts() -> None:
     authored_30 = b"".join(frames(at_30, compile_content(at_30, music_template(at_30, "day_and_night")).intent))
     assert b"\x07\x14\x00" in unedited_30
     assert b"\x06\x14\x00" in authored_30
+
+
+def test_reported_count_music_and_layered_presets_equal_a_fresh_build() -> None:
+    strip = replace(
+        HRGBIC,
+        geometry=Geometry(SectionLayout(per_section=2, max_sections=15), lights=20, fit_layered=True),
+        music=Music(recipe=Recipe.RGBIC),
+        layered_recipe=Recipe.RGBIC,
+    )
+    reported = resolve(strip, "1.06.00", "1.00.03", lights=13)
+
+    assert reported.music == replace(rgbic_music(13), recipe=Recipe.RGBIC)
+    assert reported.layered_presets == rgbic_layered_presets(13)
+    assert reported.light_capacity == 20
+    # Compiler outcomes() uses the reported light count: at 13 lights day_and_night allows at most 6 segments, not 10.
+    content = music_template(reported, "day_and_night")
+    assert compile_content(reported, {**content, "parameters": {**content["parameters"], "segment_count": 6}})
+    with pytest.raises(EffectError, match="from 1 to 6"):
+        compile_content(reported, {**content, "parameters": {**content["parameters"], "segment_count": 7}})
+
+
+def test_rule_music_modes_survive_a_reported_light_count_change() -> None:
+    rule = Rule(
+        "music modes",
+        cases=(Case((When("1.00.09"),), {"music.modes": (SPRAWL_MUSIC_MODE, GRAFFITI_MUSIC_MODE)}),),
+        otherwise={"music.modes": ()},
+    )
+    strip = replace(
+        HRGBIC,
+        geometry=Geometry(SectionLayout(per_section=2, max_sections=25), lights=20, fit_layered=True),
+        music=Music(recipe=Recipe.RGBIC),
+        layered_recipe=Recipe.RGBIC,
+        rules=(*HRGBIC.rules, rule),
+    )
+    at_13 = resolve(strip, "1.06.00", "1.00.03", lights=13)
+    at_45 = resolve(strip, "1.06.00", "1.00.03", lights=45)
+
+    assert at_13.music is not None and at_45.music is not None
+    assert at_13.music.modes == (*rgbic_music(13).modes, SPRAWL_MUSIC_MODE, GRAFFITI_MUSIC_MODE)
+    assert at_45.music.modes == (*rgbic_music(45).modes, SPRAWL_MUSIC_MODE, GRAFFITI_MUSIC_MODE)
+    sprawl = compile_content(
+        at_13,
+        {
+            "kind": "music",
+            "mode": SPRAWL_MUSIC_MODE.slug,
+            "sensitivity": 50,
+            "palette": [[255, 0, 0]],
+            "parameters": {"start_point": "down"},
+        },
+    )
+    assert frames(at_13, sprawl.intent)
+    day_13 = music_template(at_13, "day_and_night")
+    with pytest.raises(EffectError, match="from 1 to 6"):
+        compile_content(at_13, {**day_13, "parameters": {**day_13["parameters"], "segment_count": 7}})
+    day_45 = music_template(at_45, "day_and_night")
+    assert compile_content(at_45, {**day_45, "parameters": {**day_45["parameters"], "segment_count": 9}})
+
+
+def test_recipe_build_is_idempotent() -> None:
+    rule = Rule(
+        "music modes",
+        cases=(Case((When("1.00.09"),), {"music.modes": (SPRAWL_MUSIC_MODE, GRAFFITI_MUSIC_MODE)}),),
+        otherwise={"music.modes": ()},
+    )
+    strip = replace(
+        HRGBIC,
+        geometry=Geometry(SectionLayout(per_section=2, max_sections=15), lights=20, fit_layered=True),
+        music=Music(recipe=Recipe.RGBIC),
+        layered_recipe=Recipe.RGBIC,
+        rules=(*HRGBIC.rules, rule),
+    )
+    resolved = resolve(strip, "1.06.00", "1.00.03", lights=13)
+
+    assert build(resolved) == resolved
+    assert build(build(resolved)) == resolved

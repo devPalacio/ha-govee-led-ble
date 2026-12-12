@@ -14,19 +14,15 @@ from typing import Any
 
 from custom_components.ha_govee_led_ble.models.vocab import (
     ACK,
-    BLUE,
     CAMERA_CONTROLS,
     COLOUR_MODE_1,
     COLOUR_SEGMENTS,
     DIY_ROUTE,
     EARLY_COMMANDS,
-    GREEN,
     LAYERED_ROUTE,
     MUSIC_PALETTE,
     NATIVE_BODY_SUBTYPE,
-    ORANGE,
     PHYSICAL_IC_PAINT,
-    RED,
     SEGMENT_READS,
     STANDARD_CONFIRM,
     STANDARD_EFFECTS,
@@ -37,7 +33,6 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     VERSION_READS,
     WHOLE_COLOUR,
     WIFI_VERSION_READS,
-    YELLOW,
     BlankScreenPolicy,
     BrightnessRegister,
     Capability,
@@ -48,11 +43,11 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     DreamView,
     EffectKind,
     EffectRoute,
+    Geometry,
     KelvinRange,
     Model,
     Music,
     MusicMode,
-    MusicPreset,
     NativeFamily,
     NativePreset,
     Part,
@@ -60,8 +55,8 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     ProtocolId,
     Queries,
     Read,
+    Recipe,
     Rule,
-    SceneGeometry,
     Scenes,
     SceneType,
     StandardCommands,
@@ -74,7 +69,6 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     When,
     WhiteBalanceGains,
     Writers,
-    rgbic_layered_presets,
 )
 from custom_components.ha_govee_led_ble.protocol.writers import native_bodies
 
@@ -138,81 +132,23 @@ _CAPABILITIES = frozenset(
         Capability.SEGMENT_COLOUR_TEMP,
     }
 )
-_COMMANDS = StandardCommands(segments=_SEGMENTS, kelvin=_KELVIN)
+_COMMANDS = StandardCommands(kelvin=_KELVIN)
 _STATUS = StandardStatus(segment_group_size=3, retained_palette=True)
-_MUSIC = Music(
-    modes=(
-        *STANDARD_MUSIC_MODES,
-        MusicMode(
-            "separation",
-            0x32,
-            MusicPreset((ORANGE, RED, YELLOW, BLUE, GREEN), {"point": 1, "gradient": 1, "speed": 94}),
-        ),
-        MusicMode(
-            "hopping",
-            0x33,
-            MusicPreset(
-                MUSIC_PALETTE,
-                {
-                    "background": RED,
-                    "rel_brightness": 50,
-                    "speed": 98,
-                    "piece_length_min": 1,
-                    "piece_length_max": 3,
-                    "piece_count_min": 2,
-                    "piece_count_max": 6,
-                },
-            ),
-        ),
-        MusicMode(
-            "piano_keys",
-            0x34,
-            MusicPreset(
-                MUSIC_PALETTE,
-                {"gradient": 0, "key_count": 15, "speed": 10, "off_minimum": 4, "off_maximum": 7},
-            ),
-        ),
-        MusicMode(
-            "fountain",
-            0x35,
-            MusicPreset(MUSIC_PALETTE, {"start_point": 0, "piece_len": 1, "piece_num": 5, "speed": 80}),
-        ),
-        MusicMode(
-            "day_and_night",
-            0x37,
-            MusicPreset(MUSIC_PALETTE, {"piece_count": 1, "speed": 10, "gradient": 0}),
-        ),
-        MusicMode(
-            "bloom",
-            0x30,
-            MusicPreset(MUSIC_PALETTE, {"no_rhythm_speed": 10, "rhythm_speed": 80}),
-            supports_calm=True,
-        ),
-        MusicMode(
-            "shiny",
-            0x31,
-            MusicPreset(
-                (RED, ORANGE, YELLOW, GREEN, BLUE),
-                {"minimum_brightness": 5, "maximum_brightness": 100, "speed": 10},
-            ),
-            supports_calm=True,
-        ),
-    )
-)
+_MUSIC = Music(recipe=Recipe.RGBIC)
 
 HRGBIC = Model(
     sku="HRGBIC",
     protocol_ids=frozenset({ProtocolId(10, 1)}),
     capabilities=_CAPABILITIES,
+    geometry=Geometry(sections=_SEGMENTS, lights=15, fit_layered=True),
     commands=_COMMANDS,
     status=_STATUS,
     music=_MUSIC,
-    scenes=Scenes(_RGBIC_FOLDER, geometry=SceneGeometry(physical_ic_count=15)),
+    scenes=Scenes(_RGBIC_FOLDER),
     effects=STANDARD_EFFECTS,
     paint=STANDARD_PAINT,
     palette=STANDARD_PALETTE,
-    layered_presets=rgbic_layered_presets(15),
-    lights=15,
+    layered_recipe=Recipe.RGBIC,
     rules=(
         Rule(
             "scene format 1",
@@ -226,14 +162,14 @@ HEARLY = Model(
     sku="HEARLY",
     protocol_ids=frozenset({ProtocolId(10, 1)}),
     capabilities=_CAPABILITIES,
+    geometry=Geometry(sections=_SEGMENTS, lights=30, fit_layered=True),
     commands=_COMMANDS,
     status=_STATUS,
     music=_MUSIC,
-    scenes=Scenes(_EARLY_FOLDER, geometry=SceneGeometry(physical_ic_count=30)),
+    scenes=Scenes(_EARLY_FOLDER),
     effects=STANDARD_EFFECTS,
     paint=STANDARD_PAINT,
     palette=STANDARD_PALETTE,
-    lights=30,
     controls=frozenset({Control.GRADUAL}),
     rules=(
         Rule(
@@ -248,15 +184,15 @@ HPAGES = Model(
     sku="HPAGES",
     protocol_ids=frozenset({ProtocolId(2, 1), ProtocolId(3, 1)}),
     capabilities=_CAPABILITIES,
+    geometry=Geometry(sections=_SEGMENTS, lights=15, fit_layered=True),
     commands=_COMMANDS,
     status=StandardStatus(retained_palette=True, queries=Queries(colour_mode=COLOUR_MODE_1)),
     music=_MUSIC,
-    scenes=Scenes(_PAGES_FOLDER, geometry=SceneGeometry(physical_ic_count=15)),
+    scenes=Scenes(_PAGES_FOLDER),
     effects=STANDARD_EFFECTS,
     paint=PHYSICAL_IC_PAINT,
     palette=STANDARD_PALETTE,
-    layered_presets=rgbic_layered_presets(15),
-    lights=15,
+    layered_recipe=Recipe.RGBIC,
     rules=(
         Rule(
             "segment read-back",
@@ -296,7 +232,6 @@ _VIDEO_EARLY_MUSIC = Music(
 )
 _VIDEO_REGISTER = BrightnessRegister(20, 254)
 _VIDEO_COMMANDS_EARLY = StandardCommands(
-    segments=_SEGMENTS,
     kelvin=_KELVIN,
     brightness=_VIDEO_REGISTER.to_wire,
     brightness_reply=_VIDEO_REGISTER.from_wire,
@@ -320,6 +255,7 @@ HVIDEO = Model(
     sku="HVIDEO",
     protocol_ids=_VIDEO_PROTOCOLS,
     capabilities=_VIDEO_CAPABILITIES,
+    geometry=Geometry(sections=_SEGMENTS),
     commands=_COMMANDS,
     status=_VIDEO_STATUS,
     scenes=Scenes(_VIDEO_FOLDER),
@@ -504,7 +440,8 @@ PARTS = Model(
             Capability.SEGMENT_COLOUR_TEMP,
         }
     ),
-    commands=StandardCommands(segments=_SEGMENTS, kelvin=KelvinRange(2700, 6500)),
+    geometry=Geometry(sections=_SEGMENTS),
+    commands=StandardCommands(kelvin=KelvinRange(2700, 6500)),
     status=StandardStatus(segment_group_size=3),
     parts=(
         Part("panel", (_SEGMENTS,), 0, frozenset({Capability.RGB, Capability.COLOUR_TEMP, Capability.BRIGHTNESS})),
@@ -538,7 +475,7 @@ _NATIVE_PARTS = (
     Part("panel", (_NATIVE_SEGMENTS,), 0, frozenset({Capability.RGB, Capability.COLOUR_TEMP, Capability.BRIGHTNESS})),
     Part("ring", tuple(range(1, _NATIVE_SEGMENTS)), 1, frozenset({Capability.RGB, Capability.COLOUR_TEMP})),
 )
-_NATIVE_COMMANDS = StandardCommands(segments=_NATIVE_SEGMENTS, kelvin=KelvinRange(2700, 6500))
+_NATIVE_COMMANDS = StandardCommands(kelvin=KelvinRange(2700, 6500))
 _NATIVE_CAPABILITIES = frozenset({Capability.POWER, Capability.BRIGHTNESS, Capability.SCENE})
 _NATIVE_WHOLE_CAPABILITIES = _NATIVE_CAPABILITIES | {Capability.RGB, Capability.COLOUR_TEMP}
 _NATIVE_SECTION_CAPABILITIES = _NATIVE_WHOLE_CAPABILITIES | {
@@ -547,19 +484,22 @@ _NATIVE_SECTION_CAPABILITIES = _NATIVE_WHOLE_CAPABILITIES | {
 }
 _NATIVE_BASE: dict[str, Any] = {
     "capabilities": _NATIVE_CAPABILITIES,
-    "commands": _NATIVE_COMMANDS,
+    "geometry.sections": _NATIVE_SEGMENTS,
+    "commands.writers": Writers(),
     "status": _NATIVE_STATUS,
 }
 _NATIVE_WHOLE: dict[str, Any] = {
     **_NATIVE_BASE,
     "capabilities": _NATIVE_WHOLE_CAPABILITIES,
-    "commands": replace(_NATIVE_COMMANDS, segments=1, writers=Writers(static_colour=WHOLE_COLOUR)),
+    "geometry.sections": 1,
+    "commands.writers": Writers(static_colour=WHOLE_COLOUR),
     "parts": (Part("panel", (), 0, frozenset({Capability.BRIGHTNESS})), Part("ring", (), 1)),
 }
 _NATIVE_SECTIONS: dict[str, Any] = {
     **_NATIVE_WHOLE,
     "capabilities": _NATIVE_SECTION_CAPABILITIES,
-    "commands": _NATIVE_COMMANDS,
+    "geometry.sections": _NATIVE_SEGMENTS,
+    "commands.writers": Writers(),
     "parts": _NATIVE_PARTS,
 }
 _NATIVE_SECTIONS_RGB: dict[str, Any] = {
@@ -570,7 +510,8 @@ _NATIVE_SECTIONS_RGB: dict[str, Any] = {
 _NATIVE_NO_COLOUR: dict[str, Any] = {
     **_NATIVE_WHOLE,
     "capabilities": _NATIVE_CAPABILITIES,
-    "commands": _NATIVE_COMMANDS,
+    "geometry.sections": _NATIVE_SEGMENTS,
+    "commands.writers": Writers(),
     "parts": (Part("panel", (), 0), Part("ring", (), 1)),
 }
 _NATIVE_OWNER = When(firmware_one_of=frozenset({"1.00.41"}), hardware_one_of=frozenset({"1.04.03"}))
@@ -578,6 +519,7 @@ NATIVE = Model(
     sku="HNATIVE",
     protocol_ids=frozenset({ProtocolId(1, 1), ProtocolId(1, 2), ProtocolId(1, 3)}),
     capabilities=_NATIVE_BASE["capabilities"],
+    geometry=Geometry(sections=_NATIVE_SEGMENTS, lights=133),
     commands=_NATIVE_COMMANDS,
     status=_NATIVE_STATUS,
     confirm={**STANDARD_CONFIRM, Capability.BRIGHTNESS: ACK},
@@ -610,7 +552,6 @@ NATIVE = Model(
             native_bodies.PaintBody((native_bodies.PaintLayer((), 1, 50, 100, 1, 0),), (0, 0, 0), 100, 1),
         ),
     ),
-    lights=133,
     native_families={
         1: NativeFamily(EffectKind.NATIVE_DIY, Transfer.A3, native_bodies.SUBTYPE),
         2: NativeFamily(EffectKind.NATIVE_PAINT, Transfer.A4, native_bodies.SUBTYPE),

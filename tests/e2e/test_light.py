@@ -175,7 +175,7 @@ async def test_kelvin_survives_a_restart(hass, setup_entry, lamp) -> None:
 async def test_restore_from_a_stored_row(hass, setup_entry, lamp) -> None:
     """A stored restore-cache row keeps Kelvin when the readback shows its rendering."""
     lamp.power = True
-    lamp.segments = [(100, MODEL.commands.kelvin(2700)[1])] * MODEL.commands.segments
+    lamp.segments = [(100, MODEL.commands.kelvin(2700)[1])] * MODEL.segments
     attributes = {"color_mode": "color_temp", "color_temp_kelvin": 2700, "effect": "off", "brightness": 255}
     extra = {"color_mode": "color_temp", "rgb_color": None, "color_temp_kelvin": 2700}
     mock_restore_cache_with_extra_data(hass, [(State(ENTITY, STATE_ON, attributes), extra)])

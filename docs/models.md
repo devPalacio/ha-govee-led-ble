@@ -97,32 +97,37 @@ and you extend it with what you learn. It stays outside the repository.
   `CAMERA_CONTROLS` is shorthand for a camera lamp's four controls). `power_on_behaviour` reads via `status.bulk` on
   combined-read lamps and via standalone `0xaa 0x41` (`Queries.power_on_behaviour`, selector 0 or 2) on standalone
   lamps. `Control.LIGHT_COUNT` exposes cuttable-strip calibration (`Writers.light_count`, `Writers.light_count_cancel`)
-  on models with `Model.segment_layout` and factory `Model.lights`, reading `Read.PHYSICAL_IC_COUNT` through `status.connect`
-  and updating `lights` and segment counts live. Every member of `Model.controls` requires direct evidence from a reachable screen or device-settings page for
+  on models with `SectionLayout` in `Model.geometry` and a nominal `Geometry.lights`, reading `Read.PHYSICAL_IC_COUNT` through `status.connect`
+  and updating `lights`, section count and recipe-built presets live. Every member of `Model.controls` requires direct evidence from a reachable screen or device-settings page for
   that product type in the reference. `master`'s flags are not evidence that a control belongs there.
   If the reference exposes different options, message codes,
   entity types or only a subset of controls, stop and report the exact message and UI facts rather than reusing
   a mismatched `Control` or dropping it.
 - **Parts:** only lamps built from physically separate lights the reference switches one by one. Each `Part` key is
   the entity's existing translation key; its segments are the lamp's numbers.
+- **Geometry and recipes:** `Model.geometry` holds `Geometry(sections, lights, fit_layered)`, where `sections` is a
+  fixed count or a `SectionLayout` derived from the lamp's reported lights, `lights` is the nominal physical light
+  count, and `fit_layered` fits authored layered uploads to the resolved light count. Light-dependent music modes and
+  layered presets declare a closed `Recipe` (`Music(recipe=Recipe.RGBIC)`, `layered_recipe=Recipe.RGBIC`) rather than
+  pre-building factory values; `resolve()` builds them for the resolved light count alongside any fixed `music.modes`.
 - **Shared pieces come from `vocab`** (`STANDARD_CONFIRM`, `STANDARD_MUSIC_MODES`, `MUSIC_PALETTE`); never copy them.
   Keep a model-specific spec or preset in `models/<sku>/__init__.py` (using `vocab` constructors) until a second model
   uses it unchanged.
 
 ## Layout of `__init__.py`
 
-Write `MODEL = Model(...)` directly: its keyword arguments (`segments=15`, `kelvin=KelvinRange(2000, 9000)`,
-`lights=30`, `effects=STANDARD_EFFECTS`) already name each value, so single-use values are inlined rather than bound to
-module constants.
+Write `MODEL = Model(...)` directly: its keyword arguments (`geometry=Geometry(sections=15, lights=30, fit_layered=True)`,
+`kelvin=KelvinRange(2000, 9000)`, `effects=STANDARD_EFFECTS`) already name each value, so single-use values are inlined
+rather than bound to module constants.
 
-Bind a private `_NAME` above `MODEL` only when the same value is referenced two or more times (for example `_LIGHTS`
-shared across `scenes`, `layered_presets` and `lights`, or `_COMMANDS`, `_STATUS` and rule conditions shared across
+Bind a private `_NAME` above `MODEL` only when the same value is referenced two or more times (for example `_SEGMENTS`
+shared across `geometry`, `_PARTS` and rules, or `_COMMANDS`, `_STATUS` and rule conditions shared across
 cases), ordered logically before `MODEL`:
 
 1. Protocol IDs and shared rule conditions (`_PROTOCOL_IDS`, `_CHIP_3`).
-2. Geometry, parts and shared capabilities (`_LIGHTS`, `_SEGMENTS`, `_PARTS`, `_CAPABILITIES`).
+2. Geometry, parts and shared capabilities (`_SEGMENTS`, `_PARTS`, `_CAPABILITIES`).
 3. Shared command, status, music or route values (`_COMMANDS`, `_STATUS`, `_MUSIC_EARLY`, `_PALETTE_ROUTE`).
-4. `MODEL`: `sku`, `protocol_ids`, `capabilities`, `commands`, `status`, then `music`, `scenes`, `effects`, `video`,
+4. `MODEL`: `sku`, `protocol_ids`, `capabilities`, `geometry`, `commands`, `status`, then `music`, `scenes`, `effects`, `video`,
    `rules` and the rest. Effect Studio's categories follow from `effects`.
 
 ## Named fields, not byte strings

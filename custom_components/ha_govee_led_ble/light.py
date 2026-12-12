@@ -104,7 +104,7 @@ class GoveeLight(GoveeEntity, RestoreEntity, LightEntity):
 
     @property
     def _segments(self) -> range:
-        return range(1, self.coordinator.resolved.commands.segments + 1)
+        return range(1, self.coordinator.resolved.segments + 1)
 
     def _unconfirmed(self) -> list[str]:
         names = {

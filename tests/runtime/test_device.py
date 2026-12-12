@@ -70,15 +70,14 @@ ONE_PAGE = 3  # segments: the standard lamp's page holds three
 
 async def test_the_baseline_takes_its_geometry_from_the_lamps_identity(hass, lamp) -> None:
     """A rule may give some lamps of a model fewer segments: the baseline waits only for this lamp's."""
-    one_page = replace(FAST.commands, segments=ONE_PAGE)
     model = replace(
         FAST,
         rules=(
             *FAST.rules,
             Rule(
                 "test: one page of segments below firmware 9.00.00",
-                cases=(Case((When("9.00.00"),), {"commands": FAST.commands}),),
-                otherwise={"commands": one_page},
+                cases=(Case((When("9.00.00"),), {"geometry.sections": FAST.segments}),),
+                otherwise={"geometry.sections": ONE_PAGE},
             ),
         ),
     )

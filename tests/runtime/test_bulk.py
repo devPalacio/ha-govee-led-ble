@@ -98,7 +98,7 @@ async def test_power_on_select_keeps_its_registry_identity_and_three_options(
 
 
 def test_bulk_segment_pages_can_repeat_the_domain_and_have_a_short_last_page() -> None:
-    model = replace(BULK, commands=replace(BULK.commands, segments=4))
+    model = replace(BULK, geometry=replace(BULK.geometry, sections=4))
     data = bytes([0xA5, 13, 1, 10, 255, 0, 0, 20, 0, 255, 0, 30, 0, 0, 255, 0xA5, 5, 2, 40, 255, 255, 255])
     pending = BulkAssembly()
     results = [decode(model, f, pending) for f in bulk_frames(data)]
@@ -126,7 +126,7 @@ def test_both_controllers_device_records_and_a_music_mode_without_submode_still_
 
 
 def test_whole_colour_is_observed_without_inventing_segment_levels() -> None:
-    model = replace(BULK, commands=replace(BULK.commands, segments=1))
+    model = replace(BULK, geometry=replace(BULK.geometry, sections=1))
     [packet] = bulk_frames(bytes([5, 6, 0x0D, 255, 0, 0, 0, 0]))
     reply = decode(model, packet)
     assert isinstance(reply, Reply)

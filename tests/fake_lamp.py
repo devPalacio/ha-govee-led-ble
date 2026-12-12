@@ -14,7 +14,14 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pytest_homeassistant.components.bluetooth import MockBleakClient
 
 from custom_components.ha_govee_led_ble.models.registry import MODELS
-from custom_components.ha_govee_led_ble.models.vocab import COLOUR_SEGMENTS, IdentityValue, Model, required, resolve
+from custom_components.ha_govee_led_ble.models.vocab import (
+    COLOUR_SEGMENTS,
+    IdentityValue,
+    Model,
+    SectionLayout,
+    required,
+    resolve,
+)
 from custom_components.ha_govee_led_ble.protocol.encryption import (
     SCHEMA,
     Encryption,
@@ -131,10 +138,9 @@ def lamp_for(sku: str) -> Speaks:
     wifi = (b"1.00.30", b"1.03.00") if video else None
     firmware = b"1.10.04" if video else b"1.06.10"
     hardware = b"3.02.01" if video else b"3.08.01" if protocol_id == (3, 1) else b"1.00.05"
+    sections = model.geometry.sections
     lights = (
-        model.lights or model.commands.segments * model.segment_layout.lights_per_segment
-        if model.segment_layout is not None
-        else None
+        model.lights or sections.max_sections * sections.per_section if isinstance(sections, SectionLayout) else None
     )
     resolved = resolve(
         model,
@@ -169,10 +175,12 @@ class Lamp:
         self._write = schema_root(speaks.model.schema).Write
         self.power, self.brightness, self.kelvin = False, 100, 0
         self.mode: bytes | None = None  # colour-mode reply body for scene or music; None while static
-        layout = speaks.model.segment_layout
-        count = speaks.model.commands.segments
-        if layout is not None and speaks.lights is not None:
-            count = min(speaks.lights // layout.lights_per_segment, layout.max_segments)
+        sections = speaks.model.geometry.sections
+        count = (
+            sections.count(speaks.lights)
+            if isinstance(sections, SectionLayout) and speaks.lights is not None
+            else speaks.model.segments
+        )
         self.segments: list[tuple[int, tuple[int, ...]]] = [(100, WHITE)] * count
         self.versions = {Domain.firmware: speaks.firmware, Domain.hardware: HARDWARE_PREFIX + speaks.hardware}
         if speaks.wifi is not None:
@@ -315,13 +323,8 @@ class Lamp:
     def _set_lights(self, lights: int) -> None:
         self.lights = lights
         self.versions[Domain.physical_ic_count] = lights.to_bytes(2)
-        if (layout := self.speaks.model.segment_layout) is not None:
-            raw = (
-                (lights + layout.lights_per_segment - 1) // layout.lights_per_segment
-                if layout.round_up
-                else lights // layout.lights_per_segment
-            )
-            count = min(max(1, raw), layout.max_segments)
+        if isinstance(layout := self.speaks.model.geometry.sections, SectionLayout):
+            count = layout.count(lights)
             if count < len(self.segments):
                 self.segments = self.segments[:count]
             elif count > len(self.segments):

@@ -40,7 +40,7 @@ def test_a_whole_colour_lamp_restores_its_one_colour() -> None:
 def test_sections_without_section_brightness_restore_colours_only() -> None:
     for model in (resolve(CEILING_MODEL, "1.00.41", "1.04.03"), resolve(VIDEO_MODEL, "1.05.00", "1.00.05", (1, 1))):
         state = _state(model)
-        state.observe({("colour", n): RED for n in range(1, model.commands.segments + 1)})
+        state.observe({("colour", n): RED for n in range(1, model.segments + 1)})
         assert state.baseline is not None, model.sku
         intents = restore(model, state.baseline)
         assert intents and all(isinstance(i, SegmentColour) for i in intents)
@@ -51,19 +51,19 @@ def test_baseline_needs_neither_power_nor_brightness() -> None:
     model = resolve(CEILING_MODEL, "1.00.41", "1.04.03")
     state = DeviceState(lambda: model, retained_palette=True)
     before = state.baseline
-    expected = {("colour", n): RED for n in range(1, model.commands.segments + 1)}
+    expected = {("colour", n): RED for n in range(1, model.segments + 1)}
     state.observe(expected)
     after = state.baseline
     assert before is None and after == expected
-    assert restore(model, after) == [SegmentColour(((tuple(range(1, model.commands.segments + 1)), RED),))]
+    assert restore(model, after) == [SegmentColour(((tuple(range(1, model.segments + 1)), RED),))]
 
 
 def test_one_kelvin_goes_back_as_whole_lamp_kelvin_where_sections_take_no_kelvin() -> None:
     model = resolve(CEILING_MODEL, "1.00.41", "1.04.03", (1, 2))
     state = _state(model)
-    state.observe({("colour", n): RED for n in range(1, model.commands.segments + 1)})
-    state.observe({("level", n): 100 for n in range(1, model.commands.segments + 1)})
-    state.delivered({("colour", n): 4000 for n in range(1, model.commands.segments + 1)})
+    state.observe({("colour", n): RED for n in range(1, model.segments + 1)})
+    state.observe({("level", n): 100 for n in range(1, model.segments + 1)})
+    state.delivered({("colour", n): 4000 for n in range(1, model.segments + 1)})
     baseline = state.baseline
     assert baseline is not None
     restored = restore(model, baseline)

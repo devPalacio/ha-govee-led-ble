@@ -28,7 +28,7 @@ class DeviceState:
 
     @property
     def segments(self) -> int:
-        return self._model().commands.segments
+        return self._model().segments
 
     @property
     def kelvin(self) -> KelvinRange:

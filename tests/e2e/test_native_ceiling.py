@@ -155,7 +155,7 @@ async def test_geometry_and_part_colour_modes_come_from_the_complete_identity(
     lamp.power = True
     entry = await setup_entry(MODEL.sku, title="Govee NATIVE")
     assert entry.state.value == "loaded", entry.reason
-    assert entry.runtime_data.resolved.commands.segments == (1 if protocol == 1 else 13)
+    assert entry.runtime_data.resolved.segments == (1 if protocol == 1 else 13)
     ring_modes = hass.states.get(RING).attributes["supported_color_modes"]
     assert ("color_temp" in ring_modes) == (protocol == 3)
     assert ("rgb" in ring_modes) == (protocol >= 2)

@@ -9,6 +9,9 @@ from itertools import product
 from typing import TYPE_CHECKING, Any, get_args, get_type_hints
 
 from ..protocol.advertisement import ProtocolId
+from .geometry import Recipe
+from .layered_presets import rgbic_layered_presets
+from .music import RGBIC_SLUGS, rgbic_music
 from .versions import Version, parse
 
 if TYPE_CHECKING:
@@ -195,17 +198,40 @@ def any_identity(model: Model) -> Model:
     )
 
 
-_OUTCOMES: dict[int, tuple[Model, tuple[Model, ...]]] = {}  # each model held, so its id stays its own
+def build(model: Model) -> Model:
+    """Build light-count-dependent music modes and layered presets from the model's declared recipes."""
+    lights = model.geometry.lights
+    music = model.music
+    if music is not None and music.recipe is Recipe.RGBIC and lights is not None and lights >= 1:
+        fixed = tuple(mode for mode in music.modes if mode.slug not in RGBIC_SLUGS)
+        music = replace(music, modes=(*rgbic_music(lights).modes, *fixed))
+    layered = model.layered_presets
+    if model.layered_recipe is Recipe.RGBIC and lights is not None and lights >= 1:
+        layered = rgbic_layered_presets(lights)
+    if music is model.music and layered is model.layered_presets:
+        return model
+    return replace(model, music=music, layered_presets=layered)
+
+
+_RAW_OUTCOMES: dict[int, tuple[Model, tuple[Model, ...]]] = {}  # each model held, so its id stays its own
+_OUTCOMES: dict[int, tuple[Model, tuple[Model, ...]]] = {}
+
+
+def raw_outcomes(model: Model) -> tuple[Model, ...]:
+    """Each rule combination applied to the model, before recipes are built."""
+    if (cached := _RAW_OUTCOMES.get(id(model))) is None:
+        chosen: dict[tuple[int, ...], list[Mapping[str, Any]]] = {}
+        for seen in _samples(model):
+            picked = [rule.outcome(seen) for rule in model.rules]
+            chosen.setdefault(tuple(map(id, picked)), picked)
+        cached = _RAW_OUTCOMES[id(model)] = (model, tuple(_given(model, picked) for picked in chosen.values()))
+    return cached[1]
 
 
 def outcomes(model: Model) -> tuple[Model, ...]:
     """The model as each identity a lamp can have resolves it, once each, for whatever must cover any identity."""
     if (cached := _OUTCOMES.get(id(model))) is None:
-        chosen: dict[tuple[int, ...], list[Mapping[str, Any]]] = {}
-        for seen in _samples(model):
-            picked = [rule.outcome(seen) for rule in model.rules]
-            chosen.setdefault(tuple(map(id, picked)), picked)
-        cached = _OUTCOMES[id(model)] = (model, tuple(_given(model, picked) for picked in chosen.values()))
+        cached = _OUTCOMES[id(model)] = (model, tuple(build(resolved) for resolved in raw_outcomes(model)))
     return cached[1]
 
 
