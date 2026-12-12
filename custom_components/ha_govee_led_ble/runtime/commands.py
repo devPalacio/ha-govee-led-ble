@@ -173,12 +173,16 @@ class Commands:
         ]
         return steps, {key: value for step, _frames in steps for key, value in self._fields(m, step).items()}
 
-    async def _read_inline_video(self) -> InlineVideoState:
+    async def _read_inline_video(self) -> InlineVideoState | None:
         fresh = await self.read([Query(Read.COLOUR_MODE)], once=True)
         observed = fresh.get("video_inline")
-        if not isinstance(observed, InlineVideoState) or fresh.get("mode") != ("video", observed.source):
-            raise ValueError("inline video needs a fresh complete video reply")
-        return observed
+        mode = fresh.get("mode")
+        if isinstance(observed, InlineVideoState) and mode == ("video", observed.source):
+            return observed
+        match mode:
+            case ("static" | "scene" | "diy" | "music", _):
+                return None
+        raise ValueError("inline video needs a fresh complete video reply or a recognised non-video mode")
 
     async def _confirm_inline_video(self, values: Mapping[FieldKey, object]) -> bool:
         fresh = await self.read([Query(Read.COLOUR_MODE)], once=True)

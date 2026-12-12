@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from ..models.catalogue import SceneType
 from ..models.music import check_music_palette, check_music_parameters
@@ -933,9 +933,9 @@ def _video(m: Model, intent: VideoIntent) -> bytes:
 
 
 def inline_video(
-    m: Model, intent: VideoIntent, observed: InlineVideoState
+    m: Model, intent: VideoIntent, observed: InlineVideoState | None
 ) -> tuple[InlineVideoState, list[bytes], tuple[VideoSettingIntent, ...]]:
-    """Merge a partial request into one complete observed inline mode, without consulting remembered state."""
+    """Merge into observed inline state, or build a complete explicit request without remembered state."""
     if m.video is None or not m.video.inline_zones or Capability.VIDEO not in m.capabilities:
         raise ValueError(f"{m.sku} does not support inline video")
     if m.video.brightness_zones != INLINE_VIDEO_ZONES:
@@ -946,14 +946,6 @@ def inline_video(
         raise ValueError("this video layout has no whole-strip brightness field")
     if intent.submode is not None and not isinstance(intent.submode, VideoSubmode):
         raise ValueError("invalid video submode")
-    if intent.whole_screen is not None:
-        if m.video.three_submodes or intent.submode is not None:
-            raise ValueError("Boolean capture area is not valid for this video layout")
-        submode = VideoSubmode(int(intent.whole_screen))
-    else:
-        submode = intent.submode if intent.submode is not None else observed.submode
-    if intent.submode is VideoSubmode.TWO and not m.video.three_submodes:
-        raise ValueError("this identity does not support the third video submode")
     requested_zones = intent.inline_zones
     remaining = []
     for setting in intent.settings:
@@ -963,6 +955,35 @@ def inline_video(
             requested_zones = (setting.levels[0], setting.levels[1], setting.levels[2], setting.levels[3])
         else:
             remaining.append(setting)
+    submode: VideoSubmode | None
+    if intent.whole_screen is not None:
+        if m.video.three_submodes or intent.submode is not None:
+            raise ValueError("Boolean capture area is not valid for this video layout")
+        submode = VideoSubmode(int(intent.whole_screen))
+    else:
+        submode = intent.submode if intent.submode is not None else observed.submode if observed is not None else None
+    if intent.submode is VideoSubmode.TWO and not m.video.three_submodes:
+        raise ValueError("this identity does not support the third video submode")
+    if observed is None:
+        if (
+            submode is None
+            or intent.saturation is None
+            or intent.sound_effects is None
+            or intent.softness is None
+            or requested_zones is None
+            or len(requested_zones) != len(INLINE_VIDEO_ZONES)
+            or any(value is None for value in requested_zones)
+        ):
+            raise ValueError("inline video needs a fresh complete video reply for partial settings")
+        observed = InlineVideoState(
+            submode,
+            video_source(m, intent.mode),
+            intent.saturation,
+            intent.sound_effects,
+            intent.softness,
+            cast(tuple[int, int, int, int], requested_zones),
+        )
+    assert submode is not None
     if requested_zones is not None:
         _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
         if len(requested_zones) != len(INLINE_VIDEO_ZONES):

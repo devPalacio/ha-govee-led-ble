@@ -21,7 +21,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
 )
 from custom_components.ha_govee_led_ble.protocol.transport import COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.runtime.device import Device
-from custom_components.ha_govee_led_ble.runtime.intents import VideoIntent
+from custom_components.ha_govee_led_ble.runtime.intents import EdgeBrightness, VideoIntent
 from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
 from custom_components.ha_govee_led_ble.studio import DATA_KEY
 from custom_components.ha_govee_led_ble.studio.projection import _video_setting, video_settings
@@ -51,6 +51,9 @@ MODEL = replace(
 SPEAKS = Speaks(MODEL, "HINLINE_EEFF", b"1.10.04", b"3.02.01", "segments", 4)
 pytestmark = pytest.mark.parametrize("lamp", [SPEAKS], indirect=True)
 INITIAL = bytes([0, 2, 0, 35, 1, 25, 0, 10, 20, 30, 40])
+FULL = VideoIntent(
+    "game", submode=VideoSubmode.TWO, saturation=40, sound_effects=False, softness=0, inline_zones=(12, 23, 34, 45)
+)
 
 
 @pytest.fixture
@@ -95,6 +98,128 @@ async def test_partial_profile_preserves_unedited_zones(device, lamp) -> None:
 
     assert await device.submit(compile_content(MODEL, content).intent)
     assert lamp.mode == bytes([0, 2, 0, 35, 1, 25, 0, 10, 55, 30, 40])
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [None, bytes([0x04, 0x34, 0x12]), bytes([0x0A, 0x34, 0x12]), bytes([0x13, 0x30, 50])],
+    ids=["static", "scene", "diy", "music"],
+)
+@pytest.mark.parametrize("zone_setting", [False, True], ids=["inline-zones", "edge-setting"])
+async def test_complete_explicit_video_enters_from_fresh_non_video(device, lamp, mode, zone_setting) -> None:
+    lamp.mode = mode
+    intent = replace(FULL, inline_zones=None, settings=(EdgeBrightness((12, 23, 34, 45)),)) if zone_setting else FULL
+
+    assert await device.submit(intent)
+    assert lamp.mode == bytes([0, 2, 1, 40, 0, 0, 0, 12, 23, 34, 45])
+    assert device.state.field("video_inline").confirmed
+    mode_queries = [i for i, item in enumerate(lamp.written) if item[:2] == bytes([QUERY_PREFIX, Domain.colour_mode])]
+    mode_writes = [i for i, item in enumerate(lamp.written) if item[:2] == bytes([COMMAND_PREFIX, Domain.colour_mode])]
+    assert len(mode_queries) == 2 and len(mode_writes) == 1
+    assert mode_queries[0] < mode_writes[0] < mode_queries[1]
+
+
+async def test_two_submode_boolean_request_can_enter_video(device, lamp) -> None:
+    assert MODEL.video is not None
+    device.identity.model = replace(MODEL, video=replace(MODEL.video, three_submodes=False))
+    lamp.mode = None
+
+    assert await device.submit(replace(FULL, submode=None, whole_screen=False))
+    assert lamp.mode == bytes([0, 0, 1, 40, 0, 0, 0, 12, 23, 34, 45])
+
+
+async def test_complete_profile_can_enter_video(device, lamp) -> None:
+    lamp.mode = None
+    content = {
+        **video_template(MODEL, "game"),
+        "capture_mode": "smooth",
+        "saturation": 40,
+        "sound_effects": False,
+        "sound_effects_softness": 0,
+        "relative_brightness": {"left": 12, "top": 23, "right": 34, "bottom": 45},
+    }
+
+    assert await device.submit(compile_content(MODEL, content).intent)
+    assert lamp.mode == bytes([0, 2, 1, 40, 0, 0, 0, 12, 23, 34, 45])
+
+
+async def test_queued_partial_after_complete_entry_uses_new_video_state(device, lamp) -> None:
+    lamp.mode = None
+    results = await asyncio.gather(
+        device.submit(FULL),
+        device.submit(VideoIntent("game", inline_zones=(None, 55, None, None))),
+    )
+
+    assert results[0] is True and results[1] is True
+    assert lamp.mode == bytes([0, 2, 1, 40, 0, 0, 0, 12, 55, 34, 45])
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"submode": None},
+        {"saturation": None},
+        {"sound_effects": None},
+        {"softness": None},
+        {"inline_zones": None},
+        {"inline_zones": (12, None, 34, 45)},
+    ],
+    ids=["submode", "saturation", "sound", "softness", "zones", "one-zone"],
+)
+async def test_partial_explicit_video_never_enters_from_non_video(device, lamp, changes) -> None:
+    lamp.mode = None
+    device.state.remembered["video_inline"] = InlineVideoState(VideoSubmode.ONE, 0, 50, True, 50, (1, 2, 3, 4))
+
+    with pytest.raises(ValueError, match="fresh complete video reply"):
+        await device.submit(replace(FULL, **changes))
+    assert not [item for item in lamp.written if item[0] == COMMAND_PREFIX]
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [bytes([0xFF]), INITIAL[:6] + b"\x01" + INITIAL[7:]],
+    ids=["unknown-mode", "malformed-video"],
+)
+async def test_complete_request_refuses_unrecognised_or_malformed_reply(device, lamp, mode) -> None:
+    lamp.mode = mode
+
+    with pytest.raises(ValueError, match="fresh complete video reply"):
+        await device.submit(FULL)
+    assert not [item for item in lamp.written if item[0] == COMMAND_PREFIX]
+
+
+async def test_complete_entry_requires_matching_video_readback(device, lamp) -> None:
+    lamp.mode = None
+    lamp.ignore_writes = True
+
+    assert not await device.submit(FULL)
+    assert not device.state.field("video_inline").confirmed
+    assert lamp.mode is None
+
+
+async def test_complete_entry_requires_an_answered_mode_query(device, lamp) -> None:
+    lamp.mode = None
+    lamp.drop[Domain.colour_mode] = 1
+
+    with pytest.raises(ValueError, match="fresh complete video reply"):
+        await device.submit(FULL)
+    assert not [item for item in lamp.written if item[0] == COMMAND_PREFIX]
+
+
+async def test_complete_entry_does_not_write_if_ownership_changes_after_the_read(device, lamp, monkeypatch) -> None:
+    lamp.mode = None
+    active = True
+    reply = lamp._reply
+
+    def supersede(domain, group):
+        nonlocal active
+        if domain == Domain.colour_mode:
+            active = False
+        return reply(domain, group)
+
+    monkeypatch.setattr(lamp, "_reply", supersede)
+    assert not await device.submit(FULL, when=lambda: active)
+    assert not [item for item in lamp.written if item[0] == COMMAND_PREFIX]
 
 
 async def test_queued_partial_writes_merge_from_each_fresh_reply(device, lamp) -> None:
