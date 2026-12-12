@@ -559,6 +559,11 @@ class Queries:
     power_on_behaviour: Callable[[], bytes] = standard_queries.power_on_behaviour
 
 
+class WholeColourLayout(StrEnum):
+    FLAGGED = "flagged"
+    SIGNED_KELVIN = "signed_kelvin"
+
+
 @dataclass(frozen=True)
 class StandardStatus:
     """Status axis: standard "aa" queries; segment pages hold `segment_group_size` records."""
@@ -575,6 +580,7 @@ class StandardStatus:
     bulk_partial: bool = False  # a well-framed combined reply answers the read even when records are absent
     retained_palette: bool = False  # segment writes publish no pages; during effects, pages report static colours
     mode_colour: bool = False  # the mode reply carries a one-segment lamp's static colour, which Cancel puts back
+    mode_colour_layout: WholeColourLayout | None = None  # standalone replies whose tag does not determine the layout
     mode_pair_colour: bool = False  # the mode reply carries one static colour for each of two lights
     kelvin_bars: tuple[tuple[int, ...], ...] = ()  # the sections each of two mode-reply Kelvin values covers
     queries: Queries = Queries()
@@ -1000,6 +1006,7 @@ __all__ = [
     "VideoSubmode",
     "When",
     "WhiteBalanceGains",
+    "WholeColourLayout",
     "Writers",
     "any_identity",
     "brightness_percent",

@@ -4,7 +4,15 @@ from dataclasses import replace
 
 import pytest
 
-from custom_components.ha_govee_led_ble.models.vocab import Capability, Geometry, Music, MusicMode, Read, resolve
+from custom_components.ha_govee_led_ble.models.vocab import (
+    Capability,
+    Geometry,
+    Music,
+    MusicMode,
+    Read,
+    WholeColourLayout,
+    resolve,
+)
 from custom_components.ha_govee_led_ble.protocol.converters import segment_mask_pair
 from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A1_UPLOAD, COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.protocol.writers import paired_colour
@@ -101,6 +109,36 @@ def test_standalone_whole_static_mode_decodes_rgb_and_kelvin(payload: bytes, exp
     )
     reply = decode(bulb, frame(QUERY_PREFIX, Query.Domain.colour_mode, Cmd.MultiSub.whole_static, payload))
     assert isinstance(reply, Reply) and reply.fields[("colour", 1)] == expected
+
+
+@pytest.mark.parametrize("tag", [0x02, 0x0D])
+@pytest.mark.parametrize(
+    ("layout", "payload", "number", "colour"),
+    [
+        (None, "11223301ffeede00", None, None),
+        (WholeColourLayout.FLAGGED, "11223302ffeede00", None, (17, 34, 51)),
+        (WholeColourLayout.FLAGGED, "11223301ffeede00", None, 5500),
+        (WholeColourLayout.FLAGGED, "ffffff0100000000", None, None),
+        (WholeColourLayout.SIGNED_KELVIN, "1122330000ffeede", 0, (17, 34, 51)),
+        (WholeColourLayout.SIGNED_KELVIN, "11223301ffffeede", 511, 511),
+        (WholeColourLayout.SIGNED_KELVIN, "112233fff0ffeede", -16, -16),
+    ],
+)
+def test_whole_colour_reply_layout_is_independent_of_tag(
+    tag: int, layout: WholeColourLayout | None, payload: str, number: int | None, colour: object
+) -> None:
+    bulb = replace(
+        MODEL,
+        sku="HWHOLE",
+        geometry=Geometry(sections=1),
+        status=replace(MODEL.status, mode_colour=True, mode_colour_layout=layout),
+    )
+    reply = decode(bulb, frame(QUERY_PREFIX, Query.Domain.colour_mode, tag, bytes.fromhex(payload)))
+
+    assert reply == Reply(
+        ("colour_mode", 0),
+        {"mode": ("static", number), **({("colour", 1): colour} if colour is not None else {})},
+    )
 
 
 def test_paired_colour_write_reply_confirmation_and_restore() -> None:

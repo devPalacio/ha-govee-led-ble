@@ -406,6 +406,21 @@ def _controls(model: Model) -> list[str]:
     return errors
 
 
+def _whole_colour_settings(model: Model) -> list[str]:
+    errors = []
+    if model.status.mode_colour and (
+        model.segments != 1
+        or isinstance(model.geometry.sections, SectionLayout)
+        or not {Read.COLOUR_MODE, Read.BULK_STATUS} & model.reads
+    ):
+        errors.append("colour from the mode reply needs a one-segment lamp that reads its mode")
+    if model.status.mode_colour_layout is not None and (
+        not model.status.mode_colour or Read.COLOUR_MODE not in model.reads or model.status.bulk
+    ):
+        errors.append("identity-selected colour layout needs standalone whole-light colour replies")
+    return errors
+
+
 def _bar_colour_settings(model: Model) -> list[str]:
     errors = []
     if model.status.mode_pair_colour and (
@@ -500,13 +515,7 @@ def _settings(model: Model) -> list[str]:
         errors.append("Kelvin range must lie on the companion table")
     if _SEGMENT_CAPABILITIES & model.capabilities and model.segments < 1:
         errors.append("segment capabilities need segments")
-    if model.status.mode_colour and (
-        model.segments != 1
-        or isinstance(model.geometry.sections, SectionLayout)
-        or not {Read.COLOUR_MODE, Read.BULK_STATUS} & model.reads
-    ):
-        errors.append("colour from the mode reply needs a one-segment lamp that reads its mode")
-    errors.extend(bar_colour_errors)
+    errors.extend(_whole_colour_settings(model) + bar_colour_errors)
     if Read.SEGMENTS in model.status.reads and (model.status.segment_group_size or 0) < 1:
         errors.append("segment pages need a positive group size")
     if isinstance(model.geometry.sections, SectionLayout):

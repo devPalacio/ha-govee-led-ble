@@ -138,6 +138,8 @@ EARLY_GRADUAL_QUERY  # models/vocab.py; query callable for models and tests
 POWER_ON_QUERY_2  # models/vocab.py; query callable for models and tests
 segment_mask_pair  # paired colour writer selection, used by test-only models until migration
 legacy_music  # paired music selector, used by test-only models until migration
+WholeColourLayout.FLAGGED  # standalone reply layout selected by test-only models
+WholeColourLayout.SIGNED_KELVIN  # standalone reply layout selected by test-only models
 
 # --- Kaitai generated classes and fake clients expose these through their generated/runtime protocols ---
 _._dirty

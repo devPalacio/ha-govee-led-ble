@@ -104,7 +104,7 @@ def _decode_query(model: Model, body: Any) -> Reply | None:
         case "brightness":
             return Reply((domain, 0), {"brightness": model.commands.brightness_reply(data.percent)})
         case "colour_mode":
-            return Reply((domain, 0), _colour_mode(model, data))
+            return _colour_mode_reply(model, data)
         case "firmware" | "hardware" | "wifi_firmware" | "wifi_hardware":
             if (text := getattr(data, "text", None)) is not None:
                 return Reply((domain, 0), identity={domain: text})
@@ -227,39 +227,44 @@ def _rgb(colour: Any) -> tuple[int, int, int]:
     return colour.red, colour.green, colour.blue
 
 
-def _mode(data: Any) -> tuple[str, int | None]:
-    name = getattr(data.mode, "name", str(data.mode))
+def _mode(mode: Any, body: Any) -> tuple[str, int | None]:
+    name = getattr(mode, "name", str(mode))
     fields = {"static": "kelvin", "scene": "scene_id", "diy": "code", "music": "mode_id", "video": "source"}
     value = {**fields, "early_music": "mode_id", "music_0f": "mode_id", "whole_static": "kelvin"}.get(name)
-    raw = getattr(data.mode_body, value, None) if value else None  # a record may stop before it
+    raw = getattr(body, value, None) if value else None  # a record may stop before it
     return {**_EARLY_MODES, "whole_static": "static"}.get(name, name), None if raw is None else int(
         getattr(raw, "value", raw)
     )
 
 
-def _colour_mode(model: Model, data: Any) -> dict[FieldKey, object]:
-    fields: dict[FieldKey, object] = {"mode": _mode(data), **_video_settings(model, data)}
+def _colour_mode_reply(model: Model, data: Any) -> Reply | None:
+    mode, body = data.mode, data.mode_body
+    if (layout := model.status.mode_colour_layout) is not None and getattr(mode, "name", None) == "whole_static":
+        try:
+            body = getattr(body, layout.value)
+        except KaitaiStructError, EOFError:
+            return None
+    fields: dict[FieldKey, object] = {"mode": _mode(mode, body), **_video_settings(model, data)}
     if model.status.mode_colour:
-        fields.update(_whole_colour(model, data))
+        fields.update(_whole_colour(model, mode, body))
     if model.status.mode_pair_colour:
         fields.update(_pair_colour(model, data))
     if model.status.kelvin_bars:
         fields.update(_bar_kelvin(model, data))
-    return fields
+    return Reply(("colour_mode", 0), fields)
 
 
-def _whole_colour(model: Model, data: Any) -> dict[FieldKey, object]:
+def _whole_colour(model: Model, mode: Any, body: Any) -> dict[FieldKey, object]:
     """A one-segment lamp's static colour from its mode reply: Kelvin as its number, or as the companion colour a
     Kelvin flag marks; a companion off the model's table is no colour."""
-    if getattr(data.mode, "name", None) != "whole_static" or model.segments != 1:
+    if getattr(mode, "name", None) != "whole_static" or model.segments != 1:
         return {}
-    body = data.mode_body
     if kelvin := getattr(body, "kelvin", 0):
         return {("colour", 1): int(kelvin)}
     if getattr(body, "is_kelvin", 0):
         found = model.commands.kelvin.kelvin_of(_rgb(body.companion))
         return {} if found is None else {("colour", 1): found}
-    return {("colour", 1): _rgb(body.rgb)}
+    return {} if (rgb := getattr(body, "rgb", None)) is None else {("colour", 1): _rgb(rgb)}
 
 
 def _pair_colour(model: Model, data: Any) -> dict[FieldKey, object]:
@@ -369,8 +374,8 @@ def _bulk_reply(model: Model, payload: Any) -> Reply:
         elif name == "brightness":
             fields["brightness"] = model.commands.brightness_reply(body.percent)
         elif name == "colour_mode":
-            fields["mode"] = _mode(body)
-            fields.update(_whole_colour(model, body))
+            fields["mode"] = _mode(body.mode, body.mode_body)
+            fields.update(_whole_colour(model, body.mode, body.mode_body))
         elif name == "segments" and Read.SEGMENTS in model.reads:
             for n, record_ in enumerate(body.segments, _first(model, body.group)):
                 fields["level", n], fields["colour", n] = record_.brightness, _rgb(record_.colour)

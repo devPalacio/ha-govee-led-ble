@@ -87,6 +87,10 @@ and you extend it with what you learn. It stays outside the repository.
   `segment_mask_pair` and the paired-colour writer. Confirm each declared segment RGB and segment colour temperature
   capability through `Read.COLOUR_MODE`, even when segment pages are not read. Paired mode colours and per-bar Kelvin
   currently require standalone mode replies, not bulk reads.
+- **Whole-light colour replies:** when tags `02` and `0d` can both carry either colour layout, map both to
+  a sized `whole_colour::ambiguous_reply` as `whole_static` and select `status.mode_colour_layout` by identity.
+  This requires standalone `Read.COLOUR_MODE` and `mode_colour`. `FLAGGED` looks up the companion RGB only when
+  the flag is 1; an unknown companion yields no colour. `SIGNED_KELVIN` uses its explicit signed value unless it is zero.
 - **Upload acknowledgement:** migrated models wait for the final upload acknowledgement before sending the start
   command; a refused or unanswered upload is never started.
 - **Writers and queries:** where a command or standalone read has more than one frame layout, pick its writer in
