@@ -23,6 +23,10 @@ Delete this guide when the migration is done.
    and their evidence, appoints one shared owner and redirects other workers to independent work. The owner checks the
    generic design against the models needing it. The approved shared prerequisite lands separately before dependent
    migration resumes; workers never implement the same shared change in parallel.
+   After each shared landing, the orchestrator checks active dependencies. Affected workers pause at a safe checkpoint,
+   preserve their work, rebase and test affected behaviour. Unaffected workers continue and rebase before landing.
+   Never rebase while the worker is editing. For each rebase, first verify a recovery ref outside `refs/heads/`, then
+   use `--no-update-refs --no-autostash`.
 5. **Grade against the byte baseline.** Registering the model makes `tests/models/test_baseline.py` replay every
    identity master recorded for it (`tools/rebuild_baseline/baseline.json` stores expectations under
    `full[sku]["declared"]` and per-identity deltas under `revisions[label]["changed" | "removed"]`). Trace each
