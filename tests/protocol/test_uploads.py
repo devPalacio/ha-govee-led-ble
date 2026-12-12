@@ -209,6 +209,14 @@ def test_palette_only_music_body_writes_empty_tail() -> None:
     assert frames[0][4:13] == bytes([0x41, 0x50, 0x02, 0xFF, 0x00, 0x00, 0x00, 0xFF, 0x00])
 
 
+@pytest.mark.parametrize("code", [0x49, 0x50, 0x51, 0x52])
+@pytest.mark.parametrize("count", range(1, 9))
+def test_palette_music_preserves_the_unedited_zero_suffix(code: int, count: int) -> None:
+    palette = [(1, 2, 3)] * count
+    expected_body = bytes([code, count, *([1, 2, 3] * count), 0])
+    assert music_body(code, palette, {}) == fragment_a3(0x41, expected_body)
+
+
 @pytest.mark.parametrize("code", [0x51, 0x84, 0x85, 0x92, 0xA3])
 def test_palette_only_music_selectors_round_trip(code: int) -> None:
     uploaded = music_body(code, [(255, 0, 0)], {})

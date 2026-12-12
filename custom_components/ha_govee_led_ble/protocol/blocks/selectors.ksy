@@ -168,8 +168,10 @@ enums:
     0x4d: skittles
     0x4e: candy_crush
     0x4f: fusion
+    0x49: beat_palette
     0x50: torch
     0x51: shiny_palette
+    0x52: glitter_palette
     0x84: palette_84
     0x85: palette_85
     0x92: palette_92
