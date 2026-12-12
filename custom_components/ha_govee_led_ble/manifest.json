@@ -6,6 +6,30 @@
     ],
     "bluetooth": [
         {
+            "local_name": "ihoment_H6179*"
+        },
+        {
+            "local_name": "Govee_H6179*"
+        },
+        {
+            "local_name": "Minger_H6179*"
+        },
+        {
+            "local_name": "GBK_H6179*"
+        },
+        {
+            "local_name": "GVH_H6179*"
+        },
+        {
+            "local_name": "GVH6179*"
+        },
+        {
+            "local_name": "GV6179*"
+        },
+        {
+            "local_name": "H6179_*"
+        },
+        {
             "local_name": "ihoment_H617A*"
         },
         {

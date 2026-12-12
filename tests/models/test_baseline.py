@@ -354,7 +354,26 @@ H7020_STOCK_GEOMETRY = (
     "Master refuses an unqualified count and refits layers at the qualified count."
 )
 H7020_SAVED_SPIN = "The reference starts saved Spin through scene 508; master starts it through the DIY slot."
+H6179_LOCAL_SCENES = (
+    "The reference's reachable local scene list contains only codes 4, 5, 7, 8, 9, 10 and 16; "
+    "master's sampled catalogue scenes are not in that list."
+)
+H6179_PALETTE_ROUTE = (
+    "The reference's product-type check always selects the FE-prefixed A1 normal-editor palette upload; "
+    "master used A3 for the unlisted protocol 10/1 and withheld DIY without an ID."
+)
+H6179_CURRENT_LIMIT = (
+    "The reference grants the current-limit switch to product type 12 without an identity check; "
+    "master withheld it without protocol 1/1."
+)
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
+    ("H6179", "", "scene.disco", "refused", H6179_LOCAL_SCENES),
+    ("H6179", "", "scene.dusk", "refused", H6179_LOCAL_SCENES),
+    ("H6179", "", "scene.sunrise", "refused", H6179_LOCAL_SCENES),
+    ("H6179", "pact10.1", "boolean.limit.", "extra", H6179_CURRENT_LIMIT),
+    ("H6179", "unidentified", "boolean.limit.", "extra", H6179_CURRENT_LIMIT),
+    ("H6179", "pact10.1", "effect.single-layer.template:single:0:0", "differs", H6179_PALETTE_ROUTE),
+    ("H6179", "unidentified", "effect.single-layer.template:single:0:0", "extra", H6179_PALETTE_ROUTE),
     ("H7020", "pact", "color_temp.", "differs", H7020_KELVIN),
     ("H7020", "pact", "geometry.strings1.color_temp.", "differs", H7020_KELVIN),
     ("H7020", "pact", "geometry.strings2.color_temp.", "differs", H7020_KELVIN),
@@ -712,13 +731,23 @@ def _resolved(sku: str, label: str) -> Model | None:
     return resolve(MODELS[sku], **ready | {"protocol_id": max(protocol_ids, default=None)})
 
 
+def _music_name(model: Model, name: str) -> str:
+    if model.music is not None and name.startswith("mode_") and name[5:].isdigit():
+        return next((mode.slug for mode in model.music.modes if mode.code == int(name[5:])), name)
+    return name
+
+
 def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
     """The request a record was made with, rebuilt from its arguments against the resolved model."""
     family, _, rest = name.partition(".")
     kind = rest.split(".")[0]
     match family, kind:
-        case "boolean", "gradual" | "power_off_memory":
-            register = Register.GRADUAL if kind == "gradual" else Register.POWER_ON_BEHAVIOUR
+        case "boolean", "gradual" | "power_off_memory" | "limit":
+            register = {
+                "gradual": Register.GRADUAL,
+                "power_off_memory": Register.POWER_ON_BEHAVIOUR,
+                "limit": Register.CURRENT_LIMIT,
+            }[kind]
             return Query(register.read) if rest.endswith(".query") else SetRegister(register, int(args["on"]))
         case "boolean", _:
             if rest.endswith(".query"):
@@ -747,7 +776,7 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
         case "scene", _:
             return Scene(args["key"])
         case "music", _:
-            return MusicIntent(args["mode"], args["sensitivity"])
+            return MusicIntent(_music_name(model, args["mode"]), args["sensitivity"])
         case "dreamview", _:
             return DREAMVIEW_INTENTS[args["setting"]](args)
         case "effect", _:
@@ -756,7 +785,10 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
                 if isinstance(model.geometry.sections, SectionLayout) and model.lights != MODELS[model.sku].lights
                 else None
             )
-            template = _templates(model.sku.upper(), lights).get(args["template"])
+            template_id = args["template"]
+            if template_id.startswith("template:music:"):
+                template_id = f"template:music:{_music_name(model, template_id.removeprefix('template:music:'))}"
+            template = _templates(model.sku.upper(), lights).get(template_id)
             if template is None:
                 raise ValueError(f"{model.sku} has no template {args['template']}")
             try:

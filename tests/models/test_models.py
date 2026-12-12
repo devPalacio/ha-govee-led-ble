@@ -93,6 +93,21 @@ from tests.models.check import _bar_colour_settings, _recipes, _settings, check
 MODELS = list(registry.MODELS.values())
 
 
+@pytest.mark.parametrize(("sensitivity", "colour_flag"), [(99, 2), (255, 0), (255, 255)])
+def test_h6179_music_replies_accept_noncanonical_report_values(sensitivity: int, colour_flag: int) -> None:
+    model = registry.MODELS["H6179"]
+    raw = bytes([0xAA, 0x05, 0x0E, 0, sensitivity, colour_flag, 17, 34, 51]) + bytes(10)
+    reply = status.decode(model, raw + bytes([xor_checksum(raw)]))
+    assert isinstance(reply, status.Reply)
+    assert reply.fields["mode"] == ("music", 0)
+
+
+@pytest.mark.parametrize("body", [b"", b"\x01", bytes(range(256))])
+def test_h6179_refuses_all_a3_upload_bodies(body: bytes) -> None:
+    with pytest.raises((KaitaiStructError, EOFError, ValueError)):
+        parse(schema_root("h6179").UploadBody, body)
+
+
 def test_models_found() -> None:
     assert MODELS
 

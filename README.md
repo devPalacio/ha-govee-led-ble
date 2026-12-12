@@ -19,6 +19,7 @@ Connect directly or through an ESPHome Bluetooth proxy, and create custom effect
 | **H60A1** | ✅ Supported |
 | **H60A6** | ✅ Supported |
 | **H612A** | ✅ Supported |
+| **H6179** | 🧪 Experimental ([#448](https://github.com/teh-hippo/ha-govee-led-ble/issues/448)) |
 | **H617A** | ✅ Supported |
 | **H617C** | ✅ Supported |
 | **H617E** | ✅ Supported |
