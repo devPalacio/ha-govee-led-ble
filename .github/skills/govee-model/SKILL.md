@@ -56,12 +56,12 @@ rules), `models/vocab.py` and the closest existing model. Moving a model over fr
 ## Done
 
 - When files change (`add` and `repair`, not read-only `affirm`):
-  - Run `uv run --no-sync pytest tests/models/ -q` while iterating, and `make check-core` for model-only worktrees (or
-    full `make check` when frontend, studio or shared layers change, and always on `rebuild` merges;
-    [CONTRIBUTING](../../../CONTRIBUTING.md#development)).
+  - Run `uv run --no-sync pytest tests/models/ -q` while iterating, and follow the testing and final integrated
+    `make check` guidance in [CONTRIBUTING](../../../CONTRIBUTING.md#development).
   - Run one independent `code-review` pass in parallel with the final check gate (checking reachability from the
     device-list entry, any shared change, [models](../../../docs/models.md) layout rules, and baseline or
-    known-problems entries); fix valid findings and re-run the check gate without looping repeated review passes.
+    known-problems entries); fix valid findings and rerun checks if those changes could invalidate them, without looping
+    repeated review passes.
   - Commit as conventional commits (`feat: add the <SKU> model`), with lines added and removed per commit, and no push.
 - The report starts `Result: PASS`, `FAIL`, `MIXED` or `BLOCKED`, then one sentence on what users notice, then the
   findings, each shared change, and what is left `unchecked`.

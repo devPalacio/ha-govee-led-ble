@@ -19,6 +19,10 @@ Delete this guide when the migration is done.
    add it generically before the model commit, with its own test, so it can land on `rebuild` alone; stop and confirm
    with the operator before adding new `Model` fields or runtime/effect/studio mechanics. Never shape shared code
    around one model, and never edit another model to fit.
+   Keep evidence and handoffs per model. Workers report shared needs to the orchestrator, who tracks dependent models
+   and their evidence, appoints one shared owner and redirects other workers to independent work. The owner checks the
+   generic design against the models needing it. The approved shared prerequisite lands separately before dependent
+   migration resumes; workers never implement the same shared change in parallel.
 5. **Grade against the byte baseline.** Registering the model makes `tests/models/test_baseline.py` replay every
    identity master recorded for it (`tools/rebuild_baseline/baseline.json` stores expectations under
    `full[sku]["declared"]` and per-identity deltas under `revisions[label]["changed" | "removed"]`). Trace each

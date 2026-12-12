@@ -61,15 +61,16 @@ Semantic-release commits use the lightweight path only after exact version-only 
   Install Kaitai from its [official Debian package](https://kaitai.io/#download-linux-deb); `make` verifies the repository-pinned version.
   WebKit also needs its system libraries (`npm --prefix frontend exec -- playwright install-deps webkit`, as root).
   GitHub provisions Kaitai, uv and Node.js with dedicated setup steps, and WebKit through the browser job's container.
-- Prefer the narrowest check while editing: a focused pytest run (`uv run --no-sync pytest tests -k <expression> -q`), frontend `typecheck` or `test:unit`, or the affected build target.
+- Test small changed behaviours and affected existing behaviour while editing, using the narrowest checks: a focused
+  pytest run (`uv run --no-sync pytest tests -k <expression> -q`), frontend `typecheck` or `test:unit`, or the affected build target.
   The Vite fixture loop runs with `npm --prefix frontend run dev`; it does not require a Home Assistant restart or a release candidate.
 - Keep the single packaged Studio JavaScript bundle compatible with Safari 15.6.
   Supply usable CSS fallbacks for newer features; current Playwright WebKit does not reproduce an older iOS engine.
 - Use `make check-fast` after broader local changes.
   It is a checkpoint, not permission to push source-bearing work.
-- Run `make check` once on the final source tree before finishing or pushing, and say which checks you could not run.
-  Reuse that result for unchanged tracked content, including commit-only changes and a no-op rebase; any source, test,
-  generated-input or workflow change reopens the gate.
+- Run `make check` when code is complete on the final integrated source tree before finishing or pushing, and say which checks you could not run.
+  Rerun it if later source, test, generated-input or workflow changes, or integration, could invalidate the result.
+  Do not repeat unchanged passed gates just for another review or report.
 - Run independent pytest processes serially within a checkout; use the runner's workers for parallel tests.
   Use `PYTEST_WORKERS=1` to diagnose collisions, then fix resource ownership.
 - Use Home Assistant's published `pytest-homeassistant` package, including its `bluetooth` extra, as the test-framework authority.
