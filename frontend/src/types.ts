@@ -2,7 +2,6 @@ export type RGB = [number, number, number];
 export type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
 export interface JsonObject { [key: string]: JsonValue }
 
-export type CapabilityState = "supported" | "unsupported" | "evidence_gap";
 export type SupportQuality = "experimental" | "supported";
 export type ModelSku = string;
 export type ObservationConfidence =
