@@ -156,3 +156,70 @@ def test_refuses_what_it_cannot_represent() -> None:
     raw["data"]["categories"][0]["scenes"][1]["lightEffects"][1]["scenceParamId"] = 21
     with pytest.raises(ValueError, match="duplicate"):
         build_catalogue(raw, SKU)
+
+
+def _written(tmp_path: Path, raw: dict[str, Any]) -> tuple[Path, Path]:
+    models, raw_dir = tmp_path / "models", tmp_path / "raw"
+    (models / SKU.lower()).mkdir(parents=True)
+    out = models / SKU.lower() / "scenes.json"
+    out.write_text(render(build_catalogue(raw, SKU)), encoding="utf-8")
+    return out, raw_dir
+
+
+def test_refresh_keeps_overrides_only_while_the_entry_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, raw_dir = _written(tmp_path, _raw())
+    held = json.loads(out.read_text(encoding="utf-8"))
+    held["effects"][0]["shared_identity"] = "native:sunrise"
+    held["effects"][1]["music_code"] = 0
+    held["effects"][2]["shared_identity"] = "native:tide"
+    out.write_text(render(held), encoding="utf-8")
+    changed = _raw()
+    changed["data"]["categories"][0]["scenes"][1]["lightEffects"][1]["sceneCode"] = 7
+    monkeypatch.setattr("tools.scene_catalogue.__main__.fetch_raw", lambda _sku: changed)
+
+    run(SKU, replay=False, models_dir=tmp_path / "models", raw_dir=raw_dir)
+
+    effects = json.loads(out.read_text(encoding="utf-8"))["effects"]
+    assert effects[0]["shared_identity"] == "native:sunrise" and effects[1]["music_code"] == 0
+    assert "shared_identity" not in effects[2] and effects[2]["code"] == 7
+
+
+def test_refresh_refuses_removals_unless_allowed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    out, raw_dir = _written(tmp_path, _raw())
+    before = out.read_text(encoding="utf-8")
+    smaller = _raw()
+    del smaller["data"]["categories"][0]["scenes"][2]
+    monkeypatch.setattr("tools.scene_catalogue.__main__.fetch_raw", lambda _sku: smaller)
+
+    with pytest.raises(SystemExit, match="drops 1 scenes"):
+        run(SKU, replay=False, models_dir=tmp_path / "models", raw_dir=raw_dir)
+    assert out.read_text(encoding="utf-8") == before and not raw_dir.exists()
+
+    run(SKU, replay=False, allow_removals=True, models_dir=tmp_path / "models", raw_dir=raw_dir)
+    assert len(json.loads(out.read_text(encoding="utf-8"))["effects"]) == 3
+
+
+@pytest.mark.parametrize(
+    "response",
+    [{"status": 500}, {"status": 200, "data": {"categories": []}}, {"status": 200, "data": {"categories": [{}]}}, []],
+)
+def test_invalid_response_writes_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, response: Any) -> None:
+    out, raw_dir = _written(tmp_path, _raw())
+    before = out.read_text(encoding="utf-8")
+    monkeypatch.setattr("tools.scene_catalogue.__main__.fetch_raw", lambda _sku: response)
+
+    with pytest.raises(SystemExit, match="nothing written"):
+        run(SKU, replay=False, models_dir=tmp_path / "models", raw_dir=raw_dir)
+    assert out.read_text(encoding="utf-8") == before and not raw_dir.exists()
+
+
+def test_unreachable_download_writes_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def offline(_sku: str) -> dict[str, Any]:
+        raise OSError("offline")
+
+    monkeypatch.setattr("tools.scene_catalogue.__main__.fetch_raw", offline)
+    with pytest.raises(SystemExit, match="nothing written"):
+        run(SKU, replay=False, models_dir=tmp_path / "models", raw_dir=tmp_path / "raw")
+    assert not (tmp_path / "models").exists()

@@ -29,6 +29,12 @@ response without the network, so audits can rerun it. The tool refuses a non-200
 the loader lacks and speed metadata that does not fit the scene body. Review the diff and ask the operator before the first live run
 for a SKU. A catalogue proves scene identity only, not transport, activation or readback.
 
+A refresh over an existing file keeps its hand-set `shared_identity` and `music_code` while the entry's downloaded content is
+unchanged. A response that is missing, invalid, empty or unreachable writes nothing and leaves the saved response alone. A
+response that drops scenes the file has is refused until `--allow-removals`. The weekly
+[scene catalogue workflow](../.github/workflows/scene-catalogues.yml) runs the tool once per committed `scenes.json` and opens one
+pull request for review; it fails the run, after opening that pull request, for any SKU it could not refresh.
+
 There is no Studio file: its screens follow from the mapping ([architecture §5.1](rebuild/architecture.md#51-what-studio-knows-about-a-lamp)).
 
 Anything else is a **shared change**. The [layer guide](rebuild/architecture.md#2-layers) says where it belongs.

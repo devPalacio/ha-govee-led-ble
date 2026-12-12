@@ -15,6 +15,7 @@ from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import Ef
 API_URL = "https://app2.govee.com/appsku/v1/light-effect-libraries"
 APP_VERSION = "9999999"
 TIMEOUT_SECONDS = 30
+OVERRIDE_FIELDS = frozenset({"shared_identity", "music_code"})
 _PAGE_FIELDS = (("moveIn", "move_in"), ("moveAll", "move_all"), ("color", "colour_speed"))
 
 
@@ -140,7 +141,32 @@ def build_catalogue(raw: dict[str, Any], sku: str) -> dict[str, Any]:
                 if speed := _speed(effect, scene_type, f"{name}-{variant}" if variant else name):
                     entry["speed"] = speed
                 effects.append(entry)
+    if not effects:
+        raise ValueError(f"{sku}: the download holds no scenes")
     return {"schema_version": 1, "sku": sku, "categories": categories, "effects": effects}
+
+
+def _identity(effect: dict[str, Any]) -> tuple[int, int]:
+    return effect["scene_id"], effect["effect_id"]
+
+
+def removed_identities(catalogue: dict[str, Any], previous: dict[str, Any]) -> list[tuple[int, int]]:
+    kept = {_identity(effect) for effect in catalogue["effects"]}
+    return sorted({_identity(effect) for effect in previous.get("effects", [])} - kept)
+
+
+def retain_overrides(catalogue: dict[str, Any], previous: dict[str, Any]) -> None:
+    """Hand-set entry fields survive a refresh while the entry's downloaded content is unchanged."""
+    if previous.get("sku") != catalogue["sku"]:
+        return
+    before = {_identity(effect): effect for effect in previous.get("effects", [])}
+    for effect in catalogue["effects"]:
+        old = before.get(_identity(effect))
+        if old is None:
+            continue
+        downloaded = set(old) - OVERRIDE_FIELDS
+        if downloaded == set(effect) and all(old[key] == effect[key] for key in downloaded):
+            effect.update({key: old[key] for key in OVERRIDE_FIELDS if key in old})
 
 
 def render(catalogue: dict[str, Any]) -> str:

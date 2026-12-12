@@ -1,0 +1,86 @@
+name: Scene catalogue drift
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: scene-catalogue-drift
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    name: Refresh committed catalogues
+    runs-on: ubuntu-latest
+    env:
+      DRIFT_BRANCH: automation/scene-catalogue-drift
+      MODELS_DIR: custom_components/ha_govee_led_ble/models
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version-file: .python-version
+      - uses: ./.github/actions/setup-kaitai
+      - run: uv sync --locked
+      - run: make protocol
+      - name: Refresh each committed catalogue, one request per SKU
+        id: refresh
+        run: |
+          failed=()
+          for path in "$MODELS_DIR"/*/scenes.json; do
+            sku="$(basename "$(dirname "$path")")"
+            uv run --no-sync python -m tools.scene_catalogue --sku "$sku" || failed+=("$sku")
+          done
+          if [[ -n "$(git status --porcelain -- "$MODELS_DIR")" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          if ((${#failed[@]})); then
+            echo "failed=${failed[*]}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: scene-responses
+          path: .build/scene_responses
+          if-no-files-found: ignore
+      - if: steps.refresh.outputs.changed == 'true'
+        env:
+          BASE_BRANCH: ${{ github.ref_name }}
+          FAILED: ${{ steps.refresh.outputs.failed }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$DRIFT_BRANCH"
+          git add "$MODELS_DIR"
+          git commit -m "chore: refresh scene catalogues"
+          gh auth setup-git
+
+          remote_sha="$(git ls-remote --heads origin "refs/heads/$DRIFT_BRANCH" | awk '{print $1}')"
+          if [[ -n "$remote_sha" ]]; then
+            git push --force-with-lease="refs/heads/$DRIFT_BRANCH:$remote_sha" origin "HEAD:refs/heads/$DRIFT_BRANCH"
+          else
+            git push origin "HEAD:refs/heads/$DRIFT_BRANCH"
+          fi
+
+          if [[ -z "$(gh pr list --head "$DRIFT_BRANCH" --state open --json number --jq '.[0].number // empty')" ]]; then
+            gh pr create \
+              --base "$BASE_BRANCH" \
+              --head "$DRIFT_BRANCH" \
+              --title "chore: refresh scene catalogues" \
+              --body "Govee's per-SKU scene catalogues changed. Review the diff before merging. A download that drops scenes is refused, so removals never arrive here. SKUs that failed this run: ${FAILED:-none}." \
+              --reviewer teh-hippo
+          fi
+      - if: steps.refresh.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.refresh.outputs.failed }}
+        run: |
+          echo "::error::No catalogue was written for: $FAILED"
+          exit 1
