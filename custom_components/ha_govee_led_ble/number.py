@@ -8,8 +8,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import GoveeConfigEntry
 from .coordinator import GoveeCoordinator
 from .entity import GoveeEntity
-from .models.vocab import CONTROL_SPECS, Control, NumberSpec, any_identity, outcomes
-from .runtime.intents import SetLightCount
+from .models.vocab import CONTROL_SPECS, Control, LowBlueLightSpec, NumberSpec, any_identity, outcomes
+from .runtime.intents import SetLightCount, SetLowBlueLight
 
 PARALLEL_UPDATES = 0
 
@@ -20,9 +20,14 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     shown = any_identity(coordinator.model).controls
     async_add_entities(
-        GoveeNumber(coordinator, control, spec)
-        for control in Control
-        if control in shown and isinstance(spec := CONTROL_SPECS[control], NumberSpec)
+        [
+            *(
+                GoveeNumber(coordinator, control, spec)
+                for control in Control
+                if control in shown and isinstance(spec := CONTROL_SPECS[control], NumberSpec)
+            ),
+            *([GoveeLowBlueLightLevel(coordinator)] if Control.LOW_BLUE_LIGHT in shown else []),
+        ]
     )
 
 
@@ -65,3 +70,31 @@ class GoveeNumber(GoveeEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         await self._submit(SetLightCount(round(value)))
+
+
+class GoveeLowBlueLightLevel(GoveeEntity, NumberEntity):
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "low_blue_light"
+    _attr_mode = NumberMode.SLIDER
+    _attr_native_step = 1.0
+    _attr_native_unit_of_measurement = None
+
+    def __init__(self, coordinator: GoveeCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{self.addr}_low_blue_light"
+        spec = CONTROL_SPECS[Control.LOW_BLUE_LIGHT]
+        assert isinstance(spec, LowBlueLightSpec)
+        self._attr_native_min_value = float(spec.minimum)
+        self._attr_native_max_value = float(spec.maximum)
+
+    @property
+    def available(self) -> bool:
+        return super().available and Control.LOW_BLUE_LIGHT in self.coordinator.resolved.controls
+
+    @property
+    def native_value(self) -> float | None:
+        value = self._value("low_blue_light_level")
+        return float(value) if isinstance(value, int) and not isinstance(value, bool) else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self._submit(SetLowBlueLight(True, round(value)))

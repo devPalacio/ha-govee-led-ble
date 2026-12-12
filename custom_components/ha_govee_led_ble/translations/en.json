@@ -349,6 +349,9 @@
       }
     },
     "number": {
+      "low_blue_light": {
+        "name": "Low blue light level"
+      },
       "light_count": {
         "name": "Light count"
       }
@@ -410,6 +413,9 @@
       }
     },
     "switch": {
+      "low_blue_light": {
+        "name": "Low blue light"
+      },
       "power_on_behaviour": {
         "name": "Power-off memory"
       },

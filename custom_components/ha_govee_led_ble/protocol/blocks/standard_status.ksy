@@ -40,6 +40,7 @@ enums:
     0xa5: segments
     0xa9: display_setting
     0xae: relative_brightness
+    0xba: low_blue_light
   colour_mode:
     0x00: video
     0x0b: early_static
@@ -54,6 +55,20 @@ types:
   parts_body:
     seq:
       - id: mask
+        type: u1
+      - id: unknown_tail
+        size-eos: true
+  low_blue_light_body:
+    seq:
+      - id: method
+        type: u1
+      - id: enabled
+        type: u1
+      - id: red
+        type: u1
+      - id: green
+        type: u1
+      - id: blue
         type: u1
       - id: unknown_tail
         size-eos: true

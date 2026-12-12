@@ -207,6 +207,9 @@ class Lamp:
         self.write_gate: asyncio.Event | None = None
         self.camera: dict[int, int] = dict.fromkeys(_CAMERA_REGISTERS, 0) | {Domain.camera_status: HEALTHY}
         self.current_limit = 0
+        self.low_blue_light = (False, 100)
+        self.refuse_low_blue_light = False
+        self.low_blue_light_ack: Literal["accepted", "unanswered", "unsolicited"] = "accepted"
         self.white_balance = AUTO_GAINS
         self.blank_screen = bytes([0, 2, 10, 0, 120, 0])  # off, same tone, 10 s and 120 s
         self.black_border = bytes([0])
@@ -264,6 +267,9 @@ class Lamp:
                 client.notify(frame(A1_PREFIX, A1_UPLOAD, self.uploads == "refused"))
             return
         if write.header == COMMAND_PREFIX:
+            if _named(write.body.opcode) == "low_blue_light" and self.refuse_low_blue_light:
+                client.notify(frame(COMMAND_PREFIX, write.body.opcode, 1))
+                return
             if _named(write.body.opcode) == "light_count":
                 self._handle_light_count(client, write.body.body)
                 return
@@ -283,6 +289,10 @@ class Lamp:
                     self.segments = (self.segments + [(100, WHITE)] * count)[:count]
             else:
                 self._apply(write.body, data)
+            if _named(write.body.opcode) == "low_blue_light" and self.low_blue_light_ack != "accepted":
+                if self.low_blue_light_ack == "unsolicited":
+                    client.notify(self._reply(Domain.low_blue_light, 1))
+                return
             if _named(write.body.opcode) == "swap" and not self.swap_ack:
                 return
             echo = (
@@ -378,6 +388,8 @@ class Lamp:
             self.camera[int(command.opcode)] = command.body.value
         elif command.opcode == Cmd.CommandOp.current_limit:
             self.current_limit = command.body.value
+        elif command.opcode == Cmd.CommandOp.low_blue_light:
+            self.low_blue_light = bool(command.body.enabled), command.body.blue
         elif command.opcode == _DISPLAY_SETTING:
             payload = data[4 : 4 + data[3]]
             if command.body.setting == WHITE_BALANCE:
@@ -474,6 +486,9 @@ class Lamp:
             return frame(QUERY_PREFIX, domain, self.camera[domain])
         if domain == Domain.current_limit:
             return frame(QUERY_PREFIX, domain, self.current_limit)
+        if domain == Domain.low_blue_light:
+            enabled, level = self.low_blue_light
+            return frame(QUERY_PREFIX, domain, 1, enabled, 100, 100, level)
         if domain == Domain.power_on_behaviour:
             return frame(QUERY_PREFIX, domain, self.bulk_settings[0x41])
         if domain == Domain.configured_strings and self.configured_strings is not None:

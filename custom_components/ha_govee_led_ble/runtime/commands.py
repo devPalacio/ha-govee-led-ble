@@ -16,9 +16,11 @@ from ..models.vocab import (
     IDENTITY_READS,
     Clock,
     ConnectRead,
+    Control,
     EffectKind,
     Evidence,
     InlineVideoState,
+    LowBlueLightSpec,
     Model,
     Read,
     Register,
@@ -73,6 +75,7 @@ class Commands:
         self._latest: dict[Hashable, object] = {}
         self._waiters: dict[ReplyKey, asyncio.Future[Ack | Reply | None]] = {}
         self._writes = 0
+        self._low_blue_level: int | None = None
         self._misses = 0  # unanswered queries in a row; any readable reply resets it
         self._recovery: asyncio.Task[None] | None = None
         self._state_due = self._segments_due = 0.0  # monotonic times the slower reads are next due
@@ -82,6 +85,8 @@ class Commands:
         self.saved: intents.Saved = intents.unsaved  # the lamp's saved defaults, given by whoever owns them
 
     def observe(self, event: Ack | Reply) -> None:
+        if isinstance(event, Reply) and type(level := event.fields.get("low_blue_light_level")) is int:
+            self._low_blue_level = level
         if (waiter := self._waiters.pop(event.key, None)) is not None and not waiter.done():
             waiter.set_result(event)
 
@@ -116,7 +121,8 @@ class Commands:
         deferred = self._installed_geometry(intent)
         steps = [] if deferred else self._built(m, intent)
         values = self._values(m, intent, steps)
-        generations = {} if deferred else self._request(m, values)
+        serial_request = isinstance(intent, intents.SetLowBlueLight)
+        generations = {} if deferred or serial_request else self._request(m, values)
         key = object() if isinstance(intent, intents.SwapParts) else _control(intent)
         token = self._latest[key] = object()
         try:
@@ -136,6 +142,8 @@ class Commands:
                             intent, steps = self._ready_steps(m, intent, steps, new, deferred, selector_when)
                             if (deferred or new) and ((fresh := self._values(m, intent, steps)) != values or deferred):
                                 values, generations = fresh, self._request(m, fresh)
+                            elif serial_request:
+                                generations = self._request(m, values)
                             ready = time.monotonic()
                             ok = await self._execute(m, intent, steps, generations, values)
                             current = self.identity.current
@@ -176,8 +184,10 @@ class Commands:
             await self.link.release()  # the next geometry-dependent write must reread the count
 
     def _request(self, m: Model, values: Mapping[FieldKey, object]) -> dict[FieldKey, int]:
-        guarded: set[FieldKey] = {key for key in values if isinstance(key, tuple) and key[0] == "part"}
-        return self.state.request(values, guarded=guarded if m.commands.writers.part_mask else None)
+        guarded: set[FieldKey] = {key for key in values if key in {"low_blue_light_enabled", "low_blue_light_level"}}
+        if m.commands.writers.part_mask:
+            guarded.update(key for key in values if isinstance(key, tuple) and key[0] == "part")
+        return self.state.request(values, guarded=guarded or None)
 
     def check(self, intent: Intent) -> None:
         """Build an intent as `submit` would, sending nothing: raises what it would refuse."""
@@ -537,7 +547,7 @@ class Commands:
         if isinstance(intent, intents.SwapParts) and not acknowledged:
             raise UnansweredError("the swap may have happened but was not acknowledged")
         if acknowledged:
-            self.state.delivered(values)
+            self._delivered(intent, values, expected)
         evidence = intents.evidence(m, intent)
         if evidence == ACK:
             if acknowledged:
@@ -550,6 +560,13 @@ class Commands:
             await self._cancel_light_count(m)
         return confirmed
 
+    def _delivered(
+        self, intent: Intent, values: Mapping[FieldKey, object], expected: Mapping[FieldKey, object]
+    ) -> None:
+        self.state.delivered(values)
+        if isinstance(intent, intents.SetLowBlueLight) and type(level := expected.get("low_blue_light_level")) is int:
+            self._low_blue_level = level
+
     async def _refresh_configured_segments(self, confirmed: bool) -> None:
         if not confirmed:
             raise UnansweredError("the lamp did not confirm the configured strings")
@@ -558,6 +575,14 @@ class Commands:
     async def _prepare_step(
         self, m: Model, intent: Intent, frames: list[bytes], values: Mapping[FieldKey, object]
     ) -> tuple[list[bytes], Mapping[FieldKey, object]]:
+        if isinstance(intent, intents.SetLowBlueLight) and intent.level is None:
+            spec = m.control_spec(Control.LOW_BLUE_LIGHT)
+            assert isinstance(spec, LowBlueLightSpec)
+            cached: object = self._low_blue_level
+            if cached is None:
+                cached = self.state.remembered.get("low_blue_light_level")
+            level = cached if isinstance(cached, int) and not isinstance(cached, bool) else spec.default_level
+            return [intents.low_blue_light_frame(m, intent.enabled, level)], {**values, "low_blue_light_level": level}
         if not isinstance(intent, intents.PartPower) or m.commands.writers.part_mask is None:
             return frames, values
         fresh = await self.read([Query(Read.PARTS)], once=True)
@@ -743,6 +768,11 @@ class Commands:
                 return {register.value: value}
             case intents.SetLightCount(count):
                 return {Read.PHYSICAL_IC_COUNT.value: count}
+            case intents.SetLowBlueLight(enabled, level):
+                result: dict[FieldKey, object] = {"low_blue_light_enabled": enabled}
+                if level is not None:
+                    result["low_blue_light_level"] = level
+                return result
             case intents.VideoIntent() if m.video is not None:
                 return {"mode": intents.leaves(m, intent), **intents.setting_fields(m, intent)}
             case intents.WhiteBalance() | intents.EdgeBrightness() | intents.BlankScreen() | intents.BlackBorder():

@@ -6,6 +6,7 @@ meta:
     - /protocol/blocks/standard_commands
     - /protocol/blocks/standard_queries
     - /protocol/blocks/standard_status
+    - /protocol/blocks/low_blue_light
     - /protocol/blocks/lamp_reports
     - /protocol/blocks/selectors
     - /protocol/blocks/segment_page
@@ -63,6 +64,7 @@ types:
             - standard_commands::command_op::brightness
             - standard_commands::command_op::multi
             - standard_commands::command_op::gradual
+            - standard_commands::command_op::low_blue_light
       - id: body
         size: 17
         type:
@@ -72,6 +74,7 @@ types:
             'standard_commands::command_op::brightness': standard_commands::brightness_cmd
             'standard_commands::command_op::multi': multi
             'standard_commands::command_op::gradual': standard_commands::flag_cmd
+            'standard_commands::command_op::low_blue_light': low_blue_light::set_body
   multi:
     seq:
       - id: sub
@@ -105,6 +108,7 @@ types:
             - standard_queries::domain::firmware
             - standard_queries::domain::hardware
             - standard_queries::domain::segments
+            - standard_queries::domain::low_blue_light
       - id: body
         size: 17
         type:
@@ -116,6 +120,7 @@ types:
             'standard_queries::domain::firmware': standard_queries::zero_body
             'standard_queries::domain::hardware': standard_queries::hardware_query_body
             'standard_queries::domain::segments': standard_queries::segment_query_body(5)
+            'standard_queries::domain::low_blue_light': low_blue_light::query_body
   status_reply:
     params:
       - id: segment_count
@@ -136,6 +141,7 @@ types:
             - standard_status::domain::physical_ic_count
             - standard_status::domain::gradual
             - standard_status::domain::segments
+            - standard_status::domain::low_blue_light
       - id: body
         size: 17
         type:
@@ -149,6 +155,7 @@ types:
             'standard_status::domain::physical_ic_count': standard_status::physical_ic_count_body
             'standard_status::domain::gradual': standard_status::flag_body
             'standard_status::domain::segments': segment_page(segment_count, segment_group_size, true)
+            'standard_status::domain::low_blue_light': standard_status::low_blue_light_body
   upload_body:
     doc: A reassembled upload, including its zero padding to whole frames.
     seq:

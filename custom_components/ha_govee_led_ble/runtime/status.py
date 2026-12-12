@@ -136,6 +136,8 @@ def _decode_query(model: Model, body: Any) -> Reply | None:
             return Reply((domain, 0), {Read.GRADUAL.value: data.value})
         case "current_limit" if Read.CURRENT_LIMIT in model.reads:
             return Reply((domain, 0), {domain: int(data.value == 1)})
+        case "low_blue_light" if Read.LOW_BLUE_LIGHT in model.reads:
+            return Reply((domain, 0), {"low_blue_light_enabled": data.enabled == 1, "low_blue_light_level": data.blue})
         case "power_on_behaviour" if Read.POWER_ON_BEHAVIOUR in model.reads:
             value = int(data.enabled != 0) if model.commands.boolean_power_on else int(data.state)
             return Reply((domain, 0), {domain: value})

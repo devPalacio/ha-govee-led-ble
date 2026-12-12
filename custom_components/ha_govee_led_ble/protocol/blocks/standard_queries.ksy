@@ -6,6 +6,7 @@ meta:
     - video_settings
     - dreamview
     - power_on
+    - low_blue_light
 doc: |
   20-byte status query. The final byte is the XOR of bytes 0 through 18.
   This root is the shape the shared writer builds. Importing it grants nothing:
@@ -50,6 +51,7 @@ seq:
         'domain::dreamview_module': dreamview::module_query
         'domain::segments': segment_query_body(255)
         'domain::colour_segments': segment_query_body(255)
+        'domain::low_blue_light': low_blue_light::query_body
   - id: checksum
     type: u1
 enums:
@@ -83,6 +85,7 @@ enums:
     0xa9: display_setting
     0xae: relative_brightness
     0xef: protocol_id
+    0xba: low_blue_light
 types:
   zero_body:
     seq:

@@ -27,7 +27,7 @@ from custom_components.ha_govee_led_ble.protocol.writers import parts as part_wr
 from custom_components.ha_govee_led_ble.protocol.writers import standard_commands
 from tests.conftest import call, setup_loaded
 from tests.fake_lamp import ADDRESS, WHITE, Domain, Speaks, frame
-from tests.lamps import PARTS
+from tests.lamps import HRGBIC, PARTS
 from tests.models.check import parts
 
 NAME = "ihoment_HPART_EEFF"
@@ -63,6 +63,41 @@ async def test_each_part_is_a_light_of_the_one_device(hass, setup_entry, lamp) -
         PANEL: (f"{addr}_panel", "panel", device),
         RING: (f"{addr}_ring", "ring", device),
     }
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [
+        Speaks(
+            replace(HRGBIC, controls=frozenset({Control.LOW_BLUE_LIGHT})),
+            "synthetic",
+            b"2.04.07",
+            b"1.00.01",
+            "segments",
+            3,
+        )
+    ],
+    indirect=True,
+)
+async def test_low_blue_controls_preserve_reported_zero_and_slider_enables(hass, setup_entry, lamp) -> None:
+    model = replace(HRGBIC, controls=frozenset({Control.LOW_BLUE_LIGHT}))
+    lamp.low_blue_light = (False, 0)
+    with patch.dict(MODELS, {model.sku: model}):
+        await setup_loaded(setup_entry, model)
+        registry = er.async_get(hass)
+        switch = registry.async_get_entity_id("switch", DOMAIN, f"{_ADDR}_low_blue_light")
+        number = registry.async_get_entity_id("number", DOMAIN, f"{_ADDR}_low_blue_light")
+        assert switch is not None and number is not None
+        assert hass.states.get(switch).state == STATE_OFF
+        assert float(hass.states.get(number).state) == 0
+
+        await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+        assert lamp.low_blue_light == (True, 0)
+        await hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
+        await hass.services.async_call("number", "set_value", {"entity_id": number, "value": 20}, blocking=True)
+        assert lamp.low_blue_light == (True, 20)
+        assert hass.states.get(switch).state == STATE_ON
+        assert float(hass.states.get(number).state) == 20
 
 
 @LAMP

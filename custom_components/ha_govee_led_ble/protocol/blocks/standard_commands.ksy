@@ -6,6 +6,7 @@ meta:
     - shared_values
     - selectors
     - whole_colour
+    - low_blue_light
 doc: |
   20-byte command frame. The final byte is the XOR of bytes 0 through 18.
   This root is the shape the shared writer builds. Importing it grants nothing:
@@ -29,6 +30,7 @@ seq:
         'command_op::gradual_early': flag_cmd
         'command_op::current_limit': flag_cmd
         'command_op::configured_strings': configured_strings_cmd(9)
+        'command_op::low_blue_light': low_blue_light::set_body
   - id: checksum
     type: u1
 enums:
@@ -51,6 +53,7 @@ enums:
     0xa3: gradual
     0xa9: display_setting  # video_settings bodies; the standard root leaves them raw
     0xae: relative_brightness
+    0xba: low_blue_light
   multi_sub:
     0x00: video
     0x04: scene

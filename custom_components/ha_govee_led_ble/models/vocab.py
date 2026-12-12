@@ -216,6 +216,7 @@ class Read(StrEnum):
     CAMERA_STATUS = "camera_status"
     GRADUAL = "gradual"
     CURRENT_LIMIT = "current_limit"
+    LOW_BLUE_LIGHT = "low_blue_light"
     WHITE_BALANCE = "white_balance"
     BLANK_SCREEN = "blank_screen"
     BLACK_BORDER = "black_border"
@@ -307,6 +308,7 @@ class Control(StrEnum):
     CAMERA_STATUS = "camera_status"
     LIGHT_COUNT = "light_count"
     CONFIGURED_STRINGS = "configured_strings"
+    LOW_BLUE_LIGHT = "low_blue_light"
 
 
 @dataclass(frozen=True)
@@ -345,7 +347,15 @@ class NumberSpec:
     enabled_default: bool = False
 
 
-type ControlSpec = SwitchSpec | SelectSpec | SensorSpec | NumberSpec
+@dataclass(frozen=True)
+class LowBlueLightSpec:
+    read: Read = Read.LOW_BLUE_LIGHT
+    minimum: int = 1
+    maximum: int = 100
+    default_level: int = 100
+
+
+type ControlSpec = SwitchSpec | SelectSpec | SensorSpec | NumberSpec | LowBlueLightSpec
 
 _POWER_ON_OFF = 2
 
@@ -378,6 +388,7 @@ CONTROL_SPECS: Mapping[Control, ControlSpec] = MappingProxyType(
             ("absent", "healthy", "incompatible", "unknown"),
         ),
         Control.LIGHT_COUNT: NumberSpec(Read.PHYSICAL_IC_COUNT, enabled_default=False),
+        Control.LOW_BLUE_LIGHT: LowBlueLightSpec(),
         Control.CONFIGURED_STRINGS: SelectSpec(
             Register.CONFIGURED_STRINGS, tuple((str(count), count) for count in range(1, 10))
         ),

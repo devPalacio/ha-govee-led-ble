@@ -3,6 +3,7 @@
 from .. import load_generated_class
 from ..frame import child, serialize_frame
 from ..transport import BODY_SIZE, QUERY_PREFIX
+from . import low_blue_light as _low_blue_light
 
 Query = load_generated_class("standard_queries", "StandardQueries")
 Video = load_generated_class("video_settings", "VideoSettings")
@@ -28,6 +29,9 @@ def query(domain: str, group: int = 0, colour_mode_selector: int = 0, setting: s
     elif root.domain == Query.Domain.power_on_behaviour:
         body = child(PowerOn.QueryBody, root)
         body.selector = selector
+    elif root.domain == Query.Domain.low_blue_light:
+        body = child(_low_blue_light.QueryBody, root)
+        body.method = b"\x01"
     elif root.domain == Query.Domain.display_setting:
         body = child(Video.DisplaySettingQuery, root)
         body.setting = Video.DisplaySettingId[setting]
@@ -77,3 +81,7 @@ def power_on_behaviour() -> bytes:
 
 def power_on_behaviour_2() -> bytes:
     return query("power_on_behaviour", selector=_POWER_ON_SELECTOR_2)
+
+
+def low_blue_light() -> bytes:
+    return query("low_blue_light")

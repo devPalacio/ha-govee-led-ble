@@ -19,6 +19,7 @@ from ..models.vocab import (
     EffectRoute,
     Evidence,
     InlineVideoState,
+    LowBlueLightSpec,
     Model,
     MusicPreset,
     NativeFamily,
@@ -245,6 +246,12 @@ class SetLightCount:
 
 
 @dataclass(frozen=True)
+class SetLowBlueLight:
+    enabled: bool
+    level: int | None = None
+
+
+@dataclass(frozen=True)
 class PaintDiy:
     """A painted DIY body: zero-based segment groups sharing one fill, activated by `code`."""
 
@@ -325,6 +332,7 @@ type Intent = (
     | BlackBorder
     | SetRegister
     | SetLightCount
+    | SetLowBlueLight
     | DreamviewIntent
     | PaintDiy
     | PaletteDiy
@@ -558,7 +566,9 @@ def evidence(m: Model, intent: Intent) -> Evidence | None:
         return Read.PHYSICAL_IC_COUNT
     if isinstance(intent, PartPower) and Read.PARTS in m.reads:
         return Read.PARTS  # the lamp's fresh part flags, not a bare acknowledgement
-    if isinstance(intent, (PartPower, SwapParts, WhiteBalance, EdgeBrightness, BlankScreen, *DREAMVIEW_INTENTS)):
+    if isinstance(
+        intent, (PartPower, SwapParts, WhiteBalance, EdgeBrightness, BlankScreen, SetLowBlueLight, *DREAMVIEW_INTENTS)
+    ):
         return ACK
     if isinstance(intent, PutBack):  # the mode reply shows the effect left
         return Read.COLOUR_MODE if Read.COLOUR_MODE in m.reads else None
@@ -664,6 +674,10 @@ def cancel_light_count(m: Model) -> bytes:
     return guard(m.schema, [m.commands.writers.light_count_cancel()], m.transfers)[0]
 
 
+def low_blue_light_frame(m: Model, enabled: bool, level: int) -> bytes:
+    return guard(m.schema, [standard_commands.set_low_blue_light(enabled, level)], m.transfers)[0]
+
+
 def frames(m: Model, intent: Intent) -> list[bytes]:
     """Build an intent's frames for a model with its rules applied, refusing anything its schema rejects."""
     cap = capability(intent)
@@ -725,6 +739,8 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
             if isinstance(count, bool) or capacity is None or not 1 <= count <= capacity:
                 raise ValueError(f"light count must be between 1 and {capacity}")
             return write.light_count(count)
+        case SetLowBlueLight(enabled, level):
+            return [_low_blue_light(m, enabled, level)]
         case _ if isinstance(intent, DREAMVIEW_INTENTS):
             return [_dreamview(m, intent)]
         case NativeEffect():
@@ -762,6 +778,18 @@ def _video_setting(m: Model, intent: VideoSettingIntent) -> bytes:
                 raise ValueError("black border must be true or false")
             return video_settings.black_border(enabled)
     raise ValueError(f"unknown video setting {intent!r}")
+
+
+def _low_blue_light(m: Model, enabled: bool, level: int | None) -> bytes:
+    if Control.LOW_BLUE_LIGHT not in m.controls:
+        raise ValueError(f"{m.sku} with this identity has no low-blue-light setting")
+    spec = m.control_spec(Control.LOW_BLUE_LIGHT)
+    assert isinstance(spec, LowBlueLightSpec)
+    if not isinstance(enabled, bool) or (
+        level is not None and (type(level) is not int or not spec.minimum <= level <= spec.maximum)
+    ):
+        raise ValueError("invalid low-blue-light setting")
+    return standard_commands.set_low_blue_light(enabled, spec.default_level if level is None else level)
 
 
 def _music_frames(m: Model, intent: MusicIntent) -> list[bytes]:

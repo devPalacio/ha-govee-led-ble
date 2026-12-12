@@ -6,6 +6,7 @@ from .. import load_generated_class
 from ..converters import Rgb
 from ..frame import child, rgb_node, serialize_frame
 from ..transport import COMMAND_PREFIX
+from . import low_blue_light as _low_blue_light
 
 Cmd = load_generated_class("standard_commands", "StandardCommands")
 Selectors = load_generated_class("selectors", "Selectors")
@@ -73,6 +74,19 @@ def current_limit(value: int) -> bytes:
 def configured_strings(count: int) -> bytes:
     root, body = _frame(Cmd.CommandOp.configured_strings, Cmd.ConfiguredStringsCmd, 9)
     body.count, body.padding = count, bytes(_FLAG_PADDING)
+    return serialize_frame(root)
+
+
+def set_low_blue_light(enabled: bool, level: int) -> bytes:
+    root = Cmd()
+    root.header = bytes((COMMAND_PREFIX,))
+    root.opcode = Cmd.CommandOp.low_blue_light
+    body = child(_low_blue_light.SetBody, root)
+    body.method = b"\x01"
+    body.enabled = int(enabled)
+    body.red, body.green, body.blue = 100, 100, level
+    body.padding = bytes(12)
+    root.body = body
     return serialize_frame(root)
 
 

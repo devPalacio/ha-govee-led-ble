@@ -30,6 +30,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Control,
     EffectKind,
     IdentityValue,
+    LowBlueLightSpec,
     Model,
     NumberSpec,
     Read,
@@ -199,6 +200,13 @@ def _control_translations() -> list[str]:
         entity = json.loads(path.read_text(encoding="utf-8"))["entity"]
         for control in Control:
             spec = CONTROL_SPECS[control]
+            if isinstance(spec, LowBlueLightSpec):
+                errors.extend(
+                    f"add {platform}.{control.value} to {label}"
+                    for platform in ("switch", "number")
+                    if not isinstance(entity.get(platform, {}).get(control.value), dict)
+                )
+                continue
             platform = (
                 "switch"
                 if isinstance(spec, SwitchSpec)

@@ -12,7 +12,7 @@ from . import GoveeConfigEntry
 from .coordinator import GoveeCoordinator
 from .entity import GoveeEntity
 from .models.vocab import Control, Part, SwitchSpec, outcomes
-from .runtime.intents import PartPower, SetRegister
+from .runtime.intents import PartPower, SetLowBlueLight, SetRegister
 
 PARALLEL_UPDATES = 0
 
@@ -39,6 +39,11 @@ async def async_setup_entry(
                     )
                 )
                 is not None
+            ),
+            *(
+                [GoveeLowBlueLightSwitch(coordinator)]
+                if any(Control.LOW_BLUE_LIGHT in model.controls for model in models)
+                else []
             ),
             *(GoveePartSwitch(coordinator, part) for part in coordinator.parts),
         ]
@@ -101,3 +106,27 @@ class GoveePartSwitch(GoveeEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self._submit(PartPower(self._part.key, False))
+
+
+class GoveeLowBlueLightSwitch(GoveeEntity, SwitchEntity):
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "low_blue_light"
+
+    def __init__(self, coordinator: GoveeCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{self.addr}_low_blue_light"
+
+    @property
+    def available(self) -> bool:
+        return super().available and Control.LOW_BLUE_LIGHT in self.coordinator.resolved.controls
+
+    @property
+    def is_on(self) -> bool | None:
+        value = self._value("low_blue_light_enabled")
+        return value if isinstance(value, bool) else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._submit(SetLowBlueLight(True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._submit(SetLowBlueLight(False))
