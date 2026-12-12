@@ -477,6 +477,8 @@ class Writers:
     gradual: Callable[[int], bytes] = standard_commands.gradual
     music_selector: Callable[..., bytes] = standard_commands.music_selector
     part_enable: Callable[[int, bool], bytes] = parts.enable
+    part_mask: Callable[[int], bytes] | None = None
+    swap_parts: Callable[[], bytes] | None = None
     light_count: Callable[[int], list[bytes]] = _light_count.direct_calibration
     light_count_cancel: Callable[[], bytes] = _light_count.direct_cancel
 
@@ -497,6 +499,7 @@ class StandardCommands:
 PART_CAPABILITIES = frozenset(
     {Capability.RGB, Capability.COLOUR_TEMP, Capability.BRIGHTNESS, Capability.SEGMENT_BRIGHTNESS}
 )
+_PART_MASK_WIDTH = 8
 
 
 @dataclass(frozen=True)
@@ -512,6 +515,13 @@ class Part:
         if not self.capabilities <= PART_CAPABILITIES:
             extra = sorted(self.capabilities - PART_CAPABILITIES)
             raise ValueError(f"part {self.key} names capabilities a part cannot take: {extra}")
+
+
+def part_mask_bits(parts: tuple[Part, ...]) -> int:
+    indices = [part.enable for part in parts]
+    if not indices or len(set(indices)) != len(indices) or any(not 0 <= index < _PART_MASK_WIDTH for index in indices):
+        raise ValueError("combined parts need distinct bit positions in one byte")
+    return sum(1 << index for index in indices)
 
 
 @dataclass(frozen=True)

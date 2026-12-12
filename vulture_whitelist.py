@@ -37,6 +37,7 @@ _.async_turn_off  # light.py
 _.async_set_segment_color  # light.py, entity service registered by name in services.py
 _.async_set_segment_color_temp  # light.py, entity service
 _.async_set_segment_brightness  # light.py, entity service
+_.async_swap_light_bars  # light.py, entity service
 _.async_set_dreamview_switch  # light.py, entity service
 _.async_set_dreamview_saturation  # light.py, entity service
 _.async_set_dreamview_video_settings  # light.py, entity service

@@ -218,6 +218,8 @@ class Lamp:
         self.parts = [True] * (
             len(speaks.model.parts) if speaks.part_count is None else speaks.part_count
         )  # each part's enable flag, by part number
+        self.part_mask_override: int | None = None
+        self.swap_ack = True
         self.clients: list[FakeClient] = []
         self.written: list[bytes] = []
         self._upload = 0
@@ -281,6 +283,8 @@ class Lamp:
                 self.bulk_settings[0x41] = bytes([2, int(write.body.body.state)])
             else:
                 self._apply(write.body, data)
+            if _named(write.body.opcode) == "swap" and not self.swap_ack:
+                return
             echo = (
                 data[2:3] if int(write.body.opcode) == Domain.dreamview_module else b""
             )  # its setting, as a video lamp sent
@@ -338,6 +342,10 @@ class Lamp:
             return
         if _named(command.opcode) == "part_enable":  # shares its code with a camera register
             self.parts[command.body.part] = bool(command.body.enabled)
+        elif _named(command.opcode) == "combined_enable":
+            self.parts = [bool(command.body.mask & (1 << part.enable)) for part in self.speaks.model.parts]
+        elif _named(command.opcode) == "swap":
+            self.segments.reverse()
         elif int(command.opcode) in _CAMERA_REGISTERS:  # the command and query codes are the same
             self.camera[int(command.opcode)] = command.body.value
         elif command.opcode == _DISPLAY_SETTING:
@@ -407,6 +415,15 @@ class Lamp:
         return bytes([Cmd.MultiSub.static, Cmd.StaticSub.colour]) + self.kelvin.to_bytes(2)
 
     def _reply(self, domain: int, group: int) -> bytes | None:
+        if domain == Domain.parts:
+            mask = self.part_mask_override
+            if mask is None:
+                mask = sum(
+                    1 << part.enable
+                    for part, enabled in zip(self.speaks.model.parts, self.parts, strict=True)
+                    if enabled
+                )
+            return frame(QUERY_PREFIX, domain, mask)
         if domain in (Domain.segments, Domain.colour_segments):
             if domain != Domain[self.speaks.pages]:
                 return None  # a layout this lamp does not speak

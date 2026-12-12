@@ -6,7 +6,7 @@ from typing import Any
 
 from kaitaistruct import KaitaiStructError
 
-from ..models.vocab import BlankScreenPolicy, Model, Read, SectionLayout, VideoSettings
+from ..models.vocab import BlankScreenPolicy, Model, Read, SectionLayout, VideoSettings, part_mask_bits
 from ..protocol.converters import PAIR_SIZE
 from ..protocol.frame import parse, schema_root
 from ..protocol.transport import (
@@ -106,10 +106,9 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
                 return Reply((domain, 0))
             return Reply((domain, 0), {domain: data.count}, identity={domain: str(data.count)})
         case "segments" if Read.SEGMENTS in model.reads:
-            fields: dict[FieldKey, object] = {}
-            for n, record in enumerate(data.segments, _first(model, data.group)):
-                fields["level", n], fields["colour", n] = record.brightness, _rgb(record.colour)
-            return Reply((domain, data.group), fields)
+            return _segments_reply(model, data)
+        case "parts" if model.commands.writers.part_mask is not None:
+            return _parts_reply(model, data.mask)
         case "colour_segments" if Read.SEGMENTS in model.reads:
             colours = enumerate(data.colours, _first(model, data.group))
             return Reply((domain, data.group), {("colour", n): _rgb(colour) for n, colour in colours})
@@ -137,11 +136,31 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
             return Reply((domain, 0), {domain: tuple(data.level)})
         case "dreamview_module":
             setting = _name(data.setting)
-            fields = {f"dreamview_{setting}": bool(data.body.value)} if setting == "same_brightness" else {}
+            fields: dict[FieldKey, object] = (
+                {f"dreamview_{setting}": bool(data.body.value)} if setting == "same_brightness" else {}
+            )
             return Reply((domain, int(data.setting)), fields)
         case "relative_brightness" if model.video is not None:
             return Reply((domain, 0), {domain: tuple(data.edges[: len(model.video.brightness_zones)])})
     return Reply((domain, 0))
+
+
+def _segments_reply(model: Model, data: Any) -> Reply:
+    fields: dict[FieldKey, object] = {}
+    for n, record in enumerate(data.segments, _first(model, data.group)):
+        fields["level", n], fields["colour", n] = record.brightness, _rgb(record.colour)
+    return Reply(("segments", data.group), fields)
+
+
+def _parts_reply(model: Model, mask: int) -> Reply:
+    try:
+        allowed = part_mask_bits(model.parts)
+    except ValueError:
+        return Reply(("parts", 0))
+    fields: dict[FieldKey, object] = (
+        {("part", part.enable): bool(mask & (1 << part.enable)) for part in model.parts} if not mask & ~allowed else {}
+    )
+    return Reply(("parts", 0), fields)
 
 
 def _report(model: Model, body: Any) -> dict[FieldKey, object]:

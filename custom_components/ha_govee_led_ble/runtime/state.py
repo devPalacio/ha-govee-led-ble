@@ -15,6 +15,7 @@ class Field:
     confirmed: bool = True  # whether the requested value has its declared evidence
     generation: int = 0
     stale: bool = False  # the observed value predates the latest request
+    required: Mapping[FieldKey, object] | None = None
 
 
 class DeviceState:
@@ -55,7 +56,9 @@ class DeviceState:
         value = self.value(key)
         return self.remembered.get(key) if value is None else value
 
-    def request(self, values: Mapping[FieldKey, object]) -> dict[FieldKey, int]:
+    def request(
+        self, values: Mapping[FieldKey, object], *, guarded: set[FieldKey] | None = None
+    ) -> dict[FieldKey, int]:
         """Record requested values; the returned generations let a newer request supersede this one."""
         generations = {}
         for index, segments in enumerate(self._model().status.kelvin_bars, 1):
@@ -65,6 +68,7 @@ class DeviceState:
             item = self.field(key)
             item.generation += 1
             item.requested, item.confirmed, item.stale = value, False, True
+            item.required = {} if guarded and key in guarded else None
             generations[key] = item.generation
         return generations
 
@@ -75,6 +79,14 @@ class DeviceState:
         for item in self._current(generations):
             item.confirmed = True
 
+    def guard(self, generations: Mapping[FieldKey, int]) -> None:
+        for item in self._current(generations):
+            item.confirmed, item.required = False, {}
+
+    def require(self, generations: Mapping[FieldKey, int], values: Mapping[FieldKey, object]) -> None:
+        for item in self._current(generations):
+            item.required = dict(values)
+
     def confirmed(self, generations: Mapping[FieldKey, int]) -> bool:
         """Whether every value of a request that no later one replaced has its evidence."""
         current = self._current(generations)
@@ -83,7 +95,7 @@ class DeviceState:
     def withdraw(self, generations: Mapping[FieldKey, int]) -> None:
         """Forget a request the device never received or refused."""
         for item in self._current(generations):
-            item.requested, item.confirmed = None, True
+            item.requested, item.confirmed, item.required = None, True, None
 
     def matches(self, key: FieldKey, requested: object, observed: object) -> bool:
         if key == "mode" and isinstance(requested, tuple) and requested[1] is None:  # any code of the mode asked for
@@ -114,7 +126,11 @@ class DeviceState:
                 and isinstance(key, tuple)
                 and key[0] == "colour"
             )
-            if not item.confirmed and not mode_colour and self.matches(key, item.requested, value):
+            required = item.required
+            complete = required is None or (
+                bool(required) and all(k in values and self.matches(k, v, values[k]) for k, v in required.items())
+            )
+            if not item.confirmed and not mode_colour and complete and self.matches(key, item.requested, value):
                 item.confirmed = True  # any later reply carrying the requested value is its evidence
         # Segment pages show the static appearance in static mode, or always where the palette is retained.
         mode = self.field("mode").observed
@@ -170,6 +186,20 @@ class DeviceState:
     def delivered(self, values: Mapping[FieldKey, object]) -> None:
         """A delivered and acknowledged static write becomes the baseline, keeping Kelvin intent as Kelvin."""
         self._baseline.update((key, value) for key, value in values.items() if isinstance(key, tuple))
+
+    def invalidate_appearance(self) -> None:
+        self.scene = None
+        for key in list(self._baseline):
+            if isinstance(key, tuple) and key[0] in ("colour", "level"):
+                del self._baseline[key]
+        for key, item in self.fields.items():
+            if isinstance(key, tuple) and key[0] in ("colour", "level"):
+                if item.confirmed:
+                    item.requested = None
+                item.observed, item.stale = None, True
+        for key in list(self.remembered):
+            if isinstance(key, tuple) and key[0] in ("colour", "level"):
+                del self.remembered[key]
 
     @property
     def baseline(self) -> dict[FieldKey, object] | None:

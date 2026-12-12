@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager, suppress
 from bleak.exc import BleakError
 
 from ..models.versions import parse
-from ..models.vocab import ACK, IDENTITY_READS, Clock, ConnectRead, Evidence, Model, Read, Reread
+from ..models.vocab import ACK, IDENTITY_READS, Clock, ConnectRead, Evidence, Model, Read, Reread, part_mask_bits
 from ..protocol.transport import A1_PREFIX, A3_PREFIX, A4_PREFIX, BULK_PREFIX, BulkAssembly
 from . import intents, status
 from .identity import Identity
@@ -77,8 +77,9 @@ class Commands:
         m = self.identity.current
         steps = self._built(m, intent)  # refused before anything is sent
         values = self._values(m, intent, steps)
-        generations = self.state.request(values)
-        key = _control(intent)
+        guarded: set[FieldKey] = {key for key in values if isinstance(key, tuple) and key[0] == "part"}
+        generations = self.state.request(values, guarded=guarded if m.commands.writers.part_mask else None)
+        key = object() if isinstance(intent, intents.SwapParts) else _control(intent)
         token = self._latest[key] = object()
         sent = False
         ok = False
@@ -96,9 +97,15 @@ class Commands:
                             if new:  # the lamp may have changed while disconnected: read who it is, then build again
                                 await self._read_identity()
                                 m = self.identity.current
-                                steps = [(step, list(intents.frames(m, step))) for step, _frames in steps]
+                                steps = self._build_steps(m, [step for step, _frames in steps])
                                 if (fresh := self._values(m, intent, steps)) != values:
-                                    values, generations = fresh, self.state.request(fresh)
+                                    guarded = {key for key in fresh if isinstance(key, tuple) and key[0] == "part"}
+                                    values, generations = (
+                                        fresh,
+                                        self.state.request(
+                                            fresh, guarded=guarded if m.commands.writers.part_mask else None
+                                        ),
+                                    )
                             ready = time.monotonic()
                             ok = await self._execute(m, intent, steps, generations, values)
                             current = self.identity.current
@@ -127,8 +134,21 @@ class Commands:
         self._built(self.identity.current, intents.complete(intent, self.state.reported, self.saved))
 
     def _built(self, m: Model, intent: Intent) -> list[tuple[Intent, list[bytes]]]:
-        every = intents.steps(m, intent, self.state.reported, self.saved)
-        return [(step, list(intents.frames(m, step))) for step in every]
+        return self._build_steps(m, intents.steps(m, intent, self.state.reported, self.saved))
+
+    def _build_steps(self, m: Model, every: Iterable[Intent]) -> list[tuple[Intent, list[bytes]]]:
+        built: list[tuple[Intent, list[bytes]]] = []
+        for step in every:
+            if isinstance(step, intents.PartPower) and m.commands.writers.part_mask is not None:
+                part_mask_bits(m.parts)
+                if Read.PARTS not in m.reads or Read.PARTS in m.status.bulk:
+                    raise ValueError("combined part writes need a standalone part read")
+                bit = 1 << intents.lamp_part(m, step.key).enable
+                intents.frames(m, intents.PartPower(step.key, step.on, bit if step.on else 0))
+                built.append((step, []))
+            else:
+                built.append((step, list(intents.frames(m, step))))
+        return built
 
     async def refresh(self) -> None:
         """The routine poll. A new connection reads everything, identity first, as the reference does: a firmware
@@ -280,13 +300,17 @@ class Commands:
         values: Mapping[FieldKey, object],
     ) -> bool:
         ack_each = isinstance(intent, intents.SetLightCount)
+        combined = isinstance(intent, intents.PartPower) and m.commands.writers.part_mask is not None
+        if combined:
+            self.state.guard(generations)
         writes = self._writes
         try:
-            events = await self._send(
-                frames,
-                m.pacing.reply,
-                ack_each=ack_each,
-            )
+            try:
+                frames, expected = await self._prepare_step(m, intent, frames, values)
+            except BaseException:
+                self.state.withdraw(generations)
+                raise
+            events = await self._send_step(m, intent, frames, ack_each=ack_each)
         except RejectedError as err:
             # Frame 0 (`start`) refused means calibration mode was never entered.
             if ack_each and self._writes > writes + 1 and self.link.connected:
@@ -307,9 +331,13 @@ class Commands:
         if any(not ack.ok for ack in acks):
             self.state.withdraw(generations)
             raise RejectedError(f"{m.sku} refused {type(intent).__name__}")
+        if combined:
+            self.state.require(generations, expected)
         if isinstance(intent, intents.Scene):
             self.state.scene = intent.key
         acknowledged = bool(acks) and len(acks) == sum(key is not None for key in status.reply_keys(m, frames))
+        if isinstance(intent, intents.SwapParts) and not acknowledged:
+            raise UnansweredError("the swap may have happened but was not acknowledged")
         if acknowledged:
             self.state.delivered(values)
         evidence = intents.evidence(m, intent)
@@ -317,10 +345,39 @@ class Commands:
             if acknowledged:
                 self.state.confirm(generations)
             return acknowledged
-        confirmed = await self._confirm(m, evidence, generations, values)
+        confirmed = await self._confirm(m, evidence, generations, expected)
         if ack_each and not confirmed and self.link.connected:
             await self._cancel_light_count(m)
         return confirmed
+
+    async def _prepare_step(
+        self, m: Model, intent: Intent, frames: list[bytes], values: Mapping[FieldKey, object]
+    ) -> tuple[list[bytes], Mapping[FieldKey, object]]:
+        if not isinstance(intent, intents.PartPower) or m.commands.writers.part_mask is None:
+            return frames, values
+        fresh = await self.read([Query(Read.PARTS)], once=True)
+        keys = [("part", part.enable) for part in m.parts]
+        if any(type(fresh.get(key)) is not bool for key in keys):
+            await self.link.release()
+            raise UnansweredError("part state is unavailable or has an unknown mask")
+        expected: dict[FieldKey, object] = {key: fresh[key] for key in keys}
+        expected.update(values)
+        mask = sum(1 << key[1] for key in keys if expected[key])
+        return intents.frames(m, intents.PartPower(intent.key, intent.on, mask)), expected
+
+    async def _send_step(
+        self, m: Model, intent: Intent, frames: list[bytes], *, ack_each: bool
+    ) -> list[Ack | Reply | None]:
+        if not isinstance(intent, intents.SwapParts):
+            return await self._send(frames, m.pacing.reply, ack_each=ack_each)
+        self.state.invalidate_appearance()
+        try:
+            return await self._send(frames, m.pacing.reply, ack_each=ack_each)
+        finally:
+            if self.link.connected:
+                with suppress(BleakError, TimeoutError):
+                    reads = (read for read in (Read.COLOUR_MODE, Read.SEGMENTS) if read in m.reads)
+                    await self.read([query for read in reads for query in self._queries(m, read)], once=True)
 
     async def _confirm(
         self, m: Model, evidence: Evidence | None, generations: dict[FieldKey, int], values: Mapping[FieldKey, object]

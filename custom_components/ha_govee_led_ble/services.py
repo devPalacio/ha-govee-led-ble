@@ -41,6 +41,7 @@ _SEGMENTS = vol.All([_whole(1, 32)], vol.Length(min=1))
 _RGB = vol.All(vol.ExactSequence((cv.byte, cv.byte, cv.byte)), vol.Coerce(tuple))
 
 _SERVICES: dict[str, dict[Any, Any]] = {
+    "swap_light_bars": {},
     "paint_segments": {
         vol.Optional("rgb_scale", default=PERCENT_MAX): _whole(0, PERCENT_MAX),
         vol.Required("groups"): vol.All(

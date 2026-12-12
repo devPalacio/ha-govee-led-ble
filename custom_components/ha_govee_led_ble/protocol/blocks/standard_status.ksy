@@ -23,6 +23,7 @@ enums:
     0x30: strip_direction  # camera_controls bodies
     0x31: camera_position
     0x32: camera_status
+    0x33: parts
     0x40: physical_ic_count
     0x41: power_on_behaviour  # power_on::reply_body
     0x43: dreamview_members  # dreamview bodies
@@ -48,6 +49,12 @@ enums:
     0x0f: music_0f
     0x13: music
 types:
+  parts_body:
+    seq:
+      - id: mask
+        type: u1
+      - id: unknown_tail
+        size-eos: true
   power_body:
     doc: The reference reads the first byte alone; a lamp running DreamView sets the next.
     seq:

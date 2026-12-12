@@ -6,22 +6,180 @@ from dataclasses import replace
 import pytest
 from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
-from custom_components.ha_govee_led_ble.models.vocab import Case, Geometry, Pacing, Rule, When
+from custom_components.ha_govee_led_ble.models.vocab import Case, ConnectRead, Geometry, Pacing, Read, Rule, When
 from custom_components.ha_govee_led_ble.protocol.transport import A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
+from custom_components.ha_govee_led_ble.protocol.writers import parts
 from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DROP, RejectedError
 from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import (
     Brightness,
     PaletteDiy,
+    PartPower,
     Power,
+    Query,
+    SegmentColour,
     SegmentColourTemp,
+    SwapParts,
+    frames,
 )
-from tests.fake_lamp import ADDRESS, Domain, Lamp, frame
+from tests.fake_lamp import ADDRESS, Domain, Lamp, Speaks, frame
 from tests.lamps import HRGBIC as MODEL
+from tests.lamps import PARTS
 
 LAMP_SKU = MODEL.sku
 FAST = replace(MODEL, pacing=Pacing(reply=0.05, read=0.1, state_poll=0, segment_poll=0))  # every poll reads all
 SLOW = replace(MODEL, pacing=Pacing(reply=0.05, read=0.1))
+COMBINED_PARTS = replace(
+    PARTS,
+    geometry=replace(PARTS.geometry, sections=10),
+    parts=(
+        replace(PARTS.parts[0], segments=tuple(range(1, 6)), enable=0),
+        replace(PARTS.parts[1], segments=tuple(range(6, 11)), enable=4),
+    ),
+    commands=replace(
+        PARTS.commands, writers=replace(PARTS.commands.writers, part_mask=parts.combined, swap_parts=parts.swap)
+    ),
+    status=replace(PARTS.status, connect=(*PARTS.status.connect, ConnectRead(Read.PARTS))),
+    pacing=Pacing(reply=0.02, read=0.02),
+)
+COMBINED_LAMP = pytest.mark.parametrize(
+    "lamp", [Speaks(COMBINED_PARTS, "ihoment_HPART_EEFF", b"1.00.00", b"1.00.00", "segments", 3)], indirect=True
+)
+
+
+@COMBINED_LAMP
+@pytest.mark.parametrize(
+    ("before", "key", "on", "after"),
+    [(0x00, "panel", True, 0x01), (0x01, "ring", True, 0x11), (0x10, "ring", False, 0x00), (0x11, "ring", False, 0x01)],
+)
+async def test_combined_parts_preserve_the_other_part(hass, lamp, before, key, on, after) -> None:
+    device = Device(hass, ADDRESS, COMBINED_PARTS)
+    await device.refresh()
+    lamp.parts = [bool(before & 1), bool(before & 0x10)]
+    lamp.written.clear()
+    assert await device.submit(PartPower(key, on))
+    assert [packet[2] for packet in lamp.written if packet[:2] == b"\x33\x33"] == [after]
+    await device.release()
+
+
+@COMBINED_LAMP
+async def test_combined_parts_read_fresh_and_serialise_competing_writes(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, COMBINED_PARTS)
+    await device.refresh()
+    lamp.parts = [True, True]
+    lamp.written.clear()
+    lamp.delay[Domain.parts] = 0.005
+
+    assert all(await asyncio.gather(device.submit(PartPower("panel", False)), device.submit(PartPower("ring", False))))
+    assert lamp.parts == [False, False]
+    messages = [packet[:3] for packet in lamp.written if packet[1] == Domain.parts]
+    assert messages == [
+        b"\xaa\x33\x00",
+        b"\x33\x33\x10",
+        b"\xaa\x33\x00",
+        b"\xaa\x33\x00",
+        b"\x33\x33\x00",
+        b"\xaa\x33\x00",
+    ]
+    await device.release()
+
+
+@COMBINED_LAMP
+@pytest.mark.parametrize("unknown", [None, 0x80, 0x91])
+async def test_combined_parts_refuse_unknown_or_missing_fresh_mask(hass, lamp, unknown) -> None:
+    device = Device(hass, ADDRESS, COMBINED_PARTS)
+    await device.refresh()
+    if unknown is None:
+        lamp.drop[Domain.parts] = 1
+    else:
+        lamp.part_mask_override = unknown
+    lamp.written.clear()
+
+    with pytest.raises(TimeoutError):
+        await device.submit(PartPower("panel", False))
+    assert not any(packet[:2] == b"\x33\x33" for packet in lamp.written)
+    assert device.state.field(("part", 0)).requested is None
+    with pytest.raises(ValueError, match="fresh complete mask"):
+        frames(COMBINED_PARTS, PartPower("panel", False))
+    await device.release()
+
+
+@COMBINED_LAMP
+async def test_combined_parts_confirm_both_values(hass, lamp, monkeypatch) -> None:
+    lamp.parts[0] = False
+    device = Device(hass, ADDRESS, COMBINED_PARTS)
+    await device.refresh()
+    apply = lamp._apply
+
+    def alter_sibling(command, data):
+        apply(command, data)
+        if command.opcode.name == "combined_enable":
+            lamp.parts[1] = False
+
+    monkeypatch.setattr(lamp, "_apply", alter_sibling)
+    assert not await device.submit(PartPower("panel", False))
+    assert not device.state.field(("part", 0)).confirmed
+    lamp.parts[1] = True
+    await device.commands.read([Query(Read.PARTS)])
+    assert device.state.field(("part", 0)).confirmed
+    await device.release()
+
+
+@COMBINED_LAMP
+async def test_timed_out_part_read_retires_the_link_before_another_write(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, COMBINED_PARTS)
+    await device.refresh()
+    old_client = lamp.clients[-1]
+    lamp.drop[Domain.parts] = 1
+    with pytest.raises(TimeoutError):
+        await device.submit(PartPower("panel", False))
+    assert not device.link.connected
+    lamp.parts = [True, False]
+    assert await device.submit(PartPower("panel", False))
+    old_client.notify(frame(QUERY_PREFIX, Domain.parts, 0x11))
+    assert device.state.value(("part", 0)) is False
+    assert device.state.value(("part", 4)) is False
+    assert lamp.parts == [False, False]
+    await device.release()
+
+
+@COMBINED_LAMP
+async def test_relative_swap_is_not_retried_and_refreshes_after_missing_ack(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, COMBINED_PARTS)
+    lamp.segments[0] = (100, (255, 0, 0))
+    await device.refresh()
+    assert (baseline := device.state.baseline) is not None and baseline["colour", 1] == (255, 0, 0)
+    lamp.written.clear()
+    lamp.swap_ack = False
+
+    with pytest.raises(TimeoutError, match="may have happened"):
+        await device.submit(SwapParts())
+    assert sum(packet[:2] == b"\x33\x34" for packet in lamp.written) == 1
+    assert (baseline := device.state.baseline) is not None and baseline["colour", 10] == (255, 0, 0)
+    await device.release()
+
+
+@COMBINED_LAMP
+async def test_two_relative_swap_requests_are_not_coalesced(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, COMBINED_PARTS)
+    await device.refresh()
+    lamp.written.clear()
+    assert all(await asyncio.gather(device.submit(SwapParts()), device.submit(SwapParts())))
+    assert sum(packet[:2] == b"\x33\x34" for packet in lamp.written) == 2
+    await device.release()
+
+
+@COMBINED_LAMP
+async def test_relative_swap_with_incomplete_readback_cannot_restore_stale_colours(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, COMBINED_PARTS)
+    await device.refresh()
+    await device.submit(SegmentColour((((1,), (255, 0, 0)),)))
+    assert device.state.baseline is not None
+    lamp.drop[Domain.segments] = 1
+    assert await device.submit(SwapParts())
+    assert device.snapshot(static=True) is None
+    assert device.state.value(("colour", 1)) is None
+    await device.release()
 
 
 @pytest.fixture
@@ -154,6 +312,30 @@ async def test_two_bar_kelvin_uses_fresh_mode_before_segment_confirmation(hass) 
     next_request = device.state.request({("colour", 1): 4000})
     device._frame(frame(QUERY_PREFIX, Domain.segments, 1, bytes.fromhex("64ffd5a164ffd5a1")))
     assert not device.state.confirmed(next_request)
+    await device.release()
+
+
+async def test_bar_mask_guard_and_paired_kelvin_freshness_coexist(hass) -> None:
+    model = replace(
+        COMBINED_PARTS,
+        status=replace(COMBINED_PARTS.status, kelvin_bars=((1, 2, 3, 4, 5), (6, 7, 8, 9, 10))),
+    )
+    device = Device(hass, ADDRESS, model)
+    state = device.state
+    part = ("part", 0)
+    power = state.request({part: False}, guarded={part})
+    colour = state.request({("colour", 1): 4000})
+    state.require(power, {part: False, ("part", 4): True})
+
+    state.observe({"mode": ("static", None), ("colour", 1): 4000, part: False, ("part", 4): False})
+    assert not state.confirmed(power)
+    assert not state.confirmed(colour)
+    state.observe({part: False})
+    assert not state.confirmed(power)
+    state.observe({part: False, ("part", 4): True})
+    assert state.confirmed(power)
+    state.observe({("colour", 1): 4000})
+    assert state.confirmed(colour)
     await device.release()
 
 

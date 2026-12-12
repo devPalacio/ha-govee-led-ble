@@ -34,6 +34,7 @@ seq:
         'domain::strip_direction': zero_body
         'domain::camera_position': zero_body
         'domain::camera_status': zero_body
+        'domain::parts': zero_body
         'domain::gradual': zero_body
         'domain::gradual_early': zero_body
         'domain::relative_brightness': video_settings::relative_brightness_query
@@ -62,6 +63,7 @@ enums:
     0x30: strip_direction
     0x31: camera_position
     0x32: camera_status
+    0x33: parts
     0x40: physical_ic_count
     0x41: power_on_behaviour
     0x43: dreamview_members

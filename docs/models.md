@@ -113,6 +113,10 @@ and you extend it with what you learn. It stays outside the repository.
   a mismatched `Control` or dropping it.
 - **Parts:** only lamps built from physically separate lights the reference switches one by one. Each `Part` key is
   the entity's existing translation key; its segments are the lamp's numbers.
+  A combined part writer uses `Part.enable` as a bit position and requires a standalone `Read.PARTS`: each write reads
+  all part flags under the device lock, refuses unknown masks and confirms every flag afterwards.
+  A relative swap writer exposes the `swap_light_bars` service; it is sent once, invalidates the remembered appearance
+  and refreshes it even when the acknowledgement is missing.
 - **Geometry and recipes:** `Model.geometry` holds `Geometry(sections, lights, fit_layered)`, where `sections` is a
   fixed count or a `SectionLayout` derived from the lamp's reported lights, `lights` is the nominal physical light
   count, and `fit_layered` fits authored layered uploads to the resolved light count. Light-dependent music modes and

@@ -16,13 +16,30 @@ seq:
     enum: command_op
   - id: body
     size: 17
-    type: enable
+    type:
+      switch-on: opcode
+      cases:
+        'command_op::part_enable': enable
+        'command_op::combined_enable': combined
+        'command_op::swap': empty
   - id: checksum
     type: u1
 enums:
   command_op:
     0x30: part_enable
+    0x33: combined_enable
+    0x34: swap
 types:
+  combined:
+    seq:
+      - id: mask
+        type: u1
+      - id: unknown_tail
+        size-eos: true
+  empty:
+    seq:
+      - id: unknown_tail
+        size-eos: true
   enable:
     seq:
       - id: part

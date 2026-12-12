@@ -95,6 +95,10 @@
     }
   },
   "services": {
+    "swap_light_bars": {
+      "name": "Swap light bars",
+      "description": "Swap the light bars' relative positions and refresh their appearance."
+    },
     "paint_segments": {
       "name": "Paint segments",
       "description": "Paint colour groups onto segments. RGB scale is a percentage of the supplied colours; zero paints black without switching the light off.",

@@ -27,6 +27,7 @@ from ..models.vocab import (
     Start,
     VideoSetting,
     VideoSettings,
+    part_mask_bits,
 )
 from ..protocol.converters import KELVIN_DIRECT_RGB, PERCENT_MAX, Rgb
 from ..protocol.frame import guard
@@ -90,6 +91,12 @@ class PartPower:
 
     key: str
     on: bool
+    mask: int | None = None  # filled from a fresh read while the device lock is held
+
+
+@dataclass(frozen=True)
+class SwapParts:
+    """Exchange parts without asserting an absolute orientation."""
 
 
 @dataclass(frozen=True)
@@ -293,6 +300,7 @@ type Intent = (
     | SegmentBrightness
     | SegmentColourTemp
     | PartPower
+    | SwapParts
     | Query
     | Scene
     | MusicIntent
@@ -527,7 +535,7 @@ def evidence(m: Model, intent: Intent) -> Evidence | None:
         return Read.PHYSICAL_IC_COUNT
     if isinstance(intent, PartPower) and Read.PARTS in m.reads:
         return Read.PARTS  # the lamp's fresh part flags, not a bare acknowledgement
-    if isinstance(intent, (PartPower, WhiteBalance, EdgeBrightness, BlankScreen, *DREAMVIEW_INTENTS)):
+    if isinstance(intent, (PartPower, SwapParts, WhiteBalance, EdgeBrightness, BlankScreen, *DREAMVIEW_INTENTS)):
         return ACK
     if isinstance(intent, PutBack):  # the mode reply shows the effect left
         return Read.COLOUR_MODE if Read.COLOUR_MODE in m.reads else None
@@ -641,8 +649,10 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
             return [write.static_brightness(cmd.brightness(percent), cmd.mask(segments, m.segments))]
         case SegmentColourTemp(segments, kelvin):
             return [_kelvin(m, segments, kelvin)]
-        case PartPower(key, on):
-            return [write.part_enable(lamp_part(m, key).enable, on)]
+        case PartPower(key, on, mask):
+            return [_part_power(m, key, on, mask)]
+        case SwapParts():
+            return [_swap_parts(m)]
         case Query(read, group):
             return [_query(m, read, group)]
         case Scene(key, speed, body):
@@ -785,6 +795,23 @@ def kelvin_segments(m: Model, segments: tuple[int, ...]) -> tuple[int, ...]:
         return segments
     selected = set(segments)
     return tuple(segment for bar in m.status.kelvin_bars if selected.intersection(bar) for segment in bar)
+
+
+def _part_power(m: Model, key: str, on: bool, mask: int | None) -> bytes:
+    part = lamp_part(m, key)
+    writer = m.commands.writers.part_mask
+    if writer is None:
+        return m.commands.writers.part_enable(part.enable, on)
+    bits = part_mask_bits(m.parts)
+    if mask is None or mask & ~bits or bool(mask & (1 << part.enable)) != on:
+        raise ValueError("a combined part write needs a fresh complete mask")
+    return writer(mask)
+
+
+def _swap_parts(m: Model) -> bytes:
+    if (writer := m.commands.writers.swap_parts) is None:
+        raise ValueError(f"{m.sku} cannot swap parts")
+    return writer()
 
 
 def _kelvin(m: Model, segments: tuple[int, ...], kelvin: int) -> bytes:

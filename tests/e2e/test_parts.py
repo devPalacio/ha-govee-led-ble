@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.ha_govee_led_ble.const import DOMAIN
@@ -23,6 +23,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     When,
 )
 from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX
+from custom_components.ha_govee_led_ble.protocol.writers import parts as part_writers
 from custom_components.ha_govee_led_ble.protocol.writers import standard_commands
 from tests.conftest import call, setup_loaded
 from tests.fake_lamp import ADDRESS, WHITE, Domain, Speaks
@@ -112,6 +113,31 @@ async def test_a_device_service_on_several_of_its_lights_runs_once(hass, setup_e
     )
 
     assert len([data for data in lamp.written[before:] if data[:2] == SEGMENT_COLOUR]) == 1
+
+
+@LAMP
+async def test_relative_swap_service_is_one_shot_and_reports_an_uncertain_result(hass, setup_entry, lamp) -> None:
+    model = replace(
+        PARTS, commands=replace(PARTS.commands, writers=replace(PARTS.commands.writers, swap_parts=part_writers.swap))
+    )
+    with patch.dict(MODELS, {PARTS.sku: model}):
+        lamp.power = True
+        await setup_loaded(setup_entry, model)
+        lamp.swap_ack = False
+        lamp.written.clear()
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(DOMAIN, "swap_light_bars", {"entity_id": [MAIN, RING]}, blocking=True)
+        assert sum(data[:2] == b"\x33\x34" for data in lamp.written) == 1
+        assert any(data[:2] == b"\xaa\xa5" for data in lamp.written)
+
+
+@LAMP
+async def test_relative_swap_service_refuses_lamps_without_the_action(hass, setup_entry, lamp) -> None:
+    await setup_loaded(setup_entry, PARTS)
+    lamp.written.clear()
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "swap_light_bars", {"entity_id": MAIN}, blocking=True)
+    assert not lamp.written
 
 
 @LAMP
