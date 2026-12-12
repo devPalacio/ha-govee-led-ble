@@ -311,25 +311,21 @@ def check_music_parameters(
     unknown = set(parameters) - set(specs)
     if unknown:
         raise ValueError(f"{slug} has no music parameter {min(unknown)}")
-    checked: dict[str, Any] = {}
+    checked = dict(parameters)
     for name, value in parameters.items():
         spec = specs[name]
         if spec.kind == "switch":
             if not isinstance(value, bool):
                 raise ValueError(f"music parameter {name} must be true or false")
-            checked[name] = value
         elif spec.kind == "number":
             if not isinstance(value, int) or isinstance(value, bool) or not spec.minimum <= value <= spec.maximum:
                 raise ValueError(f"music parameter {name} must be an integer from {spec.minimum} to {spec.maximum}")
-            checked[name] = value
         elif spec.kind == "select":
             if not isinstance(value, str) or value not in spec.options:
                 raise ValueError(f"music parameter {name} must be one of {', '.join(spec.options)}")
-            checked[name] = value
         elif value is None:
             if not spec.allow_none:
                 raise ValueError(f"music parameter {name} cannot be null")
-            checked[name] = None
         else:
             if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or len(value) != _RGB_CHANNELS:
                 raise ValueError(f"music parameter {name} must be an RGB colour")
