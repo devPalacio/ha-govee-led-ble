@@ -8,6 +8,8 @@ from ..vocab import (
     Capability,
     Case,
     Control,
+    EffectKind,
+    EffectRoute,
     Geometry,
     KelvinRange,
     Model,
@@ -19,6 +21,8 @@ from ..vocab import (
     Scenes,
     StandardCommands,
     StandardStatus,
+    Start,
+    Transfer,
     When,
 )
 
@@ -43,7 +47,10 @@ MODEL = Model(
     status=StandardStatus(segment_group_size=3, retained_palette=True, queries=Queries(colour_mode=COLOUR_MODE_1)),
     music=Music(recipe=Recipe.RGBIC),
     scenes=Scenes("h619a"),
-    effects=STANDARD_EFFECTS,
+    effects={
+        **STANDARD_EFFECTS,
+        EffectKind.LAYERED: EffectRoute(Transfer.A3, Start.SCENE, default_code=402),
+    },
     paint=PHYSICAL_IC_PAINT,
     palette=STANDARD_PALETTE,
     layered_recipe=Recipe.RGBIC,

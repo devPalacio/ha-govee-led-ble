@@ -96,6 +96,19 @@ def test_models_found() -> None:
     assert MODELS
 
 
+def test_h619a_authored_layers_use_their_own_default_destination() -> None:
+    model = registry.MODELS["H619A"]
+    content = {"kind": "layered", "layers": [preset_layer_content(DEFAULT_BLANK_LAYER)]}
+
+    default = compile_content(model, content)
+    assert default.mode == ("scene", 402)
+    assert frames(model, default.intent)[-1] == standard_commands.scene_selector(402)
+
+    explicit = compile_content(model, content, diy_code=0x1234)
+    assert explicit.mode == ("scene", 0x1234)
+    assert frames(model, explicit.intent)[-1] == standard_commands.scene_selector(0x1234)
+
+
 @pytest.mark.parametrize("slots", [3, 4])
 def test_combined_segment_page_requires_four_wire_slots(slots: int) -> None:
     model = resolve(registry.MODELS["H6076"], "1.02.00", "1.00.00", (2, 1))
