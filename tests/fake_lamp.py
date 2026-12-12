@@ -203,6 +203,7 @@ class Lamp:
         self.write_started: asyncio.Event | None = None
         self.write_gate: asyncio.Event | None = None
         self.camera: dict[int, int] = dict.fromkeys(_CAMERA_REGISTERS, 0) | {Domain.camera_status: HEALTHY}
+        self.current_limit = 0
         self.white_balance = AUTO_GAINS
         self.blank_screen = bytes([0, 2, 10, 0, 120, 0])  # off, same tone, 10 s and 120 s
         self.edges = bytes([1, 4, 100, 100, 100, 100])  # video_settings.ksy relative_brightness: four edges
@@ -359,6 +360,8 @@ class Lamp:
             self.segments.reverse()
         elif int(command.opcode) in _CAMERA_REGISTERS:  # the command and query codes are the same
             self.camera[int(command.opcode)] = command.body.value
+        elif command.opcode == Cmd.CommandOp.current_limit:
+            self.current_limit = command.body.value
         elif command.opcode == _DISPLAY_SETTING:
             payload = data[4 : 4 + data[3]]
             if command.body.setting == WHITE_BALANCE:
@@ -451,6 +454,8 @@ class Lamp:
         }
         if domain in self.camera:
             return frame(QUERY_PREFIX, domain, self.camera[domain])
+        if domain == Domain.current_limit:
+            return frame(QUERY_PREFIX, domain, self.current_limit)
         if domain == Domain.power_on_behaviour:
             return frame(QUERY_PREFIX, domain, self.bulk_settings[0x41])
         if domain == _DISPLAY_SETTING:

@@ -10,9 +10,11 @@ from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.models.vocab import (
     Case,
     ConnectRead,
+    Control,
     Geometry,
     Pacing,
     Read,
+    Register,
     Rule,
     When,
 )
@@ -29,6 +31,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     Query,
     SegmentColour,
     SegmentColourTemp,
+    SetRegister,
     SwapParts,
     frames,
 )
@@ -314,6 +317,38 @@ async def test_confirmation_needs_matching_readback(device, lamp, intent, key, r
         await device.refresh()
         item = device.state.field(key)
         assert (item.requested, item.confirmed) == (None, True)  # a routine read the device contradicts wins
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(PARTS, "ihoment_HPART_EEFF", b"1.00.00", b"1.00.00", "segments", 3)],
+    indirect=True,
+)
+@pytest.mark.parametrize(
+    ("initial", "applied", "dropped", "confirmed"),
+    [(0, True, 0, True), (0, False, 0, False), (1, True, MISSES_BEFORE_DROP + 1, False)],
+    ids=["fresh-match", "ack-with-mismatch", "ack-with-cached-match"],
+)
+async def test_current_limit_confirmation_needs_fresh_readback(
+    hass, lamp, initial, applied, dropped, confirmed
+) -> None:
+    model = replace(PARTS, controls=frozenset({Control.CURRENT_LIMIT}), pacing=Pacing(reply=0.02, read=0.02))
+    device = Device(hass, ADDRESS, model)
+    lamp.current_limit = initial
+    try:
+        await device.refresh()
+        assert device.state.field("current_limit").observed == initial
+        lamp.ignore_writes = not applied
+        lamp.drop[Domain.current_limit] = dropped
+        before = len(lamp.written)
+
+        assert await device.submit(SetRegister(Register.CURRENT_LIMIT, 1)) is confirmed
+
+        item = device.state.field("current_limit")
+        assert (item.requested, item.confirmed) == (1, confirmed)
+        assert frame(0xAA, 0x0E) in lamp.written[before:]
+    finally:
+        await device.release()
 
 
 async def test_ack_and_colour_mode_echo_do_not_confirm_segment_kelvin(device, lamp) -> None:

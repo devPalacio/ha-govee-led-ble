@@ -26,7 +26,7 @@ from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX
 from custom_components.ha_govee_led_ble.protocol.writers import parts as part_writers
 from custom_components.ha_govee_led_ble.protocol.writers import standard_commands
 from tests.conftest import call, setup_loaded
-from tests.fake_lamp import ADDRESS, WHITE, Domain, Speaks
+from tests.fake_lamp import ADDRESS, WHITE, Domain, Speaks, frame
 from tests.lamps import PARTS
 from tests.models.check import parts
 
@@ -261,6 +261,33 @@ async def test_the_gradual_register_is_a_switch_without_a_camera(hass, setup_ent
 
         assert lamp.camera[register] == 1
         assert hass.states.get(switch).state == STATE_ON
+
+
+@pytest.mark.parametrize("enabled", [False, True], ids=["not-declared", "declared"])
+@LAMP
+async def test_current_limit_is_an_opt_in_read_back_switch(hass, setup_entry, lamp, enabled) -> None:
+    model = replace(PARTS, controls=frozenset({Control.CURRENT_LIMIT}) if enabled else PARTS.controls)
+    lamp.current_limit = 2  # only a reply byte of 1 enables the limit
+    with patch.dict(MODELS, {PARTS.sku: model}):
+        await setup_loaded(setup_entry, model)
+        switch = "switch.govee_hpart_current_limit"
+        query = frame(0xAA, 0x0E)
+        if not enabled:
+            assert hass.states.get(switch) is None
+            assert query not in lamp.written
+            return
+        assert query in lamp.written
+        assert hass.states.get(switch).state == STATE_OFF
+        for service, value, state in (("turn_on", 1, STATE_ON), ("turn_off", 0, STATE_OFF)):
+            before = len(lamp.written)
+            await hass.services.async_call("switch", service, {"entity_id": switch}, blocking=True)
+
+            writes = lamp.written[before:]
+            command = frame(0x33, 0x0E, value)
+            assert command in writes
+            assert query in writes[writes.index(command) + 1 :]
+            assert lamp.current_limit == value
+            assert hass.states.get(switch).state == state
 
 
 @LAMP

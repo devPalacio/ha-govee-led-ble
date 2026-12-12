@@ -396,6 +396,9 @@
       }
     },
     "switch": {
+      "current_limit": {
+        "name": "Current limit"
+      },
       "gradual": {
         "name": "Gradual"
       },

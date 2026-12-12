@@ -110,6 +110,8 @@ and you extend it with what you learn. It stays outside the repository.
   on models with `SectionLayout` in `Model.geometry` and a nominal `Geometry.lights`, reading `Read.PHYSICAL_IC_COUNT` through `status.connect`
   and updating `lights`, section count and recipe-built presets live. Every member of `Model.controls` requires direct evidence from a reachable screen or device-settings page for
   that product type in the reference. `master`'s flags are not evidence that a control belongs there.
+  `Control.CURRENT_LIMIT` explicitly opts into the current-limit switch: `aa 0e` reads it, `33 0e` writes 0 or 1,
+  and only a fresh matching read-back confirms a change.  A first reply byte of 1 means enabled; any other value means disabled.
   If the reference exposes different options, message codes,
   entity types or only a subset of controls, stop and report the exact message and UI facts rather than reusing
   a mismatched `Control` or dropping it.

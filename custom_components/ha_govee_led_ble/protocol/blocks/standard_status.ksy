@@ -17,6 +17,7 @@ enums:
     0x05: colour_mode
     0x06: firmware
     0x07: hardware
+    0x0e: current_limit  # current_limit_body
     0x14: gradual_early  # flag_body, as gradual
     0x20: wifi_hardware  # version_body
     0x21: wifi_firmware  # version_body
@@ -169,6 +170,13 @@ types:
     seq:
       - id: count
         type: s2be
+      - id: unknown_tail
+        size-eos: true
+  current_limit_body:
+    doc: Only a first byte of 1 enables the current limit; the reference ignores the remaining bytes.
+    seq:
+      - id: value
+        type: u1
       - id: unknown_tail
         size-eos: true
   flag_body:

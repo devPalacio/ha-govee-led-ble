@@ -236,6 +236,7 @@ class Read(StrEnum):
     CAMERA_POSITION = "camera_position"
     CAMERA_STATUS = "camera_status"
     GRADUAL = "gradual"
+    CURRENT_LIMIT = "current_limit"
     WHITE_BALANCE = "white_balance"
     BLANK_SCREEN = "blank_screen"
     RELATIVE_BRIGHTNESS = "relative_brightness"
@@ -303,6 +304,7 @@ class Register(StrEnum):
 
     POWER_ON_BEHAVIOUR = "power_on_behaviour"
     GRADUAL = "gradual"  # colours blend between sections
+    CURRENT_LIMIT = "current_limit"
     STRIP_DIRECTION = "strip_direction"
     CAMERA_POSITION = "camera_position"
 
@@ -316,6 +318,7 @@ class Control(StrEnum):
 
     POWER_ON_BEHAVIOUR = "power_on_behaviour"
     GRADUAL = "gradual"
+    CURRENT_LIMIT = "current_limit"
     STRIP_DIRECTION = "strip_direction"
     CAMERA_POSITION = "camera_position"
     GRADIENT = "gradient"
@@ -371,6 +374,7 @@ CONTROL_SPECS: Mapping[Control, ControlSpec] = MappingProxyType(
             visible_default=False,
         ),
         Control.GRADUAL: SwitchSpec(Register.GRADUAL),
+        Control.CURRENT_LIMIT: SwitchSpec(Register.CURRENT_LIMIT),
         Control.STRIP_DIRECTION: SelectSpec(
             Register.STRIP_DIRECTION,
             (("clockwise", 0), ("anticlockwise", 1)),

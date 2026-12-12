@@ -804,6 +804,7 @@ def _query(m: Model, read: Read, group: int) -> bytes:
 
 
 _REGISTER_WRITERS: Mapping[Register, Callable[[int], bytes]] = {
+    Register.CURRENT_LIMIT: standard_commands.current_limit,
     Register.POWER_ON_BEHAVIOUR: power_setting.setting,
     Register.STRIP_DIRECTION: lambda value: camera_controls.control(Register.STRIP_DIRECTION.value, value),
     Register.CAMERA_POSITION: lambda value: camera_controls.control(Register.CAMERA_POSITION.value, value),

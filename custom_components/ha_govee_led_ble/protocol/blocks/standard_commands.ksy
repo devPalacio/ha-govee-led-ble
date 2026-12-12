@@ -27,6 +27,7 @@ seq:
         'command_op::multi': multi_cmd
         'command_op::gradual': flag_cmd
         'command_op::gradual_early': flag_cmd
+        'command_op::current_limit': flag_cmd
   - id: checksum
     type: u1
 enums:
@@ -34,6 +35,7 @@ enums:
     0x01: power
     0x04: brightness
     0x05: multi
+    0x0e: current_limit
     0x14: gradual_early  # the gradual register where the early command language keeps it
     0x30: strip_direction  # camera_controls bodies; the standard root leaves them raw
     0x31: camera_position
