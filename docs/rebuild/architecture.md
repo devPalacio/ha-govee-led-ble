@@ -121,8 +121,9 @@ pre-filled with the model, protocol ID, firmware and hardware (no YAML override)
    the link stays requested until a new connection reads it. Identity traffic itself (handshake and identity
    queries) is always allowed. Identity is not stored across restarts (wait for HA readiness, never jump the gun).
 4. Identity belongs to the lamp, not the connection (after hardware showed the cost). A
-   disconnect never clears it. Every new connection reads it, and a command built against the retained identity waits
-   for those reads and is built again before it is sent: a firmware update
+   disconnect never clears it. Every new connection reads it before a command can use it. An invalid installed
+   count leaves the required read unanswered; a queued mask is built under the device lock for the geometry
+   confirmed by any calibration ahead of it, even on a held link. A firmware update
    reboots the lamp, which ends the link. If the new identity changes what the rules give, or the lamp reports a
    different protocol ID from the one first seen, the entry reloads, as HA does when a device's capabilities change.
 

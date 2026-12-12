@@ -47,8 +47,9 @@ class GoveeEntity(CoordinatorEntity[GoveeCoordinator]):
         device failures become HA errors."""
         sent = [intent for intent in intents if intent is not None]
         try:
-            for intent in sent:
-                self.coordinator.device.check(intent)
+            if len(sent) > 1:
+                for intent in sent:
+                    self.coordinator.device.check(intent)
             for intent in sent:
                 await self.coordinator.submit(intent)
         except ValueError as err:

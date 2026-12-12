@@ -1,5 +1,6 @@
 """A lamp that counts its installed lights: its segments follow the count it reports, and writes address them all."""
 
+import asyncio
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -62,6 +63,24 @@ async def test_segments_follow_the_installed_count(hass, setup_entry, lamp) -> N
     assert {rgb for _level, rgb in lamp.segments} == {(255, 0, 0)}
 
 
+async def _paint_during_expansion(hass, lamp, number_id: str) -> None:
+    lamp.write_started, lamp.write_gate = asyncio.Event(), asyncio.Event()
+    expansion = asyncio.create_task(
+        hass.services.async_call("number", "set_value", {"entity_id": number_id, "value": LIGHTS}, blocking=True)
+    )
+    await asyncio.wait_for(lamp.write_started.wait(), 1)
+    queued = asyncio.Event()
+
+    async def paint_expanded_segment() -> None:
+        queued.set()
+        await call(hass, MAIN, "set_segment_color", domain=DOMAIN, segments=[10], color=[1, 2, 3])
+
+    paint = asyncio.create_task(paint_expanded_segment())
+    await asyncio.wait_for(queued.wait(), 1)
+    lamp.write_gate.set()
+    await asyncio.gather(expansion, paint)
+
+
 @pytest.mark.parametrize(
     "lamp", [Speaks(COUNTED, NAME, b"1.00.00", b"1.00.00", "segments", 3, lights=LIGHTS)], indirect=True
 )
@@ -117,11 +136,12 @@ async def test_light_count_number_updates_segments_live_without_dropping_hold(ha
     assert snapshot is not None and snapshot.appearance is not None
     assert max(key[1] for key in snapshot.appearance if isinstance(key, tuple) and key[0] == "colour") == 3
 
-    await hass.services.async_call("number", "set_value", {"entity_id": number_id, "value": LIGHTS}, blocking=True)
+    await _paint_during_expansion(hass, lamp, number_id)
     await hass.async_block_till_done()
 
     assert lamp.lights == LIGHTS
     assert len(lamp.segments) == LIGHTS // 4
+    assert lamp.segments[9][1] == (1, 2, 3)
     assert lamp.clients[-1] is client and client.connected
     assert float(hass.states.get(number_id).state) == LIGHTS
     assert coordinator.resolved.segments == LIGHTS // 4

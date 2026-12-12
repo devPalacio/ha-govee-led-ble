@@ -113,7 +113,7 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
                 else model.light_capacity
             )
             if data.count < 1 or (most is not None and data.count > most):
-                return Reply((domain, 0))
+                return None
             return Reply((domain, 0), {domain: data.count}, identity={domain: str(data.count)})
         case "segments" if Read.SEGMENTS in model.reads:
             return _segments_reply(model, data)

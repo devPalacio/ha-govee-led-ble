@@ -20,6 +20,7 @@ from ..models.vocab import (
     Model,
     Read,
     Reread,
+    SectionLayout,
     VideoSubmode,
     part_mask_bits,
 )
@@ -101,19 +102,17 @@ class Commands:
         mode = self.state.value("mode")
         intent = intents.complete(intent, self.state.reported, self.saved)
         m = self.identity.current
-        steps = self._built(m, intent)  # refused before anything is sent
+        deferred = self._installed_geometry(intent)
+        steps = [] if deferred else self._built(m, intent)
         values = self._values(m, intent, steps)
-        generations = self._request(m, values)
+        generations = {} if deferred else self._request(m, values)
         key = object() if isinstance(intent, intents.SwapParts) else _control(intent)
         token = self._latest[key] = object()
-        sent = False
-        ok = False
         try:
             async with self._lock:
                 if self._latest.get(key) is token and (when is None or when()):
                     if not isinstance(intent, Query):
                         self.owner = owner
-                    sent = True
                     writes = None
                     started = time.monotonic()
                     try:
@@ -121,15 +120,10 @@ class Commands:
                             writes = self._writes
                             if new:  # the lamp may have changed while disconnected: read who it is, then build again
                                 await self._read_identity()
+                            if new or deferred:
                                 m = self.identity.current
-                                if (
-                                    isinstance(intent, intents.VideoIntent)
-                                    and m.video is not None
-                                    and m.video.inline_zones
-                                ):
-                                    raise ValueError("inline video identity changed while connecting; retry")
-                            intent, steps = self._rebuild(m, intent, steps, new, selector_when)
-                            if new and (fresh := self._values(m, intent, steps)) != values:
+                            intent, steps = self._ready_steps(m, intent, steps, new, deferred, selector_when)
+                            if (deferred or new) and ((fresh := self._values(m, intent, steps)) != values or deferred):
                                 values, generations = fresh, self._request(m, fresh)
                             ready = time.monotonic()
                             ok = await self._execute(m, intent, steps, generations, values)
@@ -143,16 +137,19 @@ class Commands:
                             time.monotonic() - started,
                             ready - started,
                         )
-                    except BaseException:
+                        return ok
+                    except BaseException as err:
                         if writes in (None, self._writes):
                             self.state.withdraw(generations)  # nothing reached the device
+                        elif isinstance(err, asyncio.CancelledError) and isinstance(intent, intents.SetLightCount):
+                            await self.link.release()  # the lamp may have applied the count before cancellation
                         raise
                 else:
                     self.state.withdraw(generations)
         finally:
             if self._latest.get(key) is token:
                 del self._latest[key]
-        return sent and ok
+        return False
 
     def _request(self, m: Model, values: Mapping[FieldKey, object]) -> dict[FieldKey, int]:
         guarded: set[FieldKey] = {key for key in values if isinstance(key, tuple) and key[0] == "part"}
@@ -164,7 +161,7 @@ class Commands:
         if isinstance(intent, intents.VideoIntent) and m.video is not None and m.video.inline_zones:
             self._inline_steps(m, intent)
             return
-        self._built(self.identity.current, intents.complete(intent, self.state.reported, self.saved))
+        self._built(m, intents.complete(intent, self.state.reported, self.saved))
 
     def _inline_steps(
         self, m: Model, intent: intents.VideoIntent
@@ -260,24 +257,45 @@ class Commands:
             if self._latest.get(key) is token:
                 del self._latest[key]
 
-    def _rebuild(
+    def _ready_steps(
         self,
         m: Model,
         intent: Intent,
         steps: list[tuple[Intent, list[bytes]]],
         new: bool,
+        deferred: bool,
         selector_when: Callable[[], bool] | None,
     ) -> tuple[Intent, list[tuple[Intent, list[bytes]]]]:
+        if new and isinstance(intent, intents.VideoIntent) and m.video is not None and m.video.inline_zones:
+            raise ValueError("inline video identity changed while connecting; retry")
         if (
             isinstance(intent, intents.MusicIntent)
             and intent.sensitivity_only
             and (new or selector_when is None or not selector_when())
         ):
             intent = replace(intent, sensitivity_only=False)
+            deferred = True
+        if deferred:
             steps = self._built(m, intent)
         elif new:
             steps = self._build_steps(m, [step for step, _frames in steps])
         return intent, steps
+
+    def _installed_geometry(self, intent: Intent) -> bool:
+        if not isinstance(self.model.geometry.sections, SectionLayout):
+            return False
+        if isinstance(intent, intents.PutBack):
+            return intent.snapshot.effect is None or isinstance(intent.snapshot.effect, intents.MusicIntent)
+        return isinstance(
+            intent,
+            intents.Colour
+            | intents.ColourTemp
+            | intents.SegmentColour
+            | intents.SegmentColourTemp
+            | intents.SegmentBrightness
+            | intents.LayeredEffect
+            | intents.MusicIntent,
+        )
 
     def _built(self, m: Model, intent: Intent) -> list[tuple[Intent, list[bytes]]]:
         return self._build_steps(m, intents.steps(m, intent, self.state.reported, self.saved))
@@ -302,21 +320,20 @@ class Commands:
         outside the integration."""
         async with self._lock, self.link.session() as new:
             if new:
-                await self.recover(identity=True)
+                await self._read_identity()
+                await self._recover_state()
             elif not self.identity.missing and (self._reread or await self._rereads(self._due())):
-                await self.recover(identity=False, settings=True)
+                await self._recover_state()
         self.state.settle()
 
-    async def recover(self, *, identity: bool, settings: bool = False) -> None:
-        """Read the model's connect reads in their order, identity first, as the reference does on a new link; with
-        identity already read, just the rest. Nothing is inferred."""
-        before = self.state.field("power").observed
+    async def _recover_state(self) -> None:
+        """Read the model's connect state in order after identity is known."""
+        if self.identity.missing:
+            return
         fresh: dict[FieldKey, object] = {}
         done: set[Read] = set()
-        while (step := self._next_connect_read(done, identity=identity)) is not None:
+        while (step := self._next_state_read(done)) is not None:
             done.add(step.read)
-            if self.identity.missing and step.read not in IDENTITY_READS:
-                return  # the layout of state replies is not known yet; readiness reports what is missing
             fresh |= await self.read(self._queries(self.identity.current, step.read), once=step.optional)
         if self.identity.missing:
             return
@@ -326,33 +343,34 @@ class Commands:
         self._state_due = now + m.pacing.state_poll
         self._segments_due = now + m.pacing.segment_poll
         # Settings change only by command: read them on a new link, and after power changed outside the integration.
-        if identity or settings or self._power_changed(before, fresh):
-            combined = any(intents.combined_query(m, read) for read in done)
-            await self.read(
-                [
-                    Query(read)
-                    for read in m.setting_reads
-                    if not (
-                        (combined and m.status.bulk_partial and read in m.bulk_domains)
-                        or (read is Read.GRADUAL and read in m.status.bulk and read.value in fresh)
-                    )
-                ]
-            )
+        combined = any(intents.combined_query(m, read) for read in done)
+        await self.read(
+            [
+                Query(read)
+                for read in m.setting_reads
+                if not (
+                    (combined and m.status.bulk_partial and read in m.bulk_domains)
+                    or (read is Read.GRADUAL and read in m.status.bulk and read.value in fresh)
+                )
+            ]
+        )
 
     async def _read_identity(self, *, strict: bool = False) -> None:
         """The connect reads that say who the lamp is, in their order."""
-        for step in self.identity.model.status.connect:
-            if step.read in IDENTITY_READS:
-                await self.read(self._queries(self.identity.current, step.read), once=step.optional and not strict)
+        try:
+            for step in self.identity.model.status.connect:
+                if step.read in IDENTITY_READS:
+                    await self.read(self._queries(self.identity.current, step.read), once=step.optional and not strict)
+        except asyncio.CancelledError:
+            await self.link.release()
+            raise
 
-    def _next_connect_read(self, done: set[Read], *, identity: bool) -> ConnectRead | None:
-        """The next connect read not yet made: the declared model's while identity is read, then its rules' outcome's
-        (rules never change the identity reads, so the order holds across the switch)."""
+    def _next_state_read(self, done: set[Read]) -> ConnectRead | None:
         return next(
             (
                 step
                 for step in self.identity.current.status.connect
-                if step.read not in done and (identity or step.read not in IDENTITY_READS)
+                if step.read not in done and step.read not in IDENTITY_READS
             ),
             None,
         )
@@ -415,7 +433,7 @@ class Commands:
                 if not self.link.connected:
                     return  # the next session is new and recovers then
                 async with self.link.session():
-                    await self.recover(identity=False, settings=True)  # the command opened this link, reading identity
+                    await self._recover_state()  # the command opened this link, reading identity
         except (BleakError, TimeoutError) as err:
             _LOGGER.debug("%s: state recovery failed: %s", self.link.address, err)
 

@@ -8,6 +8,9 @@ from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.models.vocab import (
+    SEGMENT_READS,
+    STATE_READS,
+    VERSION_READS,
     Case,
     ConnectRead,
     Control,
@@ -16,6 +19,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Read,
     Register,
     Rule,
+    SectionLayout,
     When,
 )
 from custom_components.ha_govee_led_ble.protocol.transport import A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
@@ -24,6 +28,7 @@ from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DR
 from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import (
     Brightness,
+    Colour,
     MusicIntent,
     PaletteDiy,
     PartPower,
@@ -31,6 +36,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     Query,
     SegmentColour,
     SegmentColourTemp,
+    SetLightCount,
     SetRegister,
     SwapParts,
     frames,
@@ -57,6 +63,19 @@ COMBINED_PARTS = replace(
 )
 COMBINED_LAMP = pytest.mark.parametrize(
     "lamp", [Speaks(COMBINED_PARTS, "ihoment_HPART_EEFF", b"1.00.00", b"1.00.00", "segments", 3)], indirect=True
+)
+COUNTED = replace(
+    PARTS,
+    parts=(),
+    pacing=FAST.pacing,
+    geometry=Geometry(SectionLayout(per_section=2, max_sections=10), lights=20),
+    controls=frozenset({Control.LIGHT_COUNT}),
+    status=replace(
+        PARTS.status, connect=(*VERSION_READS, ConnectRead(Read.PHYSICAL_IC_COUNT), *STATE_READS, *SEGMENT_READS)
+    ),
+)
+COUNTED_LAMP = pytest.mark.parametrize(
+    "lamp", [Speaks(COUNTED, "synthetic", b"1.00.00", b"1.00.00", "segments", 3, lights=20)], indirect=True
 )
 
 
@@ -598,3 +617,94 @@ async def test_an_unreadable_version_counts_as_no_answer(device, lamp) -> None:
     lamp.versions[Domain.firmware] = b"1.05.00"
     await device.refresh()
     assert device.identity.missing == []
+
+
+@COUNTED_LAMP
+@pytest.mark.parametrize("invalid_count", [-1, 0, 21])
+async def test_reconnect_needs_a_valid_installed_count_before_a_mask_write(hass, lamp, invalid_count) -> None:
+    device = Device(hass, ADDRESS, COUNTED)
+    try:
+        await device.refresh()
+        await device.release()
+        lamp.written.clear()
+        lamp.versions[Domain.physical_ic_count] = invalid_count.to_bytes(2, signed=True)
+
+        with pytest.raises(TimeoutError, match="physical ic count"):
+            await device.submit(Colour((1, 2, 3)))
+
+        assert queries(lamp, Domain.physical_ic_count) == MISSES_BEFORE_DROP + 1
+        assert not any(data[0] == COMMAND_PREFIX for data in lamp.written)
+        assert not device.link.connected
+
+        lamp.versions[Domain.physical_ic_count] = (12).to_bytes(2)
+        lamp.segments = lamp.segments[:6]
+        assert await device.submit(Colour((1, 2, 3)))
+        with pytest.raises(ValueError, match="segment 10 out of range"):
+            await device.submit(SegmentColour((((10,), (4, 5, 6)),)))
+        assert [data[12:14] for data in lamp.written if data[:4] == b"\x33\x05\x15\x01"] == [b"\x3f\x00"]
+    finally:
+        await device.release()
+
+
+@COUNTED_LAMP
+async def test_cancelled_installed_count_read_retires_the_held_subscription(hass, lamp, monkeypatch) -> None:
+    device = Device(hass, ADDRESS, COUNTED)
+    device.link.hold = True
+    try:
+        await device.refresh()
+        await device.release()
+        lamp.written.clear()
+        lamp.versions[Domain.physical_ic_count] = b"\x00\x00"
+        queried = asyncio.Event()
+        reply = lamp._reply
+
+        def notify_count_read(domain, group):
+            if domain == Domain.physical_ic_count:
+                queried.set()
+            return reply(domain, group)
+
+        monkeypatch.setattr(lamp, "_reply", notify_count_read)
+        refresh = asyncio.create_task(device.refresh())
+        await asyncio.wait_for(queried.wait(), 1)
+        refresh.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await refresh
+
+        assert not device.link.connected
+        with pytest.raises(TimeoutError, match="physical ic count"):
+            await device.submit(Colour((1, 2, 3)))
+        assert not any(data[0] == COMMAND_PREFIX for data in lamp.written)
+    finally:
+        await device.release()
+
+
+@COUNTED_LAMP
+async def test_queued_masks_use_the_confirmed_calibration_on_a_held_link(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, COUNTED)
+    device.link.hold = True
+    try:
+        await device.refresh()
+        client = lamp.clients[-1]
+        lamp.written.clear()
+        lamp.write_started, lamp.write_gate = asyncio.Event(), asyncio.Event()
+        calibration = asyncio.create_task(device.submit(SetLightCount(12)))
+        await asyncio.wait_for(lamp.write_started.wait(), 1)
+
+        async def queued(intent: Colour | SegmentColour, started: asyncio.Event) -> bool:
+            started.set()
+            return await device.submit(intent)
+
+        whole_started, section_started = asyncio.Event(), asyncio.Event()
+        whole = asyncio.create_task(queued(Colour((1, 2, 3)), whole_started))
+        section = asyncio.create_task(queued(SegmentColour((((10,), (4, 5, 6)),)), section_started))
+        await asyncio.wait_for(asyncio.gather(whole_started.wait(), section_started.wait()), 1)
+        lamp.write_gate.set()
+
+        calibrated, painted, refused = await asyncio.gather(calibration, whole, section, return_exceptions=True)
+        assert calibrated is True
+        assert painted is True
+        assert [data[12:14] for data in lamp.written if data[:4] == b"\x33\x05\x15\x01"] == [b"\x3f\x00"]
+        assert isinstance(refused, ValueError)
+        assert lamp.clients == [client] and client.connected
+    finally:
+        await device.release()
