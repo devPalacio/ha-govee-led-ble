@@ -207,8 +207,7 @@ class Lamp:
         self.write_gate: asyncio.Event | None = None
         self.camera: dict[int, int] = dict.fromkeys(_CAMERA_REGISTERS, 0) | {Domain.camera_status: HEALTHY}
         self.current_limit = 0
-        self.low_blue_light = (False, 100)
-        self.refuse_low_blue_light = False
+        self.low_blue_light, self.refuse_low_blue_light = (False, 100), False
         self.low_blue_light_ack: Literal["accepted", "unanswered", "unsolicited"] = "accepted"
         self.white_balance = AUTO_GAINS
         self.blank_screen = bytes([0, 2, 10, 0, 120, 0])  # off, same tone, 10 s and 120 s
