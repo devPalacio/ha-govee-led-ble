@@ -47,7 +47,10 @@ MODEL = Model(
     confirm={**STANDARD_CONFIRM, Capability.BRIGHTNESS: ACK},  # panel brightness is write-only on H60A1
     scenes=Scenes("h60a1", scene_formats=frozenset({0, 1})),
     effects={EffectKind.PALETTE: _PALETTE_ROUTE, EffectKind.PALETTE_COMBINED: _PALETTE_ROUTE},
-    palette=PaletteSpec(families=palette_families(whole_label="Whole light", include_music=False, chase_max=8)),
+    palette=PaletteSpec(
+        families=palette_families(whole_label="Whole light", include_music=False, chase_max=8),
+        basic_speed_min=0,
+    ),
     rules=(
         Rule(
             "colour temperature range by hardware version",
