@@ -30,6 +30,7 @@ enums:
     0xa5: segments
     0x30: parts
     0x41: power_on_behaviour
+    0xa3: gradual
   mode:
     0x04: scene
     0x0a: diy
@@ -104,7 +105,14 @@ types:
             'domain::colour_mode': mode_body
             'domain::parts': parts_body
             'domain::power_on_behaviour': power_on::reply_body
+            'domain::gradual': flag_body
             'domain::segments': segments_body(segment_count, group_size)
+  flag_body:
+    seq:
+      - id: value
+        type: u1
+      - id: unknown_tail
+        size-eos: true
   power_body:
     seq:
       - id: is_on

@@ -339,7 +339,7 @@ def reply_keys(model: Model, frames: list[bytes]) -> list[ReplyKey | None]:
     return keys
 
 
-_BULK_DECODED = frozenset({"power", "brightness", "colour_mode", "segments", "parts", "power_on_behaviour"})
+_BULK_DECODED = frozenset({"power", "brightness", "colour_mode", "segments", "parts", "power_on_behaviour", "gradual"})
 
 
 def _bulk_reply(model: Model, payload: Any) -> Reply:
@@ -371,4 +371,6 @@ def _bulk_reply(model: Model, payload: Any) -> Reply:
             )
         elif name == "power_on_behaviour" and Read.POWER_ON_BEHAVIOUR in model.reads:
             fields[name] = int(body.state)
+        elif name == "gradual" and Read.GRADUAL in model.reads:
+            fields[name] = body.value
     return Reply(("bulk_status", 0), fields)

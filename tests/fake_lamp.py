@@ -214,6 +214,7 @@ class Lamp:
             Domain.dreamview_module: bytes([SAME_BRIGHTNESS, 0]),
         }
         self.bulk_mode_misses = 0
+        self.bulk_omissions: dict[int, int] = {}
         self.bulk_settings = {0x41: bytes([2, 0])}
         self.report_parts_in_bulk = False
         self.parts = [True] * (
@@ -243,28 +244,7 @@ class Lamp:
                 client.notify(frame(A3_PREFIX, self._upload, *prefix, self.uploads == "refused"))
             return
         if write.header == BULK_PREFIX:
-            records = {
-                1: bytes([int(self.power)]),
-                4: bytes([self.brightness]),
-                5: self.mode or self._static_reply(),
-            }
-            if self.bulk_mode_misses:
-                records.pop(5)
-                self.bulk_mode_misses -= 1
-            extras = dict(self.bulk_settings)
-            if self.report_parts_in_bulk:
-                extras[0x30] = bytes(self.parts)
-            records |= {int(d): extras[int(d)] for d in write.body.domains if int(d) in extras}
-            pages = []  # sections asked for come as one record per page, as on listed IDs
-            if Domain.segments in (int(d) for d in write.body.domains):
-                size = self.speaks.group_size
-                for group in range(1, (len(self.segments) + size - 1) // size + 1):
-                    page = self.segments[(group - 1) * size : group * size]
-                    pages.append((int(Domain.segments), bytes([group, *(b for lvl, rgb in page for b in (lvl, *rgb))])))
-            for bulk_frame in bulk_frames(
-                b"".join(bytes([domain, len(value)]) + value for domain, value in [*records.items(), *pages])
-            ):
-                client.notify(bulk_frame)
+            self._handle_bulk(client, write.body.domains)
             return
         if write.header == A4_PREFIX:
             if write.body.index == 0:
@@ -301,6 +281,34 @@ class Lamp:
         if (reply := self._reply(domain, int(getattr(body, "group", getattr(body, "setting", 0))))) is not None:
             asyncio.get_running_loop().call_later(self.delay.get(domain, 0), client.notify, reply)
         return
+
+    def _handle_bulk(self, client: FakeClient, domains: list[int]) -> None:
+        # The default includes base records for testing; their presence on hardware is not established.
+        records = {1: bytes([int(self.power)]), 4: bytes([self.brightness]), 5: self.mode or self._static_reply()}
+        if self.bulk_mode_misses:
+            records.pop(5)
+            self.bulk_mode_misses -= 1
+        extras = {int(Domain.gradual): bytes([self.camera[Domain.gradual]])} | self.bulk_settings
+        if self.report_parts_in_bulk:
+            extras[0x30] = bytes(self.parts)
+        records |= {int(domain): extras[int(domain)] for domain in domains if int(domain) in extras}
+        pages = []
+        if Domain.segments in (int(domain) for domain in domains):
+            size = self.speaks.group_size
+            for group in range(1, (len(self.segments) + size - 1) // size + 1):
+                page = self.segments[(group - 1) * size : group * size]
+                page += [(0, (0, 0, 0))] * (size - len(page))
+                pages.append((int(Domain.segments), bytes([group, *(b for lvl, rgb in page for b in (lvl, *rgb))])))
+        for domain, remaining in self.bulk_omissions.items():
+            if remaining:
+                self.bulk_omissions[domain] -= 1
+                records.pop(domain, None)
+                if domain == Domain.segments:
+                    pages = pages[:-1]
+        for bulk_frame in bulk_frames(
+            b"".join(bytes([domain, len(value)]) + value for domain, value in [*records.items(), *pages])
+        ):
+            client.notify(bulk_frame)
 
     def _handle_light_count(self, client: FakeClient, op: Any) -> None:
         action = int(op.action)

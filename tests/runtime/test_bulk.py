@@ -8,16 +8,37 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.ha_govee_led_ble.const import DOMAIN
 from custom_components.ha_govee_led_ble.models.registry import MODELS
-from custom_components.ha_govee_led_ble.models.vocab import Read
+from custom_components.ha_govee_led_ble.models.vocab import (
+    VERSION_READS,
+    Clock,
+    ConnectRead,
+    Control,
+    PolledRead,
+    Read,
+    Register,
+)
 from custom_components.ha_govee_led_ble.protocol.transport import BulkAssembly
 from custom_components.ha_govee_led_ble.runtime.device import Device
-from custom_components.ha_govee_led_ble.runtime.intents import Query, frames
+from custom_components.ha_govee_led_ble.runtime.intents import Query, SetRegister, frames
 from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
-from tests.fake_lamp import ADDRESS, Speaks, bulk_frames, frame
+from tests.fake_lamp import ADDRESS, Domain, Speaks, bulk_frames, frame
 from tests.lamps import BULK
 
 LAMP = pytest.mark.parametrize(
     "lamp", [Speaks(BULK, "ihoment_HBULK_EEFF", b"1.00.00", b"1.00.00", "segments", 3)], indirect=True
+)
+
+GRADUAL_BULK = replace(
+    BULK,
+    parts=(),
+    controls=frozenset({Control.GRADUAL}),
+    status=replace(
+        BULK.status,
+        connect=(*VERSION_READS, ConnectRead(Read.COLOUR_MODE)),
+        polled=(PolledRead(Read.COLOUR_MODE, Clock.STATE),),
+        bulk=frozenset({Read.SEGMENTS, Read.GRADUAL}),
+        bulk_partial=True,
+    ),
 )
 
 
@@ -34,6 +55,84 @@ def test_bulk_queries_include_only_the_settings_the_identity_has() -> None:
     assert frames(replace(BULK, parts=(), controls=frozenset()), Query(Read.BULK_STATUS))[0].hex() == (
         "ac030000000000000000000000000000000000af"
     )
+    assert frames(GRADUAL_BULK, Query(Read.COLOUR_MODE))[0].hex() == "ac0302a5a30000000000000000000000000000ab"
+
+
+@LAMP
+@pytest.mark.parametrize("omitted", [None, 0x05, 0xA3, 0xA5])
+async def test_combined_partial_reply_publishes_only_present_records_without_retry(hass, lamp, omitted) -> None:
+    device = Device(hass, ADDRESS, GRADUAL_BULK)
+    lamp.camera[Domain.gradual] = 1
+    if omitted is not None:
+        lamp.bulk_omissions[omitted] = 20
+
+    await device.refresh()
+
+    requests = [packet for packet in lamp.written if packet[:5] == bytes([0xAC, 3, 2, 0xA5, 0xA3])]
+    assert len(requests) == 1
+    assert device.link.connected
+    assert device.state.value("mode") == (None if omitted == 0x05 else ("static", 0))
+    assert device.state.value("gradual") == (None if omitted == 0xA3 else 1)
+    assert device.state.value(("colour", GRADUAL_BULK.segments)) == (None if omitted == 0xA5 else (255, 255, 255))
+    assert device.state.value("brightness") == 100
+    assert not [packet for packet in lamp.written if packet[:4] == bytes([0xAC, 3, 1, 0xA3])]
+    await device.release()
+
+
+@LAMP
+async def test_partial_combined_reply_keeps_earlier_observations(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, GRADUAL_BULK)
+    await device.refresh()
+    lamp.camera[Domain.gradual] = 1
+    lamp.segments[-1] = (30, (10, 20, 30))
+    lamp.bulk_omissions.update({0xA3: 20, 0xA5: 20})
+    lamp.written.clear()
+
+    await device.link.release()
+    await device.refresh()
+
+    assert device.state.value("gradual") == 0
+    assert device.state.value(("colour", GRADUAL_BULK.segments)) == (255, 255, 255)
+    assert len([packet for packet in lamp.written if packet[0] == 0xAC]) == 1
+    assert device.link.connected
+    await device.release()
+
+
+def test_combined_gradual_rejects_an_empty_record() -> None:
+    [packet] = bulk_frames(bytes([0xA3, 0]))
+    assert decode(GRADUAL_BULK, packet) is None
+
+
+@LAMP
+async def test_combined_gradual_confirms_a_write_from_a_fresh_reply(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, GRADUAL_BULK)
+    await device.refresh()
+    lamp.written.clear()
+
+    assert await device.submit(SetRegister(Register.GRADUAL, 1))
+    assert device.state.value("gradual") == 1
+    assert [packet[:5] for packet in lamp.written if packet[0] == 0xAC] == [bytes([0xAC, 3, 2, 0xA5, 0xA3])]
+    await device.release()
+
+
+@LAMP
+async def test_partial_combined_reply_cannot_confirm_a_missing_write_value(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, GRADUAL_BULK)
+    await device.refresh()
+    lamp.written.clear()
+    lamp.bulk_omissions[0xA3] = 2
+
+    assert not await device.submit(SetRegister(Register.GRADUAL, 1))
+    gradual = device.state.field("gradual")
+    assert gradual.observed == 0 and not gradual.confirmed
+    assert len([packet for packet in lamp.written if packet[:5] == bytes([0xAC, 3, 2, 0xA5, 0xA3])]) == 2
+    assert device.link.connected
+
+    await device.link.release()
+    await device.refresh()
+    refreshed = device.state.field("gradual")
+    assert refreshed.observed == 1 and refreshed.confirmed
+    await device.release()
 
 
 @LAMP

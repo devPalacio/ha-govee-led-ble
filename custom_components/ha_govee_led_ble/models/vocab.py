@@ -545,9 +545,9 @@ class StandardStatus:
     # values current too; a value may be read at connect, kept up to date, or both.
     polled: tuple[PolledRead, ...] = STANDARD_POLLED
     reread_on: frozenset[Reread] = frozenset({Reread.POWER_CHANGED_OUTSIDE})
-    # What the lamp's combined reply carries beyond power, brightness and mode, when asked for it: the mode read then
-    # asks for these too, and is answered only when all of them came. Empty: no combined reply.
+    # What the lamp's combined reply can carry beyond power, brightness and mode. Empty: no combined reply.
     bulk: frozenset[Read] = frozenset()
+    bulk_partial: bool = False  # a well-framed combined reply answers the read even when records are absent
     retained_palette: bool = False  # segment writes publish no pages; during effects, pages report static colours
     mode_colour: bool = False  # the mode reply carries a one-segment lamp's static colour, which Cancel puts back
     mode_pair_colour: bool = False  # the mode reply carries one static colour for each of two lights
@@ -789,9 +789,11 @@ class Model:
 
     @property
     def bulk_domains(self) -> tuple[Read, ...]:
-        """What the combined read asks for on this identity, in the reference's order: settings, then segments."""
-        settings = tuple(read for read in self.setting_reads if read in self.status.bulk)
-        return (*settings, *((Read.SEGMENTS,) if Read.SEGMENTS in self.status.bulk else ()))
+        """What the combined read asks for on this identity, in the reference's order."""
+        settings = tuple(read for read in self.setting_reads if read in self.status.bulk and read is not Read.GRADUAL)
+        segments = (Read.SEGMENTS,) if Read.SEGMENTS in self.status.bulk else ()
+        gradual = (Read.GRADUAL,) if Read.GRADUAL in self.setting_reads and Read.GRADUAL in self.status.bulk else ()
+        return (*settings, *segments, *gradual)
 
     @property
     def video_settings(self) -> frozenset[VideoSetting]:

@@ -33,7 +33,7 @@ from .status import Ack, FieldKey, Reply, ReplyKey
 
 _LOGGER = logging.getLogger(__name__)
 _READS_PER_CHECK = 2  # a mismatch earns one re-read, never acceptance
-# The reference's limit: more unanswered queries in a row than this end the link.
+# More unanswered queries in a row than this end the link.
 MISSES_BEFORE_DROP = 10
 _UPLOADS = (
     A3_PREFIX,
@@ -327,7 +327,17 @@ class Commands:
         self._segments_due = now + m.pacing.segment_poll
         # Settings change only by command: read them on a new link, and after power changed outside the integration.
         if identity or settings or self._power_changed(before, fresh):
-            await self.read([Query(read) for read in m.setting_reads])
+            combined = any(intents.combined_query(m, read) for read in done)
+            await self.read(
+                [
+                    Query(read)
+                    for read in m.setting_reads
+                    if not (
+                        (combined and m.status.bulk_partial and read in m.bulk_domains)
+                        or (read is Read.GRADUAL and read in m.status.bulk and read.value in fresh)
+                    )
+                ]
+            )
 
     async def _read_identity(self, *, strict: bool = False) -> None:
         """The connect reads that say who the lamp is, in their order."""
@@ -544,8 +554,8 @@ class Commands:
         return False
 
     async def read(self, queries: list[Query], *, once: bool = False) -> dict[FieldKey, object]:
-        """Send queries and return the fields their replies carried. As in the reference, an unanswered query is
-        sent again until it is answered; too many misses in a row end the link, so setup or the next poll retries.
+        """Send queries and return the fields their replies carried. An unanswered query is sent again until it is
+        answered; too many misses in a row end the link, so setup or the next poll retries.
         Sent `once`, an unanswered query is left unanswered."""
         # Queries use the identity read so far: the declared model reads identity itself.
         sends = [(query, frame) for query in queries for frame in intents.frames(self.identity.current, query)]
@@ -726,11 +736,12 @@ def _control(intent: Intent) -> Hashable:
 
 
 def _combined(m: Model, read: Read) -> frozenset[FieldKey]:
-    """What a combined read must carry to count as answered: the mode, and every segment it was asked for."""
-    if not m.status.bulk or read not in (Read.COLOUR_MODE, Read.BULK_STATUS):
+    """What a combined read must carry to count as answered."""
+    if m.status.bulk_partial or not intents.combined_query(m, read):
         return frozenset()
     segments = {("colour", n) for n in range(1, m.segments + 1)} if Read.SEGMENTS in m.status.bulk else set()
-    return frozenset({"mode", *segments})
+    gradual = {Read.GRADUAL.value} if Read.GRADUAL in m.bulk_domains else set()
+    return frozenset({"mode", *segments, *gradual})
 
 
 def _answered(event: Ack | Reply | None) -> bool:

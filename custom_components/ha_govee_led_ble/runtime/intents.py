@@ -750,10 +750,16 @@ def _uploaded(m: Model, intent: PaintDiy | PaletteDiy | LayeredEffect) -> list[b
     return [*effect_bodies.layered_effect(intent.layers, geometry), _start(m, route, intent)]
 
 
+def combined_query(m: Model, read: Read) -> bool:
+    return bool(m.status.bulk) and (
+        read in {Read.COLOUR_MODE, Read.BULK_STATUS} or (Read.GRADUAL in m.status.bulk and read in m.status.bulk)
+    )
+
+
 def _query(m: Model, read: Read, group: int) -> bytes:
     if read not in m.reads:
         raise ValueError(f"{m.sku} cannot read {read}")
-    if m.status.bulk and read in {Read.COLOUR_MODE, Read.BULK_STATUS}:
+    if combined_query(m, read):
         return bulk_status.query(r.value for r in m.bulk_domains)
     if read in m.status.bulk:
         return bulk_status.query((read.value,))
