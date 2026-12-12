@@ -8,7 +8,7 @@ license: MIT
 
 # govee-model
 
-Argument: `add <SKU>`, `repair <issue or SKU>` or `affirm <SKU>`, with an identity (firmware, hardware, protocol ID) if known.
+Argument: `add <SKU>`, `repair <SKU>` (an issue may supply the report) or `affirm <SKU>`, with an identity (firmware, hardware, protocol ID) if known.
 
 One job behind three entries: reverse engineer the lamp, compare it with what we ship, then act on the differences.
 
@@ -29,25 +29,20 @@ rules), `models/vocab.py` and the closest existing model. Moving a model over fr
    release grouped them. List required and optional connect reads in the
    [standard order](../../../docs/models.md#evidence-for-each-part); what it keeps up to date afterwards; which parts it has; how
    each uploaded effect travels and starts; whose scene names users know it by; and a **Settings & Diagnostics table**
-   comparing three columns (the reference's reachable screen and device settings, `master`, and `vocab.Control`) with
-   exact write opcodes, read domains/selectors and allowed values.
+   comparing the reference's reachable screen and device settings with `vocab.Control`, with exact write opcodes,
+   read domains/selectors and allowed values.
 3. **Compare** with the model folder, its `.ksy` and the routes that use them; the rules against the brief's list of
    checks, where a rule doing two checks is a defect. For `repair`, start at the reported operation and identity and
-   find the earliest divergence; someone other than the author traces it again before you call it the cause.
+   find the earliest divergence; where the cause is disputed, someone other than the author traces it again.
 4. **Act:**
    - `add`: write the model's files as [models](../../../docs/models.md) says, `experimental=True` for a new model.
    - `repair`: fix the root cause where it lives (model data and `<sku>.ksy` before shared code, removing any
      unrouted `.ksy` domains alongside rule fixes), with a test that fails without it.
    - `affirm`: change nothing; report.
-   - Scope gate: adding or repairing a model normally touches `models/<sku>/`, `manifest.json`, `README.md`,
-     `services.yaml`, `strings.json` and `translations/en.json`, `protocol/blocks/`, `protocol/writers/`,
-     `protocol/converters.py`, `models/` presets, `docs/rebuild/known-problems.md`, and `tests/fake_lamp.py` (plus
-     `tests/models/test_baseline.py` during migration). For a [change that needs approval](../../../docs/models.md#a-models-files),
-     stop and ask, returning `Result: BLOCKED` with the reference evidence, but only after mapping the feature to
-     existing vocabulary as that section says. Follow the reference over `master`, recording any `master` baseline
-     difference in `KNOWN_FAILURES`.
-   - Treat `tests/models/check.py` failures as evidence alarms, never invariants to weaken: re-trace reachability from
-     the device-list entry (or verify on a real lamp) before proposing any change to `check.py` or `Model`.
+   - Scope gate: [a model's files and the shared changes it may make](../../../docs/models.md#a-models-files). For a
+     change that needs approval, stop and ask, returning `Result: BLOCKED` with the reference evidence, but only after
+     mapping the feature to existing vocabulary as that section says.
+   - Treat `tests/models/check.py` failures as [evidence alarms](../../../docs/models.md#done).
 5. **Findings:** each difference as `match`, `defect`, `missing support`, `evidence conflict`, `deviation` (we follow
    a lamp against the reference: a labelled rule and a known problem), `non-goal` or `unchecked`.
 
@@ -56,10 +51,9 @@ rules), `models/vocab.py` and the closest existing model. Moving a model over fr
 - When files change (`add` and `repair`, not read-only `affirm`):
   - Run `uv run --no-sync pytest tests/models/ -q` while iterating, and follow the testing and final integrated
     `make check` guidance in [CONTRIBUTING](../../../CONTRIBUTING.md#development).
-  - Run one independent `code-review` pass in parallel with the final check gate (checking reachability from the
-    device-list entry, any shared change, [models](../../../docs/models.md) layout rules, and baseline or
-    known-problems entries); fix valid findings and rerun checks if those changes could invalidate them, without looping
-    repeated review passes.
+  - Run the [independent review](../../../CONTRIBUTING.md#review-and-change-design) once, alongside the final check
+    gate, focused on reachability from the device-list entry, any shared change, [models](../../../docs/models.md)
+    layout rules and known-problems entries; fix valid findings and rerun checks only if the fixes could invalidate them.
   - Commit as conventional commits (`feat: add the <SKU> model`), with lines added and removed per commit, and no push.
 - The report starts `Result: PASS`, `FAIL`, `MIXED` or `BLOCKED`, then one sentence on what users notice, then the
   findings, each shared change, and what is left `unchecked`.

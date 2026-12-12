@@ -7,37 +7,30 @@ Delete this guide when the migration is done.
 ## Moving a model over from master
 
 Workers own routine repairs and retries in their own worktree and isolated environment, using the existing supported
-tools. Honour holds until released; escalate only work with shared impact or that needs new approval.
+tools. Honour holds until released; escalate only [changes that need approval](models.md#a-models-files).
 
 `add <SKU>` for a model master ships, one model per branch, on any agent platform:
 
 1. **Inputs from the operator:** the reference's location and, if one exists, a private brief for the model. Both
    stay outside the repository; never copy, quote or link them.
-2. **Master is evidence, not a spec.** Read its code with `git show master:<path>` (`git grep -il <SKU> master`
-   finds it). Nothing comes over unreviewed: names, fields, schemas and cruft are judged against the reference.
+2. **The reference first; master last.** Brief the model from the reference before opening master. Read master
+   (`git show master:<path>`) only to explain a specific baseline difference or find a user-facing name to keep.
+   Nothing comes over unreviewed: names, fields, schemas and cruft are judged against the reference. Where it helps
+   explain a baseline difference, add master's settings as a third column of the skill's Settings table.
 3. **No migration parts.** Nothing that keeps master's names or data working (other catalogues' scene names,
    effect-name aliases, recorded name lists) goes in a model; that is deferred work (below).
-4. **Shared changes first, in their own commits.** Keep one-off specs in `models/<sku>/__init__.py` until a second
-   model shares them unchanged. When two or more models share a block, writer, converter or preset that does not exist,
-   add it generically before the model commit, with its own test, so it can land on `rebuild` alone; stop and confirm
-   with the operator before adding new `Model` fields or runtime/effect/studio mechanics. Never shape shared code
-   around one model, and never edit another model to fit.
-   Keep evidence and handoffs per model. Workers report shared needs to the orchestrator, who tracks dependent models
-   and their evidence, appoints one shared owner and redirects other workers to independent work. The owner checks the
-   generic design against the models needing it. The approved shared prerequisite lands separately before dependent
-   migration resumes; workers never implement the same shared change in parallel.
-   After each shared landing, the orchestrator checks active dependencies. Affected workers pause at a safe checkpoint,
-   preserve their work, rebase and test affected behaviour. Unaffected workers continue and rebase before landing.
-   Never rebase while the worker is editing. For each rebase, first verify a recovery ref outside `refs/heads/`, then
-   use `--no-update-refs --no-autostash`.
-5. **Grade against the byte baseline.** Registering the model makes `tests/models/test_baseline.py` replay every
-   identity master recorded for it (`tools/rebuild_baseline/baseline.json` stores expectations under
-   `full[sku]["declared"]` and per-identity deltas under `revisions[label]["changed" | "removed"]`). Trace each
-   difference through master and the new code: a new-code mistake is fixed; a deliberate fix of an old bug (the
-   reference disagrees with master) goes in `KNOWN_FAILURES` or `UNGRADED` with a reason in plain words, never in
-   `docs/rebuild/known-problems.md` (which tracks only `rebuild`'s own gaps and hardware deviations). Never add an
-   entry to make a test pass without that trace. When the reference contradicts an already-migrated sibling model,
-   report the contradiction in Findings without editing the sibling unasked.
+4. **Shared changes first, in their own commits.** A [shared change](models.md#a-models-files) lands on `rebuild`
+   alone, as a small commit with its own test, before the model commit that uses it. One worker owns each shared
+   change; others needing it wait for it to land, then rebase as [AGENTS.md](../AGENTS.md#git) says, with
+   `--no-autostash`, never while editing. Never edit another model to fit.
+5. **The reference grades; the byte baseline flags.** Registering the model makes `tests/models/test_baseline.py`
+   replay every identity master recorded for it (`tools/rebuild_baseline/baseline.json` stores expectations under
+   `full[sku]["declared"]` and per-identity deltas under `revisions[label]["changed" | "removed"]`). Each difference
+   is checked against the reference: a new-code mistake is fixed; where the reference disagrees with master, follow
+   the reference and record the difference in `KNOWN_FAILURES` (or, with approval, `UNGRADED`) with a reason in plain
+   words, never in `docs/rebuild/known-problems.md` (which tracks only `rebuild`'s own gaps and hardware deviations).
+   Never add an entry to make a test pass without that check. When the reference contradicts an already-migrated
+   sibling model, report the contradiction in Findings without editing the sibling unasked.
 6. **Support status:** a model moving over keeps its support status.
 7. **Commit and report:** conventional commits (`feat: add the <SKU> model`), lines added and removed per commit, no
    push. The report lists each shared change, each baseline entry with its reason, and what is left `unchecked`.
@@ -61,18 +54,34 @@ Framework, hardware qualification (`H617A`, `H618A`, `H6199`), full per-identity
 rework are complete. Remaining before merge:
 
 1. **Remaining models:** migrate the remaining models onto `rebuild`, each checked against the reference, the byte
-   baseline and `tests/models/check.py` (stopping at the settings gate when a model introduces unbuilt dialect,
-   geometry or Bluetooth-name identity shapes such as `H6125`, `H705A` or `H6181`).
+   baseline and `tests/models/check.py`. The [approval gate](models.md#a-models-files) applies to new geometry
+   sources and Bluetooth-name identity inputs, among other shared changes. A new wire dialect of an existing
+   setting is not a stop on its own.
 2. **Deferred upgrade compatibility:** wire legacy effect-name aliases, cross-catalogue scene names and saved Studio
    item migrations above.
-3. **Final audit:** per-model `govee-model affirm`, the [issue cases](migration-issue-cases.md), and deleting the
-   baseline tool and this file.
+3. **Final audit:** per-model `govee-model affirm` (the [issue cases](migration-issue-cases.md) suggest what to
+   check, and H60A6's identities without a protocol ID are decided there), then deleting the baseline tool and this
+   file.
 
 ## The byte baseline
 
-During migration, every model must match the byte baseline. Each mismatch is traced through old and new code and
-resolved as either a new-code mistake or a deliberate fix of an old bug. At the audit gate, `govee-model affirm`
-checks each model against the evidence. After that the baseline is deleted. See [tools/rebuild_baseline](../tools/rebuild_baseline/README.md).
+During migration, every difference from the byte baseline is explained against the reference, as step 5 says. At the
+audit gate, `govee-model affirm` checks each model against the evidence. After that the baseline is deleted. See
+[tools/rebuild_baseline](../tools/rebuild_baseline/README.md).
+
+Known baseline limits, deleted with the baseline:
+
+- The baseline keeps its recorded labels (`baseline.json` "revisions": `legacy`, `modern`, `pact…`);
+  `tests/models/test_baseline.py` maps each to an identity from its recorded context.
+- A model master never shipped fails `test_every_model_has_a_baseline` until the baseline is retired.
+- H60A6's recorded unlisted 2/1 identity is resolved as the newest listed ID, 1/3, as the architecture requires,
+  granting sections and settings master withheld. The baseline names every affected request as a known
+  disagreement; protocol-ID-only records still wait for firmware and hardware.
+- H6199 camera controls cover every identity whose command language is known; master offered them on one qualified
+  identity.
+
+While `rebuild` is a branch, a push to it does not start CI: `validate.yml` runs on pushes to `master` and PRs
+targeting it, or manually. Once migration lands, nothing here moves elsewhere: delete it with this file.
 
 ## What an upgrade touches
 
@@ -80,8 +89,8 @@ These are where an existing install can change; each is helped individually when
 
 1. **Entity unique IDs:** keep the lower-case Bluetooth address without colons and the translation keys used for
    number IDs. A part's light uses `{addr}_{key}` and retains its hidden `{addr}_{key}_enabled` switch.
-   The old configured-strings select is currently removed as a legacy entity; check its upgrade path when
-   string-light models move over. Unexpected ID changes create `_2` entities and break automations.
+   H7020 restores the configured-strings select with its existing unique ID. Keep that ID when migrating H705A
+   and other string-light models that expose the setting. Unexpected ID changes create `_2` entities and break automations.
 2. **Effect names:** the `effect_list` labels, scene and music aliases and reserved names that automations call.
 3. **Storage versions:** the effect stores across versions, the migration backup, UUID and entry-ID keying. A newer
    version blocks rollback.

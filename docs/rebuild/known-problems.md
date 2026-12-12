@@ -35,29 +35,20 @@ Migration from master is deferred and no model carries any of it: see [migration
 - **H7020 uses the bundled stock-scene bodies unchanged at either string count.** The earlier integration fitted
   some layered scenes to the installed geometry or refused them without a measured layout. The reference sends the
   prepared body unchanged; count-specific catalogue variants and scene sound options remain unverified.
-- **A model master never shipped fails `test_every_model_has_a_baseline`** in `tests/models/test_baseline.py`
-  until the baseline is retired.
-- **A push to `rebuild` does not start CI.** `validate.yml` runs automatically on pushes to `master` and PRs
-  targeting it. It can also be started manually.
 
 ## Deliberate deviations and scope decisions
 
 - **H60A1 without a protocol ID has one qualified colour identity, write-only panel brightness, and no segment
-  brightness.** Firmware 1.02.20 on hardware 1.04.03 gets fourteen sections, matching master's byte records and
+  brightness.** Firmware 1.02.20 on hardware 1.04.03 gets fourteen sections, matching
   owner sessions; other version pairs without an ID keep power, brightness, scenes and palette effects only.
   Panel brightness is write-only (`ACK`), and per-segment brightness is withheld because owner sessions showed
   acknowledgement without visible dimming.
 - **H60A6 without a protocol ID has one qualified colour identity.** Firmware 1.00.41 on hardware 1.04.03 gets
-  thirteen sections, matching master's byte records and the owner-qualified identity. Other version pairs without an
+  thirteen sections, matching the owner-qualified identity. Other version pairs without an
   ID keep scenes, native effects, the panel/ring switches and power-on behaviour (the reference offers those to the
   product type), but no colour. This exact-pair qualification is a deliberate deviation from the protocol-ID checks, not a version range.
   With no colour to write back, effect off there is refused: it cannot leave a scene. What those lamps should really
-  take is decided at the H60A6 audit.
-- **H60A6's recorded unlisted 2/1 identity differs from master.** The rebuild treats it as the newest listed ID, 1/3,
-  as the architecture requires, granting sections and settings that master withheld. The baseline names every
-  affected request as a known disagreement; protocol-ID-only records still wait for firmware and hardware.
-- **The byte baseline keeps its recorded labels** (`tools/rebuild_baseline/baseline.json` "revisions": `legacy`,
-  `modern`, `pact…`); `tests/models/test_baseline.py` maps each to an identity from its recorded context.
+  take is `unchecked`.
 - **H618A format-1 scenes on protocol 3/1 hardware 3.x deviate from the reference's firmware threshold.** The reference
   checks firmware at least 1.06.00 and hardware at least 1.00.02 across chip families; a real H618A on protocol 3/1
   with hardware 3.08.01 and firmware 1.00.11 accepted and reported format-1 scenes (codes 2184 and 10005), so protocol
@@ -73,7 +64,7 @@ Migration from master is deferred and no model carries any of it: see [migration
 
 - **H60A6 native uploads have no new hardware qualification.** The message definitions and byte records cover
   their layer fields, A4 framing and acknowledgement. Rendering, timing and upload refusals have only fake-lamp
-  coverage. The migration keeps the existing Supported status.
+  coverage.
 - **H618A segment reads have been tested on one layout.** A real 3/1 lamp on hardware 3.08.01 returned four
   segments per page, although the reference reads three per page on every H618A. Three per page is unobserved.
 - **H6199 on protocol 1/1 has no device evidence.** Its brightness register, colour and music selectors, A1
@@ -87,8 +78,7 @@ Migration from master is deferred and no model carries any of it: see [migration
   Home Assistant while DreamView kept running.
 - **Camera controls are tested on one identity.** Every H6199 whose command language is known gets them, as the
   reference offers them; only firmware 1.10.04 on hardware 3.02.01 has been tried. Absent and incompatible camera
-  states have never been seen. A deliberate deviation from master, which offered them on one qualified identity;
-  not a template for any other model.
+  states have never been seen. Not a template for any other model.
 - **Video settings read-back is tested on one lamp.** The mode reply's settings, white balance, blank screen and brightness zones
   decode on an H6199 with firmware 1.10.04 and hardware 3.02.01, which reports a video mode brightness of 0; a mode
   write there kept the lamp's own softness and brightness. A lamp reports them only while a video mode runs, so a

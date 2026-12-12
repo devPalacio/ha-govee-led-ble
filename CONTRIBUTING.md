@@ -2,7 +2,8 @@
 
 ## Requesting support or suggesting fixes
 
-Use one issue per exact SKU for support requests, bug reports, implementation and owner verification.
+Issues are the model inventory: one issue per exact SKU holds its support request, bug reports and owner verification.
+Work on a model starts from its SKU and the reference, not from an issue thread.
 Open separate issues for multiple models even when symptoms appear related; omit a SKU only for model-independent integration bugs.
 Use a [model support request](.github/ISSUE_TEMPLATE/model-support.md) for unregistered SKUs, keep Experimental qualification results and failures on that model's linked support request (cross-linking any separate bug report from it), and use a [bug report](.github/ISSUE_TEMPLATE/bug-report.md) for Supported models or model-independent bugs.
 Include the SKU in the title and description; point `confirmation_issue` and the README Experimental link to the model's support request.
@@ -19,7 +20,7 @@ Keep Bluetooth addresses, serial numbers, account details and other unique ident
 ## Support status
 
 New models merge as `Experimental` and ship through operator-published master candidates.
-Reference the request in the PR; keep it open through implementation and owner testing.
+Link the model's issue from the PR; it stays open until an owner confirms the model.
 After an owner confirms that exact model on hardware, clear `experimental` in `models/<sku>/__init__.py` and update the README.
 Confirm software and owner hardware separately.
 
@@ -157,10 +158,11 @@ The suite tests the foundations, never one model. The rules:
 - Fix a defect where it is caused, once, for every caller; trace every caller of what you change. Propose unrelated
   discoveries separately.
 - Characterise surprising device behaviour against evidence before changing it, and record what was measured.
-- A new model needs evidence for every protocol ID and rule the reference lists ([models](docs/models.md)).
+- A new model [covers the model completely](docs/rebuild/architecture.md#31-identity-and-rules), with the evidence
+  [models](docs/models.md) asks for.
 - Every change gets an independent review against these standards and the [architecture](docs/rebuild/architecture.md)
-  principles before it is pushed; fix what it finds or record why not. A review round tightens: it states its line
-  changes (added and removed per commit) and aims for no net growth in code, tests or documents.
+  principles before it is pushed; fix what it finds or record why not. A review round states its line changes (added
+  and removed per commit).
 - Public text (issues, pull requests, comments) is approved before it is posted.
 
 A review also asks, by area. Each question points at the standard that answers it:

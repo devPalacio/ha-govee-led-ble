@@ -64,9 +64,11 @@ Evidence lives on the model (`experimental`, `confirmation_issue`), not in a fol
 - **Entity existence uses the model-wide union of capabilities**, never the current rules' outcome, so entities don't flap
   with identity timing (#373, #569) and legacy-entity cleanup can't delete real entities. Rules (§3.1) only
   decide what a lamp may do now.
-- **Sources and geometry are first-class mapping facts:** independent light sources (the H60A6 ring and panel), installed
-  `aa 40` count, and configured strings. Where the lamp reads the user's configured strings via `aa 0f`, that count times
-  the lights per string gives the light count used to resolve the section layout. Geometry never comes from an advertisement.
+- **Sources and geometry are first-class mapping facts:** independent light sources (the H60A6 ring and panel), and
+  the geometry sources a model declares: the installed `aa 40` count, `Control.LIGHT_COUNT` calibration and
+  configured strings. Where the lamp reads the user's configured strings via `aa 0f`, that count times the lights
+  per string gives the light count used to resolve the section layout. Geometry never comes from an advertisement
+  (#548, #560).
 - **Write dialects become blocks.** A lamp that writes a value another way gets its own Kaitai writer, never a byte rewrite of another lamp's frame.
 - **Capabilities are explicit facts** in the mapping.
 - **One status shape.** `runtime/status.py` decodes replies into `Reply` and `Ack` values, the same for every model.
@@ -82,7 +84,7 @@ Evidence lives on the model (`experimental`, `confirmation_issue`), not in a fol
 | Model | A product, named by its SKU. One folder per SKU; no assumed overlap between SKUs. |
 | Device | One user's light in Home Assistant: one config entry, one HA device. Users think only in models ("my H617A"); anything about one device is shown on that device, never as a separate edition of the model. |
 | Product type | The vendor's catalogue number for a product (H617A 73, H618A 74, H6199 24). Several SKUs can share one. Docs only: nothing reads it from the lamp. |
-| Protocol ID | Two numbers the lamp reports, written `10/1`: the **protocol type** and the **protocol code**. Their separate meanings are not established, so a list of supported IDs is matched whole; a rule may still test the type or code as a range where the reference does. |
+| Protocol ID | Two numbers the lamp reports, written `10/1`: the **protocol type** and the **protocol code**. Their separate meanings are not established, so a list of supported IDs is matched whole. |
 | Supported protocol IDs | The exact list a model accepts. Older lamps, which broadcast no protocol ID, are always supported. The reference keys its lists by product type and sometimes accepts ranges; an exact per-model list is a deliberate choice. |
 | Hardware version | The controller's chip and board, fixed at the factory. First number: chip family. Second: chip model. The third number's meaning is unproven. |
 | Firmware version | The software on that chip. Numbering is per chip, so a new chip can start again at `1.00.xx` (H618A on chip `3.08`). |
@@ -185,7 +187,8 @@ The conditions a rule may use are:
 - hardware is below a value: with "at least", one hardware range (the H6199's chip family 3 except chip model 4 is two
   ranges), so no rule needs chip families or models as separate values;
 - firmware or hardware is exactly one of a list;
-- the Wi-Fi firmware or hardware is at least a value, or exactly one of a list.
+- the Wi-Fi firmware is at least a value;
+- the Wi-Fi hardware is at least a value, or exactly one of a list.
 
 Conditions inside one alternative must all hold. A rule may list alternatives, and any one passing is enough.
 Versions compare part by part as numbers, the way the reference behaviour compares them, including across chip

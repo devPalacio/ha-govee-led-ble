@@ -21,11 +21,18 @@ There is no Studio file: its screens follow from the mapping ([architecture §5.
 
 Anything else is a **shared change**. The [layer guide](rebuild/architecture.md#2-layers) says where it belongs.
 Make it generic and name it for what it does, never for a model. No SKU appears in `protocol/`, `runtime/`,
-`effects/`, `studio/`, the HA layer or the panel.
+`effects/`, `studio/`, the HA layer or the panel. Shared changes a model commonly needs land as their own small
+commits, each with its test, without approval: Kaitai blocks (`protocol/blocks/`), writers (`protocol/writers/`),
+converters (`protocol/converters.py`), `models/` presets, translations (`strings.json`, `translations/en.json`) and
+`services.yaml` entries for existing entity kinds and services, `tests/fake_lamp.py` support, and a
+[known problem](rebuild/known-problems.md) for each deviation.
 
-**Changes that need approval.** Stop and confirm before adding `Model` fields, `Control` or `Register` entries,
-or new behaviour in `runtime/`, `effects/`, `studio/`, `frontend/`, `protocol/frame.py`, `protocol/transport.py`
-or integration-root Python modules. Editing `UNGRADED` in `tests/models/test_baseline.py` also needs approval.
+**Changes that need approval.** Stop and confirm before adding a `Model` field, a `Control` or `Register` entry, an
+intent kind, an effect kind, a Studio editor or panel screen, an entity platform or service, a geometry source or
+an identity input. Approval is also required for new behaviour in `runtime/`, `effects/`, `studio/`, `frontend/`
+or integration-root Python, and for changes to framing (`protocol/frame.py`), multi-frame transport
+(`protocol/transport.py`), connection, identity or confirmation handling. See the
+[migration baseline rules](migration.md#moving-a-model-over-from-master) for `UNGRADED` approval.
 
 **Map to existing vocabulary first.** Before asking for approval, map each reference feature to existing vocabulary
 by what it means. Different names, opcodes, selectors or encodings alone do not make a new setting: use an
@@ -114,17 +121,13 @@ and you extend it with what you learn. It stays outside the repository.
   non-goal records inside bulk streams opaque). `doc:` describes wire framing, never model rules. Unknown bytes stay
   opaque (`unknown_*`), with no invented validation. Never edit `protocol/generated/`.
 - **Controls and registers:** a configuration or diagnostic control is declared in `Model.controls` from the closed
-  `Control` vocabulary (`Model.control_spec` resolves each control's register/read, options and defaults from `CONTROL_SPECS`;
-  register write limits derive from those same resolved specs;
-  `CAMERA_CONTROLS` is shorthand for a camera lamp's four controls). `power_on_behaviour` reads via `status.bulk` on
-  combined-read lamps and via standalone `0xaa 0x41` (`Queries.power_on_behaviour`, selector 0 or 2) on standalone
-  lamps. `Control.LIGHT_COUNT` exposes cuttable-strip calibration (`Writers.light_count`, `Writers.light_count_cancel`)
-  on models with `SectionLayout` in `Model.geometry` and a nominal `Geometry.lights`, reading `Read.PHYSICAL_IC_COUNT` through `status.connect`
-  and updating `lights`, section count and recipe-built presets live. Every member of `Model.controls` requires direct evidence from a reachable screen or device-settings page for
-  that product type in the reference. `master`'s flags are not evidence that a control belongs there.
-  `Control.CURRENT_LIMIT` explicitly opts into the current-limit switch: `aa 0e` reads it, `33 0e` writes 0 or 1,
-  and only a fresh matching read-back confirms a change.  A first reply byte of 1 means enabled; any other value means disabled.
-  Match a reference setting to a `Control` as [map to existing vocabulary first](#a-models-files) says.
+  `Control` vocabulary. `Model.control_spec` resolves each control's register or read, options and defaults from
+  `CONTROL_SPECS`; register write limits derive from those same resolved specs. `CAMERA_CONTROLS` is shorthand
+  for a camera lamp's four controls. A control's read follows `status.bulk` or
+  `Queries` like any other value, and `tests/models/check.py` enforces what each control requires of the model.
+  Every member of `Model.controls` requires direct evidence from a reachable screen or device-settings page for
+  that product type in the reference. Match a reference setting to a `Control` as
+  [map to existing vocabulary first](#a-models-files) says.
 - **Parts:** only lamps built from physically separate lights the reference switches one by one. Each `Part` key is
   the entity's existing translation key; its segments are the lamp's numbers.
   A combined part writer uses `Part.enable` as a bit position and requires a standalone `Read.PARTS`: each write reads
@@ -193,8 +196,8 @@ Sharing the upload subtype does not make these bodies interchangeable; the model
 
 - Only one rule sets a facet. Leave that facet at its default in `Model(...)`: omit a set member or mapping key,
   or use the declared field default. Where a field has no default, use one of the rule's outcomes as the starting
-  value. Every case must be reached by some identity, and each facet must vary between cases. Rules may change
-  status reads, but not identity reads, the retained palette read or pacing.
+  value. Every case must be reached by some identity, and each facet must vary between cases. What rules may not
+  change is in [identity and rules](rebuild/architecture.md#31-identity-and-rules).
 - A rule mentions only what matters to it. Its `otherwise` is a real outcome, never a catch-all for unknown lamps.
 - Names say what a thing is ("scene format 1", "segment read-back"), never a version label or a model.
 - Tables of wire values are data. Comments only for a why the data cannot show.
