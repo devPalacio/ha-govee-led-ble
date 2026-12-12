@@ -7,6 +7,7 @@ meta:
     - ../../protocol/blocks/standard_queries
     - ../../protocol/blocks/standard_status
     - ../../protocol/blocks/lamp_reports
+    - ../../protocol/blocks/bulk_status
     - ../../protocol/blocks/selectors
     - ../../protocol/blocks/segment_page
     - ../../protocol/blocks/command_ack
@@ -18,14 +19,14 @@ doc: |
   that do not parse with it are refused. `notify` is every frame the device sends.
   Music selectors travel under sub-command `0x0f`; segment replies carry two
   four-record A5 pages covering seven logical segments; command and query `0xa3`
-  address the one-byte gradual register.
+  address the one-byte gradual register. Combined status uses AC frames.
 types:
   write:
     seq:
       - id: header
         type: u1
         valid:
-          any-of: [0x33, 0xaa, 0xa3]
+          any-of: [0x33, 0xaa, 0xa3, 0xac]
       - id: body
         size: 18
         type:
@@ -34,6 +35,7 @@ types:
             0x33: command_write
             0xaa: status_query
             0xa3: upload::frame_body
+            0xac: bulk_query
       - id: checksum
         type: u1
   notify:
@@ -47,17 +49,34 @@ types:
       - id: header
         type: u1
         valid:
-          any-of: [0xaa, 0x33, 0xa3, 0xee]
+          any-of: [0xaa, 0x33, 0xa3, 0xac, 0xee]
       - id: body
         size: 18
         type:
           switch-on: header
           cases:
             0xaa: status_reply(segment_count, segment_group_size)
+            0xac: bulk_status::frame_body
             0xee: lamp_reports
             _: command_ack::ack(header)
       - id: checksum
         type: u1
+  bulk_query:
+    seq:
+      - id: command
+        contents: [0x03]
+      - id: num_domains
+        type: u1
+        valid:
+          max: 16
+      - id: domains
+        type: u1
+        valid:
+          any-of: [0xa5, 0xa3]
+        repeat: expr
+        repeat-expr: num_domains
+      - id: padding
+        size: 16 - num_domains
   command_write:
     seq:
       - id: opcode
@@ -155,6 +174,18 @@ types:
             'standard_status::domain::hardware': standard_status::hardware_version_body
             'standard_status::domain::gradual': standard_status::flag_body
             'standard_status::domain::segments': segment_page(segment_count, segment_group_size, false)
+  bulk_payload:
+    params:
+      - id: segment_count
+        type: u1
+      - id: group_size
+        type: u1
+    seq:
+      - id: records
+        type: bulk_status::record(segment_count, group_size)
+        repeat: eos
+        valid:
+          expr: '_.domain != bulk_status::domain::segments or _.length >= 1 + group_size * 4'
   upload_body:
     doc: A reassembled upload, including its zero padding to whole frames.
     seq:

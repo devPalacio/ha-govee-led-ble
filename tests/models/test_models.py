@@ -93,6 +93,24 @@ def test_models_found() -> None:
     assert MODELS
 
 
+def test_combined_status_follows_the_floor_lamp_identity_without_changing_ceiling_lamp_order() -> None:
+    floor = registry.MODELS["H6076"]
+    legacy = resolve(floor, "1.02.00", "1.00.00", (1, 1))
+    combined = resolve(floor, "1.02.00", "1.00.00", (2, 1))
+    ceiling = registry.MODELS["H60A6"]
+    assert frames(legacy, Query(Read.COLOUR_MODE))[0][:3] == bytes([0xAA, 5, 1])
+    assert frames(combined, Query(Read.COLOUR_MODE))[0][:5] == bytes([0xAC, 3, 2, 0xA5, 0xA3])
+    assert combined.confirm[Capability.BRIGHTNESS] is Read.COLOUR_MODE
+    for read in (Read.SEGMENTS, Read.GRADUAL):
+        assert frames(combined, Query(read))[0] == frames(combined, Query(Read.COLOUR_MODE))[0]
+    for protocol, domains in (((1, 1), [0x41, 0x30]), ((1, 2), [0x41, 0x30, 0xA5]), ((1, 3), [0x41, 0x30, 0xA5])):
+        resolved = resolve(ceiling, "1.00.41", "1.04.02", protocol)
+        expected = bytes([0xAC, 3, len(domains), *domains])
+        assert frames(resolved, Query(Read.COLOUR_MODE))[0][: len(expected)] == expected
+        assert frames(resolved, Query(Read.PARTS))[0][:4] == bytes([0xAC, 3, 1, 0x30])
+    assert not legacy.experimental and not combined.experimental
+
+
 def test_segment_action_pickers_offer_every_models_segments() -> None:
     services = load_yaml_dict(str(Path(registry.__file__).parents[1] / "services.yaml"))
     pickers = [

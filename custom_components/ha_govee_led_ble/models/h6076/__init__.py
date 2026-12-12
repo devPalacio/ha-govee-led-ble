@@ -6,8 +6,12 @@ from ..vocab import (
     MUSIC_PALETTE,
     MUSIC_SELECTOR_0F,
     PHYSICAL_IC_PAINT,
+    STANDARD_CONFIRM,
+    VERSION_READS,
     Capability,
     Case,
+    Clock,
+    ConnectRead,
     Control,
     EffectKind,
     Geometry,
@@ -20,8 +24,10 @@ from ..vocab import (
     PaletteFamily,
     PaletteSpec,
     PaletteSubstyle,
+    PolledRead,
     ProtocolId,
     Queries,
+    Read,
     Rule,
     Scenes,
     StandardCommands,
@@ -39,6 +45,11 @@ _LEGACY_MUSIC_MODES = (
     MusicMode("hopping", 0x02),
     MusicMode("beat", 0x06),
     MusicMode("spray", 0x07),
+)
+_STATUS = StandardStatus(
+    segment_group_size=4,
+    retained_palette=True,
+    queries=Queries(colour_mode=COLOUR_MODE_1),
 )
 
 MODEL = Model(
@@ -61,11 +72,7 @@ MODEL = Model(
         kelvin=KelvinRange(2200, 6500),
         writers=Writers(music_selector=MUSIC_SELECTOR_0F),
     ),
-    status=StandardStatus(
-        segment_group_size=4,
-        retained_palette=True,
-        queries=Queries(colour_mode=COLOUR_MODE_1),
-    ),
+    status=_STATUS,
     scenes=Scenes("h6076", scene_formats=frozenset({0, 1})),
     effects={
         EffectKind.PAINTED: replace(DIY_ROUTE, default_code=800),
@@ -120,6 +127,28 @@ MODEL = Model(
     ),
     controls=frozenset({Control.GRADUAL}),
     rules=(
+        Rule(
+            "combined status by protocol ID",
+            cases=(
+                Case(
+                    (When(protocol_ids=frozenset({ProtocolId(2, 1)})),),
+                    {
+                        "status": replace(
+                            _STATUS,
+                            connect=(*VERSION_READS, ConnectRead(Read.COLOUR_MODE)),
+                            polled=(
+                                PolledRead(Read.POWER, Clock.EVERY_POLL),
+                                PolledRead(Read.COLOUR_MODE, Clock.STATE),
+                            ),
+                            bulk=frozenset({Read.SEGMENTS, Read.GRADUAL}),
+                            bulk_partial=True,
+                        ),
+                        "confirm": {**STANDARD_CONFIRM, Capability.BRIGHTNESS: Read.COLOUR_MODE},
+                    },
+                ),
+            ),
+            otherwise={"status": _STATUS, "confirm": STANDARD_CONFIRM},
+        ),
         Rule(
             "colour temperature range by protocol ID",
             cases=(

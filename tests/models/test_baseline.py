@@ -329,6 +329,10 @@ H6076_KELVIN_WITHOUT_PROTOCOL_ID = (
     "master gave 2700..6500 K unless protocol ID was 1/1; the reference gives 2200..6500 K whenever protocol type is "
     "not 2, including when no protocol ID is advertised"
 )
+H6076_COMBINED_STATUS = (
+    "master used standalone status queries on protocol 2/1; the reachable reference screen requests mode, segments "
+    "and gradual together, including brightness in the combined reply"
+)
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H600A", "unidentified", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
     ("H601C", "unidentified", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
@@ -336,7 +340,12 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H6020", "unidentified", "color_temp.min", "differs", H6020_LIVE_KELVIN_RANGE),
     ("H6020", "unidentified", "query.firmware", "extra", H6020_VERSION_READS),
     ("H6020", "unidentified", "query.hardware", "extra", H6020_VERSION_READS),
-    ("H6076", "", "query.colour_mode", "differs", LIVE_SCREEN_COLOUR_MODE_SELECTOR),
+    ("H6076", "pact1.1", "query.colour_mode", "differs", LIVE_SCREEN_COLOUR_MODE_SELECTOR),
+    ("H6076", "fw1.02.00", "query.colour_mode", "differs", LIVE_SCREEN_COLOUR_MODE_SELECTOR),
+    ("H6076", "pact2.1", "query.colour_mode", "differs", H6076_COMBINED_STATUS),
+    ("H6076", "pact2.1", "query.brightness", "refused", H6076_COMBINED_STATUS),
+    ("H6076", "pact2.1", "query.segments.", "differs", H6076_COMBINED_STATUS),
+    ("H6076", "pact2.1", "boolean.gradual.query", "differs", H6076_COMBINED_STATUS),
     ("H6076", "", "effect.single-layer.template:paint", "differs", PAINT_TEMPLATE_BLACK_BACKGROUND),
     ("H6076", "fw1.02.00", "color_temp.below_min", "differs", H6076_KELVIN_WITHOUT_PROTOCOL_ID),
     ("H60A1", "", "query.bulk_status", "refused", H60A1_STANDARD_MODE_QUERY),
