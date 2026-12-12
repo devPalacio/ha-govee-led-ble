@@ -2,6 +2,8 @@
 
 import asyncio
 from dataclasses import replace
+from itertools import pairwise
+from time import monotonic
 
 import pytest
 from bleak.exc import BleakCharacteristicNotFoundError, BleakError
@@ -22,7 +24,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     SectionLayout,
     When,
 )
-from custom_components.ha_govee_led_ble.protocol.transport import A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
+from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.protocol.writers import parts
 from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DROP, RejectedError
 from custom_components.ha_govee_led_ble.runtime.device import Device
@@ -43,7 +45,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
 )
 from tests.fake_lamp import ADDRESS, Domain, Lamp, Speaks, frame
 from tests.lamps import HRGBIC as MODEL
-from tests.lamps import PAIRED_MUSIC, PARTS
+from tests.lamps import HVIDEO, PAIRED_MUSIC, PARTS
 
 LAMP_SKU = MODEL.sku
 FAST = replace(MODEL, pacing=Pacing(reply=0.05, read=0.1, state_poll=0, segment_poll=0))  # every poll reads all
@@ -77,6 +79,25 @@ COUNTED = replace(
 COUNTED_LAMP = pytest.mark.parametrize(
     "lamp", [Speaks(COUNTED, "synthetic", b"1.00.00", b"1.00.00", "segments", 3, lights=20)], indirect=True
 )
+A1_MODEL = replace(HVIDEO, pacing=FAST.pacing)
+A1_LAMP = pytest.mark.parametrize(
+    "lamp",
+    [
+        Speaks(
+            A1_MODEL,
+            "synthetic",
+            b"1.06.01",
+            b"1.00.05",
+            "colour_segments",
+            4,
+            advertised={0x8803: b"\xec\x00\x01\x01"},
+            early=True,
+            wifi=(b"1.00.30", b"1.03.00"),
+        )
+    ],
+    indirect=True,
+)
+A1_EFFECT = PaletteDiy(((1, 0),), 50, ((255, 0, 0),) * 7, combined=False, code=17)
 
 
 @pytest.mark.parametrize(
@@ -479,6 +500,111 @@ async def test_an_upload_the_lamp_does_not_accept_is_never_started(device, lamp,
     assert lamp.written[before][0] == A3_PREFIX
     assert not [data for data in lamp.written[before:] if data[0] == COMMAND_PREFIX]  # the selector never went out
     assert lamp.mode is None
+
+
+@A1_LAMP
+async def test_a1_paces_each_write_and_waits_for_trailer_ack_before_activation(hass, lamp, monkeypatch) -> None:
+    device = Device(hass, ADDRESS, A1_MODEL)
+    device.advertisement(lamp.speaks.advertised, lamp.speaks.name)
+    await device.refresh()
+    lamp.uploads = "unanswered"
+    handle = lamp.handle
+    trailer = asyncio.Event()
+    sent: list[tuple[bytes, float]] = []
+
+    def capture(client, data: bytes) -> None:
+        sent.append((data, monotonic()))
+        handle(client, data)
+        if data[:3] == b"\xa1\x02\xff":
+            trailer.set()
+
+    monkeypatch.setattr(lamp, "handle", capture)
+    started = monotonic()
+    task = asyncio.create_task(device.submit(A1_EFFECT))
+    try:
+        await asyncio.wait_for(trailer.wait(), 2)
+        assert all(data[0] == A1_PREFIX for data, _ in sent)
+        acknowledged = monotonic()
+        lamp.clients[-1].notify(frame(0xA1, 0x02, 0, 0xFE))
+        assert await task
+        writes = [(data, sent_at) for data, sent_at in sent if data[0] in (A1_PREFIX, COMMAND_PREFIX)]
+        assert [data[:3] for data, _ in writes] == [
+            b"\xa1\x02\x00",
+            b"\xa1\x02\x01",
+            b"\xa1\x02\x02",
+            b"\xa1\x02\xff",
+            b"\x33\x05\x0a",
+        ]
+        assert writes[-1][0][3:5] == b"\x11\x00"
+        clock = [started, *(sent_at for _, sent_at in writes[:-1])]
+        assert all(after - before >= 0.120 for before, after in pairwise(clock))
+        assert writes[-1][1] - acknowledged >= 0.120
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await device.release()
+
+
+@A1_LAMP
+@pytest.mark.parametrize(
+    ("ack", "error"),
+    [
+        pytest.param(frame(0xA1, 0x02, 1), RejectedError, id="refused"),
+        pytest.param(frame(0xA1, 0x03, 0), TimeoutError, id="other-opcode"),
+        pytest.param(b"\xa1\x02\x00", TimeoutError, id="short"),
+        pytest.param(None, TimeoutError, id="premature-only"),
+    ],
+)
+async def test_a1_invalid_or_premature_acks_do_not_activate_the_item(hass, lamp, monkeypatch, ack, error) -> None:
+    device = Device(hass, ADDRESS, A1_MODEL)
+    device.advertisement(lamp.speaks.advertised, lamp.speaks.name)
+    await device.refresh()
+    lamp.uploads = "unanswered"
+    lamp.written.clear()
+    handle = lamp.handle
+
+    def answer(client, data: bytes) -> None:
+        handle(client, data)
+        if data[:3] == b"\xa1\x02\x00":
+            client.notify(frame(0xA1, 0x02, 0))
+        elif data[:3] == b"\xa1\x02\xff" and ack is not None:
+            client.notify(ack)
+
+    monkeypatch.setattr(lamp, "handle", answer)
+    try:
+        with pytest.raises(error):
+            await device.submit(A1_EFFECT)
+        assert lamp.written[-1][:3] == b"\xa1\x02\xff"
+        assert not any(data[0] == COMMAND_PREFIX for data in lamp.written)
+    finally:
+        await device.release()
+
+
+@A1_LAMP
+async def test_a_late_a1_ack_cannot_answer_a_later_upload(hass, lamp, monkeypatch) -> None:
+    device = Device(hass, ADDRESS, A1_MODEL)
+    device.advertisement(lamp.speaks.advertised, lamp.speaks.name)
+    lamp.uploads = "unanswered"
+    try:
+        with pytest.raises(TimeoutError):
+            await device.submit(A1_EFFECT)
+        old = lamp.clients[-1]
+        assert not device.link.connected
+        handle = lamp.handle
+
+        def answer(client, data: bytes) -> None:
+            handle(client, data)
+            if data[:3] == b"\xa1\x02\xff":
+                old.callback(None, bytearray(frame(0xA1, 0x02, 0)))
+
+        monkeypatch.setattr(lamp, "handle", answer)
+        with pytest.raises(TimeoutError):
+            await device.submit(A1_EFFECT)
+        assert lamp.clients[-1] is not old
+        assert not any(data[0] == COMMAND_PREFIX for data in lamp.written)
+    finally:
+        await device.release()
 
 
 async def test_latest_request_wins(device, lamp) -> None:

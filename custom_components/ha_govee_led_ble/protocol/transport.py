@@ -27,6 +27,7 @@ _A4_ENVELOPE_HEAD = 4  # marker, sixteen-bit count, subtype
 A3_FINAL_INDEX = 0xFF  # the index of an upload's last frame
 A1_PREFIX = 0xA1  # upload frames in the early command language
 A1_UPLOAD = 0x02  # the command every A1 upload frame carries
+A1_WRITE_DELAY = 0.120  # seconds before each upload frame and its activation
 _A1_HEAD = 3  # A1, its command and a frame index
 _A1_CHUNK = FRAME_SIZE - _A1_HEAD - 1
 _FRAME_HEAD = 2  # a header, then an opcode, domain or upload index

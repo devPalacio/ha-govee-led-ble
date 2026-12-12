@@ -199,7 +199,7 @@ async def test_combined_palette_requires_destination_consent_and_uses_the_comman
     assert bare["error"]["code"] == "unsupported_model"
     assert rejected["error"]["code"] == "unsupported_model"
     assert accepted["success"], accepted
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert {frame[0] for frame in lamp.written[mark:] if frame[0] in (A1_PREFIX, A3_PREFIX)} == {transfer}
     await cancel(client)
 

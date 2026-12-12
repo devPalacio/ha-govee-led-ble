@@ -163,6 +163,18 @@ def test_a_combined_palette_diy_travels_in_a1_frames() -> None:
     assert guard(HVIDEO.schema, upload, frozenset({Transfer.A1})) == upload
 
 
+def test_a1_requires_the_matching_full_ack_after_the_trailer() -> None:
+    upload = palette_diy_a1([(1, 0)], 50, [(255, 0, 0)], combined=False)
+    key = ("ack", 0xA1, 0x02)
+    accepted = frame(0xA1, 0x02, 0, 0xFE)
+    assert reply_keys(HVIDEO, upload) == [None] * (len(upload) - 1) + [key]
+    assert decode(HVIDEO, accepted) == Ack(key, True)
+    assert decode(HVIDEO, frame(0xA1, 0x02, 1)) == Ack(key, False)
+    assert decode(HVIDEO, frame(0xA1, 0x03, 0)) == Ack(("ack", 0xA1, 0x03), True)
+    assert decode(HVIDEO, accepted[:3]) is None
+    assert decode(HVIDEO, accepted[:-1] + b"\0") is None
+
+
 def test_music_selector_0f_encodes_inline_rhythm_and_companion_modes() -> None:
     rhythm = parse(Cmd, music_selector_0f(0x04, 99, calm=False)).body.sub_body
     assert (int(rhythm.mode_id), rhythm.sensitivity, rhythm.dynamic, rhythm.has_fixed_colour) == (0x04, 99, 1, 0)

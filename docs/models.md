@@ -92,7 +92,8 @@ and you extend it with what you learn. It stays outside the repository.
   This requires standalone `Read.COLOUR_MODE` and `mode_colour`. `FLAGGED` looks up the companion RGB only when
   the flag is 1; an unknown companion yields no colour. `SIGNED_KELVIN` uses its explicit signed value unless it is zero.
 - **Upload acknowledgement:** migrated models wait for the final upload acknowledgement before sending the start
-  command; a refused or unanswered upload is never started.
+  command; a refused or unanswered upload is never started. A1 waits 120 ms before each upload frame and again
+  before starting the item. The trailer waits for a 20-byte `a1 02` acknowledgement with status `00` for success.
 - **Writers and queries:** where a command or standalone read has more than one frame layout, pick its writer in
   `commands.writers` (`Writers`) or its query in `status.queries` (`Queries`). Both default to standard layouts.
   A rule changes the individual writer or query, not a bundled set of commands. Combined reads use `status.bulk`;

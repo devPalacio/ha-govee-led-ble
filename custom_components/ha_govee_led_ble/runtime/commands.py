@@ -27,7 +27,15 @@ from ..models.vocab import (
     VideoSubmode,
     part_mask_bits,
 )
-from ..protocol.transport import A1_PREFIX, A3_PREFIX, A4_PREFIX, BULK_PREFIX, BulkAssembly
+from ..protocol.transport import (
+    A1_PREFIX,
+    A1_WRITE_DELAY,
+    A3_PREFIX,
+    A4_PREFIX,
+    BULK_PREFIX,
+    COMMAND_PREFIX,
+    BulkAssembly,
+)
 from . import intents, status
 from .identity import Identity
 from .intents import Intent, Query
@@ -636,28 +644,26 @@ class Commands:
     ) -> list[Ack | Reply | None]:
         """Write frames in order, each waiting up to `wait` seconds for its own reply, registered before the write.
         Nothing after an upload goes out until the lamp accepts it."""
-        loop = asyncio.get_running_loop()
         events: list[Ack | Reply | None] = []
+        after_a1 = False
         for index, (frame, key) in enumerate(
             zip(frames, status.reply_keys(self.identity.current, frames), strict=True)
         ):
+            if frame[0] == A1_PREFIX or (after_a1 and frame[0] == COMMAND_PREFIX):
+                await asyncio.sleep(A1_WRITE_DELAY)
             waiter = None
             if key is not None:
-                waiter = self._waiters[key] = loop.create_future()
+                waiter = self._waiters[key] = asyncio.get_running_loop().create_future()
             asking = frame[0] == BULK_PREFIX
+            a1_trailer = frame[0] == A1_PREFIX and waiter is not None
+            event = None
             try:
                 if asking:
                     self._bulk.ask(True)
                 sent = time.monotonic()
                 await self.link.write(frame)
                 self._writes += 1
-                event = None
-                if waiter is not None:
-                    try:
-                        async with asyncio.timeout(wait):
-                            event = await waiter
-                    except TimeoutError:
-                        pass
+                event = await self._wait_for_reply(waiter, wait)
                 if template_ack and key == ("ack", A3_PREFIX, 2) and isinstance(event, Ack):
                     event = Ack(event.key, event.template_ok is True)
                 if required and isinstance(event, Reply) and not required <= event.fields.keys():
@@ -676,6 +682,8 @@ class Commands:
                     self._bulk.ask(False)
                 if key is not None and self._waiters.get(key) is waiter:
                     del self._waiters[key]
+                if a1_trailer and event is None:
+                    await self.link.release()  # a late reply on this subscription cannot identify its upload
             events.append(event)
             if ack_each and key is not None and key[0] == "ack":
                 if isinstance(event, Ack) and not event.ok:
@@ -687,9 +695,20 @@ class Commands:
                     raise UnansweredError("the lamp did not acknowledge the upload")
                 if isinstance(event, Ack) and not event.ok:
                     raise RejectedError("the lamp refused the upload")
+            after_a1 = a1_trailer
             if (delay := self.identity.current.pacing.write_delay) > 0:
                 await asyncio.sleep(delay)
         return events
+
+    @staticmethod
+    async def _wait_for_reply(waiter: asyncio.Future[Ack | Reply] | None, wait: float) -> Ack | Reply | None:
+        if waiter is None:
+            return None
+        try:
+            async with asyncio.timeout(wait):
+                return await waiter
+        except TimeoutError:
+            return None
 
     def _values(self, m: Model, intent: Intent, steps: list[tuple[Intent, list[bytes]]]) -> dict[FieldKey, object]:
         """What a request leaves the lamp reporting: each step's values, the later one where two name the same, and
