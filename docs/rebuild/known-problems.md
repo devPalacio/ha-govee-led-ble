@@ -31,7 +31,6 @@ Migration from master is deferred and no model carries any of it: see [migration
 - **The encryption flag comes from advertisements and markers only.** The reference also sets it from the cloud
   and a server SKU list, and keeps it across restarts. We keep it only in memory, so a lamp that advertises no
   flag and declares no version 1 or 2 marker connects as plaintext until it advertises the flag again.
-- **There is no scene catalogue refresh tool.**
 - **H7020 uses the bundled stock-scene bodies unchanged at either string count.** The earlier integration fitted
   some layered scenes to the installed geometry or refused them without a measured layout. The reference sends the
   prepared body unchanged; count-specific catalogue variants and scene sound options remain unverified.
