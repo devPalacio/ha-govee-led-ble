@@ -1,9 +1,11 @@
 """Shared model data for paint and palette authoring."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from .music import MUSIC_PALETTE, Rgb
+
+_FAMILY_CODE_MAX = 0xFF
 
 
 @dataclass(frozen=True)
@@ -51,9 +53,19 @@ class PaletteFamily:
     label: str
     substyles: tuple[PaletteSubstyle, ...] = ()
     palette_max: int = 8
-    supports_multi: bool = True
+    supports_multi: bool | None = True
     layout: Literal["standard", "strike"] = "standard"
     tail: tuple[int, ...] = ()
+    _multi_gated: bool = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_multi_gated", self.supports_multi is None)
+
+
+class _GatedPaletteFamily(PaletteFamily):
+    # dataclasses.replace preserves this type and its original gated policy.
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_multi_gated", True)
 
 
 def palette_families(
@@ -147,6 +159,57 @@ class PaletteSpec:
     basic_speed_min: int = 1
     combined_speed_min: int = 0
     default_colours: tuple[Rgb, ...] = MUSIC_PALETTE
+    multi_families: frozenset[int] | None = None
+
+
+def resolve_palette(palette: PaletteSpec) -> PaletteSpec:
+    families = palette.families
+    if not families or any(
+        not isinstance(family, PaletteFamily)
+        or not isinstance(family.code, int)
+        or isinstance(family.code, bool)
+        or not 0 <= family.code <= _FAMILY_CODE_MAX
+        or not isinstance(family.key, str)
+        or not family.key
+        or not isinstance(family.label, str)
+        or not family.label
+        or (family.supports_multi is not None and not isinstance(family.supports_multi, bool))
+        for family in families
+    ):
+        raise ValueError("palette families need valid records and byte codes")
+    by_code = {family.code: family for family in families}
+    if len(by_code) != len(families):
+        raise ValueError("palette family codes must be unique")
+    admitted = palette.multi_families
+    if admitted is None:
+        if any(family._multi_gated for family in families):
+            raise ValueError("gated palette families need multi_families")
+        return palette
+    if not isinstance(admitted, frozenset) or any(
+        not isinstance(code, int) or isinstance(code, bool) or not 0 <= code <= _FAMILY_CODE_MAX for code in admitted
+    ):
+        raise ValueError("palette multi_families must contain integer byte codes")
+    unknown = admitted - by_code.keys()
+    if unknown:
+        raise ValueError(f"palette multi_families targets absent family {min(unknown)}")
+    if any(by_code[code].supports_multi is False and not by_code[code]._multi_gated for code in admitted):
+        raise ValueError("palette multi_families cannot admit fixed false families")
+    resolved = tuple(
+        _GatedPaletteFamily(
+            family.code,
+            family.key,
+            family.label,
+            family.substyles,
+            family.palette_max,
+            family.code in admitted,
+            family.layout,
+            family.tail,
+        )
+        if family._multi_gated
+        else family
+        for family in families
+    )
+    return palette if resolved == families else replace(palette, families=resolved)
 
 
 STANDARD_PALETTE = PaletteSpec()

@@ -9,6 +9,7 @@ from itertools import product
 from typing import TYPE_CHECKING, Any, get_args, get_type_hints
 
 from ..protocol.advertisement import ProtocolId
+from .authoring import resolve_palette
 from .geometry import Recipe
 from .layered_presets import rgbic_layered_presets
 from .music import RGBIC_SLUGS, Music, rgbic_music
@@ -245,14 +246,30 @@ def _music(music: Music, lights: int | None) -> Music:
 
 def build(model: Model) -> Model:
     """Compose music modes and build light-count-dependent presets from the declared recipes."""
+    from .vocab import EffectKind  # noqa: PLC0415 - vocabulary imports the rule builder.
+
     lights = model.geometry.lights
     music = None if model.music is None else _music(model.music, lights)
+    palette = None if model.palette is None else resolve_palette(model.palette)
+    effects = model.effects
+    if (
+        palette is not None
+        and palette.multi_families is not None
+        and not any(family.supports_multi for family in palette.families)
+        and EffectKind.PALETTE_COMBINED in effects
+    ):
+        effects = {kind: route for kind, route in effects.items() if kind is not EffectKind.PALETTE_COMBINED}
     layered = model.layered_presets
     if model.layered_recipe is Recipe.RGBIC and lights is not None and lights >= 1:
         layered = rgbic_layered_presets(lights)
-    if music is model.music and layered is model.layered_presets:
+    if (
+        music is model.music
+        and palette is model.palette
+        and effects is model.effects
+        and layered is model.layered_presets
+    ):
         return model
-    return replace(model, music=music, layered_presets=layered)
+    return replace(model, music=music, palette=palette, effects=effects, layered_presets=layered)
 
 
 _RAW_OUTCOMES: dict[int, tuple[Model, tuple[Model, ...]]] = {}  # each model held, so its id stays its own

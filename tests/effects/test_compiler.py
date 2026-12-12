@@ -9,6 +9,7 @@ from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import PALETTE_KIND, EffectError
 from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
 from custom_components.ha_govee_led_ble.models.authoring import (
+    STANDARD_PALETTE,
     PaletteFamily,
     PaletteSpec,
     PaletteSubstyle,
@@ -36,9 +37,11 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Recipe,
     Rule,
     SectionLayout,
+    Transfer,
     VideoSetting,
     When,
     build,
+    outcomes,
     resolve,
     rgbic_layered_presets,
     rgbic_music,
@@ -283,6 +286,170 @@ def test_palette_family_uses_its_declared_wire_layout() -> None:
     uploaded = frames(model, compiled.intent)
 
     assert uploaded[0][4:13] == bytes.fromhex("048c3203ff00001450")
+
+
+@pytest.mark.parametrize(
+    ("palette", "message"),
+    [
+        (replace(STANDARD_PALETTE, families=()), "valid records"),
+        (replace(STANDARD_PALETTE, families=(None,)), "valid records"),
+        (
+            replace(STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], code=256),)),
+            "valid records",
+        ),
+        (
+            replace(STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], key=""),)),
+            "valid records",
+        ),
+        (
+            replace(STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], supports_multi=1),)),
+            "valid records",
+        ),
+        (
+            replace(STANDARD_PALETTE, families=(STANDARD_PALETTE.families[0],) * 2),
+            "codes must be unique",
+        ),
+        (
+            replace(STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], supports_multi=None),)),
+            "need multi_families",
+        ),
+        (replace(STANDARD_PALETTE, multi_families=True), "integer byte codes"),
+        (replace(STANDARD_PALETTE, multi_families=frozenset({True})), "integer byte codes"),
+        (replace(STANDARD_PALETTE, multi_families=frozenset({"0"})), "integer byte codes"),
+        (replace(STANDARD_PALETTE, multi_families=frozenset({-1})), "integer byte codes"),
+        (replace(STANDARD_PALETTE, multi_families=frozenset({256})), "integer byte codes"),
+        (replace(STANDARD_PALETTE, multi_families=frozenset({99})), "absent family"),
+        (replace(STANDARD_PALETTE, multi_families=frozenset({4})), "fixed false"),
+    ],
+)
+def test_palette_admission_rejects_invalid_raw_profiles(palette: PaletteSpec, message: str) -> None:
+    model = replace(HRGBIC, palette=palette)
+    with pytest.raises(ValueError, match=message):
+        build(model)
+    assert any(message in error for error in check(model))
+
+
+def test_palette_admission_keeps_fixed_flags_and_never_inserts_or_inherits_routes() -> None:
+    base = replace(
+        VIDEO_MODEL,
+        music=Music(modes=STANDARD_MUSIC_MODES),
+        rules=(),
+        status=replace(
+            VIDEO_MODEL.status,
+            connect=tuple(
+                step for step in VIDEO_MODEL.status.connect if step.read not in {Read.WIFI_FIRMWARE, Read.WIFI_HARDWARE}
+            ),
+        ),
+    )
+    gated = replace(STANDARD_PALETTE.families[0], supports_multi=None)
+    fixed_true = STANDARD_PALETTE.families[1]
+    fixed_false = STANDARD_PALETTE.families[4]
+    single = replace(MODEL.effects[EffectKind.PALETTE], transfer=Transfer.A1)
+    combined = replace(MODEL.effects[EffectKind.PALETTE_COMBINED], transfer=Transfer.A3)
+    for admitted in (frozenset(), frozenset({gated.code}), frozenset({fixed_true.code})):
+        model = replace(
+            base,
+            palette=PaletteSpec(families=(gated, fixed_true, fixed_false), multi_families=admitted),
+            effects={EffectKind.PALETTE: single, EffectKind.PALETTE_COMBINED: combined},
+        )
+        resolved = build(model)
+        assert resolved.palette is not None
+        assert tuple(family.supports_multi for family in resolved.palette.families) == (
+            gated.code in admitted,
+            True,
+            False,
+        )
+        assert resolved.palette.families[1] is fixed_true and resolved.palette.families[2] is fixed_false
+        assert resolved.effects[EffectKind.PALETTE] is single
+        assert resolved.effects[EffectKind.PALETTE_COMBINED] is combined
+        rebuilt = build(resolved)
+        assert rebuilt == resolved and rebuilt.palette is resolved.palette
+        assert check(model) == []
+        without_route = build(replace(model, effects={EffectKind.PALETTE: single}))
+        assert EffectKind.PALETTE_COMBINED not in without_route.effects
+    for admitted in (frozenset(), frozenset({1})):
+        profile = PaletteSpec(
+            families=(gated, replace(fixed_true, supports_multi=None)),
+            multi_families=admitted,
+        )
+        resolved = build(
+            replace(base, palette=profile, effects={EffectKind.PALETTE: single, EffectKind.PALETTE_COMBINED: combined})
+        )
+        assert resolved.palette is not None
+        assert tuple(family.supports_multi for family in resolved.palette.families) == (False, 1 in admitted)
+        assert (EffectKind.PALETTE_COMBINED in resolved.effects) == bool(admitted)
+        assert check(resolved) == []
+    default = replace(
+        base,
+        palette=PaletteSpec(families=(fixed_false,)),
+        effects={EffectKind.PALETTE: single, EffectKind.PALETTE_COMBINED: combined},
+    )
+    assert build(default).effects is default.effects
+    assert any("palette_combined" in error for error in check(default))
+    default_model = build(base)
+    assert default_model.palette is base.palette and default_model.effects is base.effects
+
+
+@pytest.mark.parametrize("firmware", ["1.02.02", "1.02.03"])
+def test_palette_admission_keeps_static_policy_in_resolved_outcomes_and_music(firmware: str) -> None:
+    gated = replace(STANDARD_PALETTE.families[0], supports_multi=None)
+    fixed_false = STANDARD_PALETTE.families[4]
+    rule = Rule(
+        "firmware admits the static gated family",
+        (Case((When("1.02.03"),), {"palette.multi_families": frozenset({gated.code})}),),
+        {"palette.multi_families": frozenset()},
+    )
+    model = replace(
+        VIDEO_MODEL,
+        music=Music(modes=STANDARD_MUSIC_MODES),
+        palette=PaletteSpec(families=(gated, fixed_false)),
+        effects={kind: MODEL.effects[kind] for kind in (EffectKind.PALETTE, EffectKind.PALETTE_COMBINED)},
+        rules=(rule,),
+        status=replace(
+            VIDEO_MODEL.status,
+            connect=tuple(
+                step for step in VIDEO_MODEL.status.connect if step.read not in {Read.WIFI_FIRMWARE, Read.WIFI_HARDWARE}
+            ),
+        ),
+    )
+    assert check(model) == []
+    resolved = resolve(model, firmware, "1.00.03", (2, 1))
+    assert resolved.palette is not None
+    copied = replace(
+        resolved,
+        palette=replace(resolved.palette, families=tuple(replace(family) for family in resolved.palette.families)),
+    )
+    declaration_error = "palette.multi_families is set on the model and by a rule: leave it at its default on the model"
+    assert copied == resolved and check(copied) == [declaration_error]
+    assert {
+        tuple(family.supports_multi for family in outcome.palette.families)
+        for outcome in outcomes(copied)
+        if outcome.palette is not None
+    } == {(False, False), (True, False)}
+    for target in ("1.02.02", "1.02.03", "1.02.02", "1.02.03"):
+        copied = resolve(copied, target, "1.00.03", (2, 1))
+        assert copied.palette is not None
+        assert tuple(family.supports_multi for family in copied.palette.families) == (target == "1.02.03", False)
+        assert build(copied) is copied and check(copied) == [declaration_error]
+        if target == "1.02.02":
+            assert EffectKind.PALETTE_COMBINED not in copied.effects
+        compiled = compile_content(copied, {"kind": "music", "mode": "energetic", "sensitivity": 50})
+        assert compiled.mode == ("music", 5)
+        assert frames(copied, compiled.intent)[-1][:4] == bytes((0x33, 0x05, 0x13, 5))
+    older = resolve(model, "1.02.02", "1.00.03", (2, 1))
+    assert older.palette is not None
+    disabled = older.palette.families[0]
+    genuinely_fixed = replace(gated, supports_multi=False)
+    assert len({disabled, genuinely_fixed}) == 2
+    assert replace(disabled) == disabled
+    newer = resolve(model, "1.02.03", "1.00.03", (2, 1))
+    assert newer.palette is not None
+    assert len({newer.palette.families[0], replace(gated, supports_multi=True)}) == 2
+    fixed = replace(older, palette=replace(older.palette, families=(genuinely_fixed, fixed_false)))
+    with pytest.raises(ValueError, match="fixed false"):
+        resolve(fixed, "1.02.03", "1.00.03", (2, 1))
+    assert any("fixed false" in error for error in check(fixed))
+    assert EffectKind.PALETTE_COMBINED not in resolve(older, "1.02.03", "1.00.03", (2, 1)).effects
 
 
 def test_sprawl_music_start_point_is_a_named_mode_parameter() -> None:

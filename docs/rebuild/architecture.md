@@ -180,6 +180,12 @@ Whatever must cover every identity (entities, effect names, the checker) resolve
 listed protocol ID and none), the checker cannot tell which combinations a lamp can report. The checker flags a rule whose facets change
 independently across its cases: that is two checks welded into one.
 
+Palette admission keeps three decisions separate: hardware selects the family roster and fixed or gated policy,
+firmware supplies admission for gated families, and protocol selects the existing single and combined routes.
+After every rule, model building resolves the flags and may remove an unsupported opted-in combined route.
+It never adds a route or inherits a transfer; the [palette data contract](../models.md#evidence-for-each-part)
+owns the sentinel, admission set and validation bounds.
+
 The conditions a rule may use are:
 
 - protocol ID is one of a list;

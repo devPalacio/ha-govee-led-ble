@@ -1,7 +1,10 @@
 """Generic consistency over every model in models/."""
 
 import json
+from collections import Counter
 from dataclasses import replace
+from hashlib import sha256
+from itertools import permutations, product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +14,7 @@ from kaitaistruct import KaitaiStructError
 
 from custom_components.ha_govee_led_ble import _LEGACY_SUFFIXES, _PART_SUFFIXES
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content, reported_signatures
+from custom_components.ha_govee_led_ble.effects.content import EffectError
 from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content
 from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content
 from custom_components.ha_govee_led_ble.effects.templates import music_template
@@ -18,6 +22,8 @@ from custom_components.ha_govee_led_ble.models import registry
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType, scenes
 from custom_components.ha_govee_led_ble.models.geometry import ConfiguredStrings
 from custom_components.ha_govee_led_ble.models.layered_presets import DEFAULT_BLANK_LAYER
+from custom_components.ha_govee_led_ble.models.rules import Seen, _given
+from custom_components.ha_govee_led_ble.models.versions import parse as parse_version
 from custom_components.ha_govee_led_ble.models.vocab import (
     ACK,
     COLOUR_SEGMENTS,
@@ -26,6 +32,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     MUSIC_PALETTE,
     POWER_ON_QUERY_2,
     STANDARD_MUSIC_MODES,
+    STANDARD_PALETTE,
     WIFI_VERSION_READS,
     Capability,
     Case,
@@ -33,6 +40,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     ConnectRead,
     Control,
     EffectKind,
+    EffectRoute,
     Evidence,
     Geometry,
     Model,
@@ -48,9 +56,11 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     RgbicMusicOptions,
     Rule,
     SectionLayout,
+    Start,
     Transfer,
     VideoSetting,
     When,
+    build,
     outcomes,
     resolve,
     rgbic_layered_presets,
@@ -920,6 +930,127 @@ def test_fixed_music_roster_and_selector_rules_compose_without_a_recipe(
     reordered = resolve(replace(model, rules=tuple(reversed(model.rules))), firmware, "1.00.03", protocol)
     assert replace(resolved, rules=()) == replace(reordered, rules=())
     assert frames(resolved, MusicIntent("energetic")) == frames(reordered, MusicIntent("energetic"))
+
+
+def _palette_wire(model: Model, content: dict[str, object], transfer: Transfer) -> int:
+    wire = frames(model, compile_content(model, content).intent)
+    assert all(len(packet) == 20 for packet in wire)
+    assert all(packet[0] == (0xA1 if transfer is Transfer.A1 else 0xA3) for packet in wire[:-1])
+    assert wire[-1][:5] == bytes((0x33, 0x05, 0x0A, 24, 0))
+    assert all(xor_checksum(packet[:-1]) == packet[-1] for packet in wire)
+    return len(wire)
+
+
+def test_palette_admission_rules_resolve_every_identity_and_order_without_inheriting_routes() -> None:
+    families = STANDARD_PALETTE.families
+    old = tuple(
+        replace(family, supports_multi=None) if family.code < 4 else family for family in families if family.code <= 4
+    )
+    protocols = (ProtocolId(1, 1), ProtocolId(1, 2), ProtocolId(2, 1), ProtocolId(2, 2), ProtocolId(3, 1), None)
+    early = EffectRoute(Transfer.A1, Start.DIY, default_code=24)
+    later = EffectRoute(Transfer.A3, Start.DIY, default_code=24)
+    rules = (
+        Rule(
+            "hardware selects the palette roster",
+            (Case((When(hardware_at_least="1.00.02"),), {"palette.families": families}),),
+            {"palette.families": old},
+        ),
+        Rule(
+            "firmware admits gated palette families",
+            (Case((When("1.02.03"),), {"palette.multi_families": frozenset({0, 1, 2, 3})}),),
+            {"palette.multi_families": frozenset()},
+        ),
+        Rule(
+            "protocol selects both palette routes",
+            (
+                Case(
+                    (When(protocol_ids=frozenset(protocols[2:5])),),
+                    {"effects.palette": later, "effects.palette_combined": later},
+                ),
+            ),
+            {"effects.palette": early, "effects.palette_combined": early},
+        ),
+    )
+    base = replace(
+        HVIDEO,
+        protocol_ids=frozenset(protocol for protocol in protocols if protocol is not None),
+        music=Music(modes=STANDARD_MUSIC_MODES),
+        palette=STANDARD_PALETTE,
+        effects={},
+        rules=(),
+        status=replace(
+            HVIDEO.status,
+            connect=tuple(
+                step for step in HVIDEO.status.connect if step.read not in {Read.WIFI_FIRMWARE, Read.WIFI_HARDWARE}
+            ),
+        ),
+    )
+    models = tuple(replace(base, rules=order) for order in permutations(rules))
+    for model in models:
+        assert check(model) == [], "\n".join(check(model))
+    counts: Counter[str] = Counter()
+    rows = []
+    for hardware, firmware, protocol in product(
+        (None, "1.00.01", "1.00.02", "1.00.03"), (None, "1.02.02", "1.02.03", "1.02.04"), protocols
+    ):
+        modern = hardware in {"1.00.02", "1.00.03"}
+        admitted = firmware in {"1.02.03", "1.02.04"}
+        codes = (0, 1, 2, 3, 4, 8, 9, 10) if modern else (0, 1, 2, 3, 4)
+        multi = (0, 1, 2, 3, 8, 9) if modern else (0, 1, 2, 3) if admitted else ()
+        route = later if protocol is not None and protocol.protocol_type >= 2 else early
+        seen = Seen(parse_version(firmware), parse_version(hardware), protocol, advertised=True)
+        snapshots = []
+        for model in models:
+            resolved = resolve(model, firmware, hardware, protocol)
+            raw = _given(base, (rule.outcome(seen) for rule in model.rules))
+            assert replace(resolved, rules=()) == build(raw)
+            assert build(resolved) is resolved
+            assert resolved.palette is not None
+            assert tuple(family.code for family in resolved.palette.families) == codes
+            assert tuple(family.code for family in resolved.palette.families if family.supports_multi) == multi
+            assert all(isinstance(family.supports_multi, bool) for family in resolved.palette.families)
+            assert resolved.effects[EffectKind.PALETTE] is route
+            assert (EffectKind.PALETTE_COMBINED in resolved.effects) == bool(multi)
+            assert not multi or resolved.effects[EffectKind.PALETTE_COMBINED] is route
+            snapshots.append((resolved.palette, resolved.effects))
+            for family in families:
+                for style in family.substyles:
+                    for combined in (False, True):
+                        expected = family.code in (multi if combined else codes)
+                        content: dict[str, object] = {
+                            "kind": "palette_combined" if combined else "palette",
+                            "speed": 50,
+                            "palette": [[1, 2, 3], [4, 5, 6]],
+                        }
+                        if combined:
+                            content["effects"] = [{"family": family.code, "variant": style.code}] * 2
+                        else:
+                            content.update(family=family.code, variant=style.code)
+                        try:
+                            sent = _palette_wire(resolved, content, route.transfer)
+                        except EffectError:
+                            assert not expected, (hardware, firmware, protocol, content)
+                            counts["refusals"] += 1
+                            continue
+                        assert expected, (hardware, firmware, protocol, content)
+                        counts["combined" if combined else "single"] += 1
+                        counts["frames"] += sent
+            counts["resolutions"] += 1
+        assert all(snapshot == snapshots[0] for snapshot in snapshots)
+        rows.append(
+            {
+                "hardware": hardware,
+                "firmware": firmware,
+                "protocol": list(protocol) if protocol is not None else None,
+                "families": list(codes),
+                "multi": list(multi),
+                "transfer": route.transfer.value,
+            }
+        )
+    assert counts == {"resolutions": 576, "single": 9504, "combined": 5904, "refusals": 6480, "frames": 53928}
+    assert sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest() == (
+        "473f69eb46d1a098d10b6fd5965a887df300017f08ad2fb18902c05d1fa3b33e"
+    )
 
 
 def test_geometry_and_recipe_invariants_are_flagged() -> None:

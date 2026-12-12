@@ -17,6 +17,7 @@ from custom_components.ha_govee_led_ble.effects.content import (
     EffectError,
 )
 from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
+from custom_components.ha_govee_led_ble.models.authoring import resolve_palette
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType, scenes
 from custom_components.ha_govee_led_ble.models.vocab import (
     ACK,
@@ -64,6 +65,13 @@ _STRINGS = _INTEGRATION / "strings.json"
 _TRANSLATIONS = _INTEGRATION / "translations/en.json"
 
 
+def _validated_outcomes(model: Model) -> tuple[Model, ...]:
+    for raw in raw_outcomes(model):
+        if raw.palette is not None:
+            resolve_palette(raw.palette)
+    return outcomes(model)
+
+
 def check(model: Model) -> list[str]:
     errors: list[str] = []
     root = None
@@ -85,7 +93,7 @@ def check(model: Model) -> list[str]:
     if not model.experimental and model.confirmation_issue is not None:
         errors.append("only an experimental model carries a confirmation issue")
     try:
-        resolved_outcomes = outcomes(model)
+        resolved_outcomes = _validated_outcomes(model)
     except ValueError as error:
         return [*errors, *(message for raw in raw_outcomes(model) for message in _recipes(raw)), str(error)]
     for outcome in resolved_outcomes:  # authored native content travels as its family's route says
@@ -312,11 +320,12 @@ def _authored(model: Model) -> dict[str, dict[str, Any]]:
             "palette": palette,
         }
         if EffectKind.PALETTE_COMBINED in model.effects:
+            combined = next((family for family in model.palette.families if family.supports_multi), family)
             authored["palette_combined"] = {
                 "kind": PALETTE_COMBINED_KIND,
-                "effects": [{"family": family.code, "variant": style.code}],
+                "effects": [{"family": combined.code, "variant": combined.substyles[0].code}],
                 "speed": model.palette.combined_speed_min,
-                "palette": palette,
+                "palette": [list(colour) for colour in model.palette.default_colours[: combined.palette_max]],
             }
     if Capability.MUSIC in model.capabilities and model.music is not None:
         for mode in model.music.modes:

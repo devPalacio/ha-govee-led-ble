@@ -178,6 +178,16 @@ and you extend it with what you learn. It stays outside the repository.
 - **Music colour targets:** `MusicMode.colour_targets` maps each evidenced single-light target to its selector mask.
   Declare it separately for each supported mode and identity, with a matching mask-capable music writer and schema.
   A missing target addresses the whole light; fixed colour is required for a selected target.
+- **Palette multi admission:** `PaletteFamily.supports_multi` defaults to fixed `True`; fixed `False` remains
+  unsupported. Only `None` takes admission from `PaletteSpec.multi_families`, an optional set of existing family
+  byte codes. A gated family requires a non-`None` set; an empty set or omitted code means `False`. Fixed `True`
+  codes are permitted no-ops, while fixed `False`, absent or invalid codes are rejected. Family codes must be unique.
+  Hardware can own `palette.families`, firmware can own `palette.multi_families`, and protocol can independently
+  own the existing single and combined routes. `build()` resolves gated flags after all rules. Only an opted-in
+  profile with no effective multi support loses an existing combined route; resolution never inserts a route,
+  inherits a transfer or changes fixed profiles that retain the default `multi_families=None`.
+  Resolved families retain their original gated policy through dataclass copies and repeated identity builds;
+  equally displayed fixed and gated families remain distinct because their future admission differs.
   Targeted edits are independent requests, not an automatic multi-colour transaction.
 - **Shared pieces come from `vocab`** (`STANDARD_CONFIRM`, `STANDARD_MUSIC_MODES`, `MUSIC_PALETTE`); never copy them.
   Keep a model-specific spec or preset in `models/<sku>/__init__.py` (using `vocab` constructors) until a second model
