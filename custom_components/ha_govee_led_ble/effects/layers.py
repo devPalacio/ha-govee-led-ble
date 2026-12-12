@@ -4,39 +4,35 @@ from typing import Any
 
 from ..models.layered_presets import LayeredLayerSpec
 
+_AREA_FIELDS = ("start_tenths", "width_tenths")
+_SELECTION_FIELDS = ("type", "param_1", "param_2")
+_BRIGHTNESS_FIELDS = ("scope_high", "scope_low", "order", "change_speed", "brightest_retention", "darkest_retention")
+_DISTRIBUTION_FIELDS = ("method", "backwards", "unknown_extensions")
+_MOVEMENT_FIELDS = ("enabled", "enter_exit", "direction", "distance", "speed", "unknown_high", "unknown_middle")
+
 
 def preset_layer_content(layer: LayeredLayerSpec) -> dict[str, Any]:
     return _content(
-        {"start_tenths": layer.area.start_tenths, "width_tenths": layer.area.width_tenths},
-        {"type": layer.selection.type, "param_1": layer.selection.param_1, "param_2": layer.selection.param_2},
+        _ordered_fields(layer.area, _AREA_FIELDS),
+        _ordered_fields(layer.selection, _SELECTION_FIELDS),
         layer.brightness_algorithm,
         layer.brightness_gradient,
         layer.unknown_type_high,
         layer.unknown_type_low,
-        [
-            {
-                "scope_high": block.scope_high,
-                "scope_low": block.scope_low,
-                "order": block.order,
-                "change_speed": block.change_speed,
-                "brightest_retention": block.brightest_retention,
-                "darkest_retention": block.darkest_retention,
-            }
-            for block in layer.brightness_blocks
-        ],
-        {
-            "method": layer.distribution.method,
-            "backwards": layer.distribution.backwards,
-            "unknown_extensions": layer.distribution.unknown_extensions,
-        },
+        [_ordered_fields(block, _BRIGHTNESS_FIELDS) for block in layer.brightness_blocks],
+        _ordered_fields(layer.distribution, _DISTRIBUTION_FIELDS),
         layer.colour_speed,
         layer.colour_retention,
         [list(colour) for colour in layer.palette],
-        _preset_movement(layer.selected_movement),
-        _preset_movement(layer.overall_movement),
+        _ordered_fields(layer.selected_movement, _MOVEMENT_FIELDS),
+        _ordered_fields(layer.overall_movement, _MOVEMENT_FIELDS),
         layer.priority,
         layer.excess.hex(),
     )
+
+
+def _ordered_fields(content: object, fields: tuple[str, ...]) -> dict[str, Any]:
+    return {name: getattr(content, name) for name in fields}
 
 
 def scene_layer_content(body: Any) -> dict[str, Any]:
@@ -107,18 +103,6 @@ def _content(
         "overall_movement": overall_movement,
         "priority": priority,
         "excess": excess,
-    }
-
-
-def _preset_movement(movement: Any) -> dict[str, Any]:
-    return {
-        "enabled": movement.enabled,
-        "enter_exit": movement.enter_exit,
-        "direction": movement.direction,
-        "distance": movement.distance,
-        "speed": movement.speed,
-        "unknown_high": movement.unknown_high,
-        "unknown_middle": movement.unknown_middle,
     }
 
 
