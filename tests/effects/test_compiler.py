@@ -9,10 +9,16 @@ from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import PALETTE_KIND, EffectError
 from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
 from custom_components.ha_govee_led_ble.models.authoring import (
+    PaletteFamily,
     PaletteSpec,
+    PaletteSubstyle,
     palette_families,
 )
-from custom_components.ha_govee_led_ble.models.music import MusicParameterSpec
+from custom_components.ha_govee_led_ble.models.music import (
+    GRAFFITI_MUSIC_MODE,
+    SPRAWL_MUSIC_MODE,
+    MusicParameterSpec,
+)
 from custom_components.ha_govee_led_ble.models.vocab import (
     BlankScreenPolicy,
     EffectKind,
@@ -132,6 +138,53 @@ def test_palette_families_parameterises_whole_label_music_and_chase_limit() -> N
         diy_code=24,
     )
     assert compiled.signature == "diy:24"
+
+
+def test_palette_family_uses_its_declared_wire_layout() -> None:
+    family = PaletteFamily(
+        0x8C,
+        "strike",
+        "Strike",
+        (PaletteSubstyle(0, "default", "Default"),),
+        supports_multi=False,
+        layout="strike",
+        tail=(20, 80),
+    )
+    model = replace(MODEL, palette=PaletteSpec(families=(family,)))
+    content = {
+        "kind": PALETTE_KIND,
+        "family": family.code,
+        "variant": 0,
+        "speed": 50,
+        "palette": [[255, 0, 0]],
+    }
+
+    compiled = compile_content(model, content, diy_code=24)
+    uploaded = frames(model, compiled.intent)
+
+    assert uploaded[0][4:13] == bytes.fromhex("048c3203ff00001450")
+
+
+def test_sprawl_music_start_point_is_a_named_mode_parameter() -> None:
+    music = rgbic_music(MODEL.lights or 20)
+    model = replace(
+        MODEL,
+        music=replace(music, modes=(*music.modes, SPRAWL_MUSIC_MODE, GRAFFITI_MUSIC_MODE)),
+    )
+    compiled = compile_content(
+        model,
+        {
+            "kind": "music",
+            "mode": SPRAWL_MUSIC_MODE.slug,
+            "sensitivity": 50,
+            "palette": [[255, 0, 0]],
+            "parameters": {"start_point": "down"},
+        },
+    )
+
+    uploaded = frames(model, compiled.intent)
+
+    assert uploaded[1][4:11] == bytes.fromhex("417c01ff000002")
 
 
 def test_static_rgb_groups_scaled_segments_from_one() -> None:

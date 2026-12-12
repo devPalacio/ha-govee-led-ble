@@ -43,7 +43,7 @@ class MusicPreset:
     body's schema names that mode's fields."""
 
     palette: tuple[Rgb, ...]
-    settings: Mapping[str, int | Rgb]
+    settings: Mapping[str, int | str | Rgb]
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,10 @@ class MusicMode:
         if self.preset is not None:
             object.__setattr__(self, "colour_modes", ())
             object.__setattr__(self, "default_colour_mode", None)
+
+
+SPRAWL_MUSIC_MODE = MusicMode("sprawl", 0x7C, MusicPreset(MUSIC_PALETTE, {"start_point": 1}))
+GRAFFITI_MUSIC_MODE = MusicMode("graffiti", 0x7D, MusicPreset(MUSIC_PALETTE, {}))
 
 
 # The music modes of the standard language, and the unified RGBIC strip presets scaled to an IC count.
@@ -234,6 +238,11 @@ def music_parameter_specs(slug: str, lights: int, preset: Mapping[str, Any]) -> 
         directions = ("clockwise", "counterclockwise", "two_way")
         selected = ("clockwise", "two_way", "counterclockwise")[int(preset["start_point"])]
         return {"direction": MusicParameterSpec("select", selected, options=directions)}
+    if slug == "sprawl":
+        start_points = ("up", "out", "down")
+        return {
+            "start_point": MusicParameterSpec("select", start_points[int(preset["start_point"])], options=start_points)
+        }
     if slug == "day_and_night":
         seg_max = max(1, lights // 2) if lights < _RGBIC_LONG_STRIP_LIGHTS else max(1, (lights + 4) // 5)
         default = min(max(1, int(preset["piece_count"])), seg_max)

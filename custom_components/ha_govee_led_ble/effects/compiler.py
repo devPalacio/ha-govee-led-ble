@@ -215,7 +215,12 @@ def _palette(content: Mapping[str, Any], model: Model, speed: int, code: int) ->
     if not isinstance(colours_raw, Sequence) or not 1 <= len(colours_raw) <= palette_max:
         raise EffectError(f"palette must contain 1 to {palette_max} colours")
     colours = tuple(rgb(colour, "palette colour") for colour in colours_raw)
-    return intents.PaletteDiy(tuple(pairs), speed, colours, combined, code)
+    selected_family = families[pairs[0][0]]
+    if combined and any(families[family_code].layout != "standard" for family_code, _variant in pairs):
+        raise EffectError("this palette family cannot be combined")
+    return intents.PaletteDiy(
+        tuple(pairs), speed, colours, combined, code, selected_family.layout, selected_family.tail
+    )
 
 
 def _music(content: Mapping[str, Any], model: Model) -> intents.MusicIntent:

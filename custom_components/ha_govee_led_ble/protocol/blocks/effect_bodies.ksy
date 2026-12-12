@@ -117,6 +117,7 @@ types:
             'selectors::music_mode::piano_keys': piano_keys_tail
             'selectors::music_mode::fountain': fountain_tail
             'selectors::music_mode::day_and_night': day_and_night_tail
+            'selectors::music_mode::sprawl': sprawl_tail
       - id: padding
         type: u1
         valid: 0
@@ -130,7 +131,8 @@ types:
           mode == selectors::music_mode::separation ? 3 :
           mode == selectors::music_mode::shiny ? 3 :
           mode == selectors::music_mode::day_and_night ? 3 :
-          mode == selectors::music_mode::bloom ? 2 : 0
+          mode == selectors::music_mode::bloom ? 2 :
+          mode == selectors::music_mode::sprawl ? 1 : 0
   bloom_tail:
     doc: 'Bloom tail; explicit styles set both speeds. Variable no-rhythm speed is reconstructed.'
     seq:
@@ -211,6 +213,13 @@ types:
         type: u1
       - id: gradient
         type: u1
+  sprawl_tail:
+    seq:
+      - id: start_point
+        type: u1
+        enum: music_start_point
+        valid:
+          in-enum: true
   paint_diy:
     doc: Painted DIY body (upload subtype 3).
     seq:
@@ -254,6 +263,7 @@ types:
           switch-on: family
           cases:
             'diy_family::combined': combined_diy
+            'diy_family::strike': strike_diy
             _: single_diy
   diy_palette:
     seq:
@@ -279,6 +289,29 @@ types:
       - id: palette
         type: diy_palette
         size: len_palette
+      - id: padding
+        type: u1
+        valid: 0
+        repeat: eos
+  strike_diy:
+    seq:
+      - id: speed
+        type: u1
+        valid:
+          max: 100
+      - id: len_palette
+        type: u1
+        valid:
+          expr: _ % 3 == 0 and _ <= 24
+      - id: palette
+        type: diy_palette
+        size: len_palette
+      - id: parameter_min
+        type: u1
+        valid: 20
+      - id: parameter_max
+        type: u1
+        valid: 80
       - id: padding
         type: u1
         valid: 0
@@ -311,6 +344,7 @@ types:
 enums:
   diy_family:
     0xff: combined
+    0x8c: strike
   upload_subtype:
     0x01: palette_scene
     0x02: layered_effect
@@ -325,3 +359,7 @@ enums:
     0x0f: twinkle
     0x13: gradient
     0x14: breathe
+  music_start_point:
+    0: up
+    1: out
+    2: down

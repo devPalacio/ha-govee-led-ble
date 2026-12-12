@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from .. import load_generated_class
 from ..converters import Rgb
@@ -28,6 +28,8 @@ _LAYER_FIXED = 17  # effect_layer without its brightness blocks, palette and exc
 _PAINT_HEAD = 3 + _RGB + 1  # effect, speed, brightness, background, num_groups
 _PAINT_GROUP_HEAD = 1 + _RGB  # num_segment_indices, fill
 _DIY_HEAD = 4  # family, variant, speed, len_palette
+_STRIKE_HEAD = 5  # family, speed, len_palette and two family parameters
+_STRIKE_PARAMETERS = ("parameter_min", "parameter_max")
 _MUSIC_HEAD = 2  # mode, num_palette
 
 _SEGMENT, _CONTINUOUS, _RANDOM, _CUSTOM = (int(value) for value in SharedValues.SelectType)
@@ -190,26 +192,67 @@ def paint_diy(
     return fragment_a3(Subtype.paint_diy, serialize(root, size))
 
 
-def palette_diy(pairs: Sequence[tuple[int, int]], speed: int, palette: Sequence[Rgb], *, combined: bool) -> list[bytes]:
+def palette_diy(
+    pairs: Sequence[tuple[int, int]],
+    speed: int,
+    palette: Sequence[Rgb],
+    *,
+    combined: bool,
+    layout: Literal["standard", "strike"] = "standard",
+    tail: tuple[int, ...] = (),
+) -> list[bytes]:
     """Upload a palette DIY body: one family and variant, or a combination of them."""
-    return fragment_a3(Subtype.palette_diy, palette_diy_body(pairs, speed, palette, combined=combined))
+    return fragment_a3(
+        Subtype.palette_diy,
+        palette_diy_body(pairs, speed, palette, combined=combined, layout=layout, tail=tail),
+    )
 
 
 def palette_diy_a1(
-    pairs: Sequence[tuple[int, int]], speed: int, palette: Sequence[Rgb], *, combined: bool
+    pairs: Sequence[tuple[int, int]],
+    speed: int,
+    palette: Sequence[Rgb],
+    *,
+    combined: bool,
+    layout: Literal["standard", "strike"] = "standard",
+    tail: tuple[int, ...] = (),
 ) -> list[bytes]:
     """Upload a palette DIY body in A1 frames, a single or a combined one, as the reference does."""
-    return fragment_a1(bytes([A1_DIY_SLOT]) + palette_diy_body(pairs, speed, palette, combined=combined))
+    return fragment_a1(
+        bytes([A1_DIY_SLOT]) + palette_diy_body(pairs, speed, palette, combined=combined, layout=layout, tail=tail)
+    )
 
 
-def palette_diy_body(pairs: Sequence[tuple[int, int]], speed: int, palette: Sequence[Rgb], *, combined: bool) -> bytes:
+def palette_diy_body(
+    pairs: Sequence[tuple[int, int]],
+    speed: int,
+    palette: Sequence[Rgb],
+    *,
+    combined: bool,
+    layout: Literal["standard", "strike"] = "standard",
+    tail: tuple[int, ...] = (),
+) -> bytes:
     root = EffectBodies.PaletteDiy()
     root.family = EffectBodies.DiyFamily.combined if combined else pairs[0][0]
-    body = root.body = child(EffectBodies.CombinedDiy if combined else EffectBodies.SingleDiy, root)
-    body.variant, body.speed = 0 if combined else pairs[0][1], speed
-    body.len_palette = _RGB * len(palette)
-    body.palette = child(EffectBodies.DiyPalette, body)
-    body.palette.colours = [rgb_node(body.palette, colour) for colour in palette]
+    if layout == "strike":
+        if combined or root.family != EffectBodies.DiyFamily.strike or len(tail) != len(_STRIKE_PARAMETERS):
+            raise ValueError("Strike needs one family and two family parameters")
+        body = root.body = child(EffectBodies.StrikeDiy, root)
+        body.speed = speed
+        body.len_palette = _RGB * len(palette)
+        body.palette = child(EffectBodies.DiyPalette, body)
+        body.palette.colours = [rgb_node(body.palette, colour) for colour in palette]
+        for name, value in zip(_STRIKE_PARAMETERS, tail, strict=True):
+            setattr(body, name, value)
+        size = _STRIKE_HEAD + body.len_palette
+    else:
+        if root.family == EffectBodies.DiyFamily.strike or tail:
+            raise ValueError("Strike needs its named body layout and family parameters")
+        body = root.body = child(EffectBodies.CombinedDiy if combined else EffectBodies.SingleDiy, root)
+        body.variant, body.speed = 0 if combined else pairs[0][1], speed
+        body.len_palette = _RGB * len(palette)
+        body.palette = child(EffectBodies.DiyPalette, body)
+        body.palette.colours = [rgb_node(body.palette, colour) for colour in palette]
     if combined:
         body.seqlen = _PAIR * len(pairs)
         body.pairs = []
@@ -218,7 +261,8 @@ def palette_diy_body(pairs: Sequence[tuple[int, int]], speed: int, palette: Sequ
             pair.family, pair.variant = family, variant
             body.pairs.append(pair)
     body.padding = []
-    size = _DIY_HEAD + body.len_palette + (1 + body.seqlen if combined else 0)  # seqlen, pairs
+    if layout == "standard":
+        size = _DIY_HEAD + body.len_palette + (1 + body.seqlen if combined else 0)  # seqlen, pairs
     return serialize(root, size)
 
 
@@ -227,7 +271,7 @@ def palette_scene(param: bytes) -> list[bytes]:
     return fragment_a3(Subtype.palette_scene, serialize(parse(EffectBodies.PaletteScene, param), len(param)))
 
 
-def music_body(code: int, palette: Sequence[Rgb], settings: Mapping[str, int | Rgb]) -> list[bytes]:
+def music_body(code: int, palette: Sequence[Rgb], settings: Mapping[str, int | str | Rgb]) -> list[bytes]:
     """Upload a music mode's preset: its palette, then its settings by the names the schema gives them."""
     root = EffectBodies.MusicBody()
     root.mode = Selectors.MusicMode(code)
@@ -236,7 +280,10 @@ def music_body(code: int, palette: Sequence[Rgb], settings: Mapping[str, int | R
     if settings:
         tail = root.tail = child(getattr(EffectBodies, f"{root.mode.name.title().replace('_', '')}Tail"), root)
         for name, value in settings.items():
-            setattr(tail, name, rgb_node(tail, value) if isinstance(value, tuple) else value)
+            wire_value = (
+                EffectBodies.MusicStartPoint[value] if name == "start_point" and isinstance(value, str) else value
+            )
+            setattr(tail, name, rgb_node(tail, wire_value) if isinstance(wire_value, tuple) else wire_value)
     else:
         root.tail = b""
     root.padding = []

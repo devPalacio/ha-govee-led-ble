@@ -123,6 +123,8 @@ enums:
     0x34: piano_keys
     0x35: fountain
     0x37: day_and_night
+    0x7c: sprawl
+    0x7d: graffiti
     0x4d: skittles
     0x4e: candy_crush
     0x4f: fusion

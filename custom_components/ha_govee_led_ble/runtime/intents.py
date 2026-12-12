@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
-from typing import Any
+from typing import Any, Literal
 
 from ..models.catalogue import SceneType
 from ..models.music import check_music_parameters
@@ -245,6 +245,8 @@ class PaletteDiy:
     palette: tuple[Rgb, ...]
     combined: bool
     code: int
+    layout: Literal["standard", "strike"] = "standard"
+    tail: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -707,9 +709,9 @@ def _uploaded(m: Model, intent: PaintDiy | PaletteDiy | LayeredEffect) -> list[b
         case PaintDiy(effect, speed, level, background, groups):
             route = _transferred(m, EffectKind.PAINTED, Transfer.A3)
             return [*effect_bodies.paint_diy(effect, speed, level, background, groups), _start(m, route, intent)]
-        case PaletteDiy(pairs, speed, palette, combined):
+        case PaletteDiy(pairs, speed, palette, combined, _code, layout, tail):
             route = m.effects[EffectKind.PALETTE_COMBINED if combined else EffectKind.PALETTE]
-            body = _PALETTE_UPLOADS[route.transfer](pairs, speed, palette, combined=combined)
+            body = _PALETTE_UPLOADS[route.transfer](pairs, speed, palette, combined=combined, layout=layout, tail=tail)
             return [*body, _start(m, route, intent)]
     route = _transferred(m, EffectKind.LAYERED, Transfer.A3)
     geometry = m.scenes.geometry if m.scenes is not None else None
@@ -922,13 +924,15 @@ def _music(
 _RGBIC_LONG_STRIP_LIGHTS = 30
 
 
-def _preset_parameter(name: str, settings: Mapping[str, int | Rgb], default: object) -> object:
+def _preset_parameter(name: str, settings: Mapping[str, int | str | Rgb], default: object) -> object:
     if name == "relative_brightness" and "rel_brightness" in settings:
         return settings["rel_brightness"]
     if name == "segment_count" and "piece_count" in settings:
         return settings["piece_count"]
     if name == "direction" and isinstance(point := settings.get("start_point"), int):
         return ("clockwise", "two_way", "counterclockwise")[point]
+    if name == "start_point" and isinstance(point := settings.get("start_point"), int):
+        return ("up", "out", "down")[point]
     if name == "background" and "background" in settings:
         return None if settings["background"] == NO_COLOUR else settings["background"]
     if name == "gradient" and "gradient" in settings:
@@ -993,7 +997,7 @@ def _edited_music_preset(
     return MusicPreset(palette or preset.palette, settings)
 
 
-def _music_number(settings: Mapping[str, int | Rgb], key: str) -> int:
+def _music_number(settings: Mapping[str, int | str | Rgb], key: str) -> int:
     value = settings[key]
     if not isinstance(value, int):
         raise ValueError(f"music parameter {key} must be an integer")

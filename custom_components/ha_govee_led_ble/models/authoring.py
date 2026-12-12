@@ -52,6 +52,8 @@ class PaletteFamily:
     substyles: tuple[PaletteSubstyle, ...] = ()
     palette_max: int = 8
     supports_multi: bool = True
+    layout: Literal["standard", "strike"] = "standard"
+    tail: tuple[int, ...] = ()
 
 
 def palette_families(
