@@ -62,35 +62,31 @@ def palette_families(
     include_music: bool = True,
     chase_max: int = 3,
 ) -> tuple[PaletteFamily, ...]:
+    whole = PaletteSubstyle(0, "whole", whole_label)
+    cycle = PaletteSubstyle(2, "cycle", "Cycle")
+    section_styles = (whole, PaletteSubstyle(1, "sections", "Sections"), cycle)
+    direction_styles = (
+        PaletteSubstyle(9, "clockwise", "Clockwise"),
+        PaletteSubstyle(10, "counter_clockwise", "Counterclockwise"),
+    )
     return (
         PaletteFamily(
             0,
             "fade",
             "Fade",
-            (
-                PaletteSubstyle(0, "whole", whole_label),
-                PaletteSubstyle(1, "sections", "Sections"),
-                PaletteSubstyle(2, "cycle", "Cycle"),
-            ),
+            section_styles,
         ),
         PaletteFamily(
             1,
             "jumping",
             "Jumping",
-            (
-                PaletteSubstyle(0, "whole", whole_label),
-                PaletteSubstyle(2, "cycle", "Cycle"),
-            ),
+            (whole, cycle),
         ),
         PaletteFamily(
             2,
             "blinking",
             "Blinking",
-            (
-                PaletteSubstyle(0, "whole", whole_label),
-                PaletteSubstyle(1, "sections", "Sections"),
-                PaletteSubstyle(2, "cycle", "Cycle"),
-            ),
+            section_styles,
         ),
         PaletteFamily(
             3,
@@ -123,19 +119,13 @@ def palette_families(
             8,
             "stream",
             "Stream",
-            (
-                PaletteSubstyle(9, "clockwise", "Clockwise"),
-                PaletteSubstyle(10, "counter_clockwise", "Counterclockwise"),
-            ),
+            direction_styles,
         ),
         PaletteFamily(
             9,
             "flow",
             "Flow",
-            (
-                PaletteSubstyle(9, "clockwise", "Clockwise"),
-                PaletteSubstyle(10, "counter_clockwise", "Counterclockwise"),
-            ),
+            direction_styles,
         ),
         PaletteFamily(
             10,
@@ -168,5 +158,4 @@ WHOLE_LIGHT_PALETTE = PaletteSpec(
         PaletteFamily(5, "breathe", "Breathe", (PaletteSubstyle(0, "whole", "Whole light"),)),
     ),
     basic_speed_min=0,
-    combined_speed_min=0,
 )
