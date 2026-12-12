@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { cloneMusicProfileContent, updateVideoSetting, videoSettingIncluded } from "../../src/profile-model";
+import { cloneMusicProfileContent, cloneVideoProfileContent, updateVideoSetting, videoSettingIncluded } from "../../src/profile-model";
 import { decodeEffectContent, decodeModelEffectCatalogue } from "../../src/validation";
 import type { MusicProfileContent, VideoSettingDescriptor, VideoProfileContent } from "../../src/types";
 
@@ -129,6 +129,24 @@ test("unchecking blank screen removes its policy overrides", () => {
 
   updateVideoSetting(content, setting, false);
   expect(content).toEqual({ kind: "video", mode: "movie", blank_screen: null });
+});
+
+test("black border remains independent and omitted until explicitly included", () => {
+  const setting: VideoSettingDescriptor = {
+    id: "black_border", label: "Black bar elimination", kind: "scalar",
+    fields: [{ key: "black_border", label: "Black bar elimination", section: "image",
+      control: { kind: "switch", default: false } }],
+    blank_screen_policy: null,
+  };
+  const content: VideoProfileContent = { kind: "video", mode: "movie", black_border: null, blank_screen: true };
+  expect(videoSettingIncluded(content, setting)).toBe(false);
+  updateVideoSetting(content, setting, true);
+  expect(content.black_border).toBe(false);
+  content.black_border = true;
+  const cloned = cloneVideoProfileContent(decodeEffectContent(content) as VideoProfileContent);
+  expect(cloned).toEqual(content);
+  updateVideoSetting(cloned, setting, false);
+  expect(cloned).toEqual({ kind: "video", mode: "movie", black_border: null, blank_screen: true });
 });
 
 test("partial multi-field video overrides count as included and keep existing values", () => {

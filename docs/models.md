@@ -113,6 +113,10 @@ and you extend it with what you learn. It stays outside the repository.
   by segment pages, except when a paired mode reply carries each section's colour and Kelvin. Where
   `StandardStatus.kelvin_bars` names two groups of sections, read the mode first:
   its nonzero per-bar Kelvin values override those sections' rendered page colours, as the reference does.
+- **Black-border removal:** declare `VideoSetting.BLACK_BORDER` in `Video.registers` only where the reference
+  exposes it, with any Wi-Fi-firmware gate as a separate rule. It uses the shared `a9/0b` boolean setting,
+  independent of blank-screen detection. Studio profiles leave it unchanged when omitted; explicit choices
+  require fresh matching readback. Live restores a known reported value, never an assumed off default.
 - **Paired static colour:** `mode_pair_colour` names a two-section identity whose mode reply carries one RGB and
   Kelvin record per section. Use `paired_colour::ambiguous_reply` when the same selector has a different layout on
   another identity. It preserves both interpretations; the resolved identity chooses one. Its segment writes use

@@ -745,7 +745,7 @@ class Commands:
                 return {Read.PHYSICAL_IC_COUNT.value: count}
             case intents.VideoIntent() if m.video is not None:
                 return {"mode": intents.leaves(m, intent), **intents.setting_fields(m, intent)}
-            case intents.WhiteBalance() | intents.EdgeBrightness() | intents.BlankScreen():
+            case intents.WhiteBalance() | intents.EdgeBrightness() | intents.BlankScreen() | intents.BlackBorder():
                 return intents.setting_fields(m, intent)
             case _ if isinstance(intent, intents.DREAMVIEW_INTENTS):
                 return intents.setting_fields(m, intent)

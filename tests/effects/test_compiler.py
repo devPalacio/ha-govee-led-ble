@@ -36,6 +36,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Recipe,
     Rule,
     SectionLayout,
+    VideoSetting,
     When,
     build,
     resolve,
@@ -43,6 +44,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     rgbic_music,
 )
 from custom_components.ha_govee_led_ble.runtime.intents import (
+    BlackBorder,
     BlankScreen,
     MusicIntent,
     SegmentColour,
@@ -51,7 +53,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     frames,
 )
 from custom_components.ha_govee_led_ble.studio import projection
-from tests.lamps import HRGBIC, PAIRED_MUSIC
+from tests.lamps import BORDER_VIDEO, HRGBIC, PAIRED_MUSIC
 from tests.lamps import HVIDEO as VIDEO_MODEL
 from tests.models.check import check
 
@@ -60,6 +62,48 @@ MODEL = resolve(HRGBIC, "1.06.00", "1.00.03", (10, 1))
 FIXED_CODE = 7
 
 ADVANCED = "template:native-diy:501"
+
+
+def test_black_border_profile_is_optional_typed_and_admitted_by_wifi_firmware() -> None:
+    template = video_template(BORDER_VIDEO, "movie")
+    assert template["black_border"] is None
+    descriptor = next(
+        setting
+        for setting in projection.catalogue(BORDER_VIDEO)["video"]["settings"]
+        if setting["id"] == "black_border"
+    )
+    assert descriptor["fields"][0]["control"] == {"kind": "switch", "default": False}
+    for enabled in (False, True):
+        intent = compile_content(BORDER_VIDEO, {"kind": "video", "mode": "movie", "black_border": enabled}).intent
+        assert isinstance(intent, VideoIntent)
+        assert intent.settings == (BlackBorder(enabled),)
+        assert frames(BORDER_VIDEO, intent.settings[0])[0][:5] == bytes([0x33, 0xA9, 0x0B, 1, enabled])
+    for omitted in ({}, {"black_border": None}):
+        intent = compile_content(BORDER_VIDEO, {"kind": "video", "mode": "movie", **omitted}).intent
+        assert isinstance(intent, VideoIntent)
+        assert not complete(
+            intent, lambda _key: None, lambda _intent: VideoIntent("movie", settings=(BlackBorder(True),))
+        ).settings
+    with pytest.raises(EffectError, match="true or false"):
+        compile_content(BORDER_VIDEO, {"kind": "video", "mode": "movie", "black_border": 1})
+    gated = replace(
+        BORDER_VIDEO,
+        rules=(
+            Rule(
+                "border needs Wi-Fi firmware",
+                cases=(Case((When(wifi_firmware_at_least="1.00.11"),), {"video.registers.black_border": True}),),
+                otherwise={"video.registers.black_border": False},
+            ),
+        ),
+    )
+    for firmware, admitted in ((None, False), ("1.00.10", False), ("1.00.11", True)):
+        model = resolve(gated, "9.00.00", "3.02.01", (2, 1), wifi_firmware=firmware)
+        assert (VideoSetting.BLACK_BORDER in model.video_settings) is admitted
+        if admitted:
+            assert frames(model, BlackBorder(False))
+        else:
+            with pytest.raises(ValueError, match="black_border"):
+                frames(model, BlackBorder(False))
 
 
 def test_compact_music_uses_identity_format_and_mode_specific_palette_limits() -> None:

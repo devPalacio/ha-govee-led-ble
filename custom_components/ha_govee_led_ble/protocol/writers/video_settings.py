@@ -1,4 +1,4 @@
-"""Writer for the video setting commands: white balance, blank screen and relative edge brightness."""
+"""Writer for the settings a camera lamp keeps beside its video mode."""
 
 from collections.abc import Sequence
 from typing import Any
@@ -46,6 +46,12 @@ def blank_screen(enabled: bool, detection: int, low_brightness_seconds: int, sam
     payload.detection = Video.BlankScreenDetection(detection)
     payload.low_brightness_seconds = low_brightness_seconds
     payload.same_tone_seconds = same_tone_seconds
+    return serialize_frame(root)
+
+
+def black_border(enabled: bool) -> bytes:
+    root, payload = _display_setting(Video.DisplaySettingId.black_border, Video.BlackBorder, 1)
+    payload.is_on = int(enabled)
     return serialize_frame(root)
 
 

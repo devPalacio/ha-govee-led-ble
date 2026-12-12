@@ -180,7 +180,7 @@ types:
             'standard_queries::domain::gradual': standard_queries::zero_body
             'standard_queries::domain::wifi_hardware': standard_queries::zero_body
             'standard_queries::domain::wifi_firmware': standard_queries::zero_body
-            'standard_queries::domain::display_setting': video_settings::display_setting_query
+            'standard_queries::domain::display_setting': display_setting_query
             'standard_queries::domain::relative_brightness': video_settings::relative_brightness_query
             'standard_queries::domain::dreamview_members': standard_queries::zero_body
             'standard_queries::domain::dreamview_brightness': standard_queries::zero_body
@@ -189,6 +189,19 @@ types:
             'standard_queries::domain::dreamview_sound': standard_queries::zero_body
             'standard_queries::domain::dreamview': standard_queries::zero_body
             'standard_queries::domain::dreamview_module': dreamview::module_query
+  display_setting_query:
+    seq:
+      - id: setting
+        type: u1
+        enum: video_settings::display_setting_id
+        valid:
+          any-of:
+            - video_settings::display_setting_id::white_balance
+            - video_settings::display_setting_id::blank_screen
+      - id: zeros
+        type: u1
+        valid: 0
+        repeat: eos
   status_reply:
     params:
       - id: segment_count

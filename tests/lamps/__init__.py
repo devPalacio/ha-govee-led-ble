@@ -65,6 +65,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Transfer,
     Video,
     VideoMode,
+    VideoSetting,
     VideoSettings,
     When,
     WhiteBalanceGains,
@@ -433,6 +434,17 @@ HVIDEO = Model(
         ),
     ),
     default_effect_families=frozenset({"video"}),
+)
+
+assert HVIDEO.video is not None
+BORDER_VIDEO = replace(
+    HVIDEO,
+    rules=(),
+    video=replace(
+        HVIDEO.video,
+        registers=frozenset({VideoSetting.BLACK_BORDER, VideoSetting.BLANK_SCREEN}),
+    ),
+    pacing=replace(HVIDEO.pacing, reply=0.02, read=0.02),
 )
 
 # A panel (part 0, the last segment, dimmed with the lamp) and a ring (part 1, the rest, dimmed by its segments);

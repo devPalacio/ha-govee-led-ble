@@ -87,7 +87,7 @@ _VIDEO_ECHO = slice(2, 9)  # sub-command, source and settings
 _INLINE_VIDEO_ECHO = slice(2, 13)
 _DISPLAY_SETTING = Domain.display_setting
 _RELATIVE_BRIGHTNESS = Domain.relative_brightness
-WHITE_BALANCE, BLANK_SCREEN = 0x00, 0x0A  # video_settings.ksy display_setting_id
+WHITE_BALANCE, BLANK_SCREEN, BLACK_BORDER = 0x00, 0x0A, 0x0B  # video_settings.ksy display_setting_id
 AUTO_GAINS = bytes(3)  # video_settings.ksy white_balance: not manual
 _CAMERA_REGISTERS = (Domain.strip_direction, Domain.camera_position, Domain.gradual, Domain.gradual_early)
 HEALTHY = 1  # camera_controls.ksy camera_status
@@ -209,6 +209,7 @@ class Lamp:
         self.current_limit = 0
         self.white_balance = AUTO_GAINS
         self.blank_screen = bytes([0, 2, 10, 0, 120, 0])  # off, same tone, 10 s and 120 s
+        self.black_border = bytes([0])
         self.edges = bytes([1, 4, 100, 100, 100, 100])  # video_settings.ksy relative_brightness: four edges
         self.dreamview = {  # reply bodies by query domain; dreamview.ksy
             Domain.dreamview: bytes([0]),
@@ -381,6 +382,8 @@ class Lamp:
             payload = data[4 : 4 + data[3]]
             if command.body.setting == WHITE_BALANCE:
                 self.white_balance = payload
+            elif command.body.setting == BLACK_BORDER:
+                self.black_border = payload
             else:
                 self.blank_screen = payload
         elif command.opcode == _RELATIVE_BRIGHTNESS:
@@ -476,7 +479,13 @@ class Lamp:
         if domain == Domain.configured_strings and self.configured_strings is not None:
             return frame(QUERY_PREFIX, domain, self.configured_strings)
         if domain == _DISPLAY_SETTING:
-            payload = AUTO_GAINS + self.white_balance if group == WHITE_BALANCE else self.blank_screen
+            payload = (
+                AUTO_GAINS + self.white_balance
+                if group == WHITE_BALANCE
+                else self.black_border
+                if group == BLACK_BORDER
+                else self.blank_screen
+            )
             return frame(QUERY_PREFIX, domain, group, len(payload), payload)
         if domain == _RELATIVE_BRIGHTNESS:
             return frame(QUERY_PREFIX, domain, self.edges)

@@ -29,6 +29,7 @@ enums:
   display_setting_id:
     0x00: white_balance
     0x0a: blank_screen
+    0x0b: black_border
   blank_screen_detection:
     0x01: low_brightness
     0x02: same_tone
@@ -47,6 +48,7 @@ types:
           cases:
             'display_setting_id::white_balance': white_balance
             'display_setting_id::blank_screen': blank_screen
+            'display_setting_id::black_border': black_border
       - id: unknown_tail
         size-eos: true
   white_balance:
@@ -81,12 +83,13 @@ types:
       - id: len
         type: u1
       - id: payload
-        size: len
+        size: 'setting == display_setting_id::black_border ? 1 : len'
         type:
           switch-on: setting
           cases:
             'display_setting_id::white_balance': white_balance_state
             'display_setting_id::blank_screen': blank_screen
+            'display_setting_id::black_border': black_border
       - id: unknown_tail
         size-eos: true
   white_balance_state:
@@ -96,6 +99,15 @@ types:
         type: white_balance
       - id: current
         type: white_balance
+  black_border:
+    doc: >
+      Whether picture borders are ignored. The reply's preceding length byte is not
+      used to locate this value; an invalid boolean cannot confirm a setting.
+    seq:
+      - id: is_on
+        type: u1
+        valid:
+          max: 1
   blank_screen:
     doc: Whether a blank screen turns the strip off, how blank is detected, and each detection's delay.
     seq:

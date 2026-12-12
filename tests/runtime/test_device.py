@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import replace
 from itertools import pairwise
 from time import monotonic
+from unittest.mock import patch
 
 import pytest
 from bleak.exc import BleakCharacteristicNotFoundError, BleakError
@@ -22,6 +23,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Register,
     Rule,
     SectionLayout,
+    VideoSetting,
     When,
 )
 from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
@@ -29,6 +31,7 @@ from custom_components.ha_govee_led_ble.protocol.writers import parts
 from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DROP, RejectedError
 from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import (
+    BlackBorder,
     Brightness,
     Colour,
     MusicIntent,
@@ -43,9 +46,10 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     SwapParts,
     frames,
 )
+from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
 from tests.fake_lamp import ADDRESS, Domain, Lamp, Speaks, frame
+from tests.lamps import BORDER_VIDEO, HVIDEO, PAIRED_MUSIC, PARTS
 from tests.lamps import HRGBIC as MODEL
-from tests.lamps import HVIDEO, PAIRED_MUSIC, PARTS
 
 LAMP_SKU = MODEL.sku
 FAST = replace(MODEL, pacing=Pacing(reply=0.05, read=0.1, state_poll=0, segment_poll=0))  # every poll reads all
@@ -389,6 +393,82 @@ async def test_current_limit_confirmation_needs_fresh_readback(
         assert frame(0xAA, 0x0E) in lamp.written[before:]
     finally:
         await device.release()
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(BORDER_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("response", ["match", "mismatch", "cached", "wrong-selector", "invalid"])
+async def test_black_border_needs_fresh_matching_selector_readback(hass, lamp, response) -> None:
+    device = Device(hass, ADDRESS, BORDER_VIDEO)
+    lamp.black_border = bytes([int(response == "cached")])
+    try:
+        await device.refresh()
+        lamp.ignore_writes = response == "mismatch"
+        if response == "cached":
+            lamp.drop[Domain.display_setting] = MISSES_BEFORE_DROP + 1
+        reply = lamp._reply
+
+        def read(domain: int, group: int) -> bytes | None:
+            if domain == Domain.display_setting and response == "wrong-selector":
+                return reply(domain, 0x0A)
+            if domain == Domain.display_setting and response == "invalid":
+                return frame(QUERY_PREFIX, domain, group, 1, 2)
+            return reply(domain, group)
+
+        before = len(lamp.written)
+        with patch.object(lamp, "_reply", read):
+            assert await device.submit(BlackBorder(True)) is (response == "match")
+        item = device.state.field("black_border")
+        assert (item.requested, item.confirmed) == (True, response == "match")
+        assert frame(COMMAND_PREFIX, Domain.display_setting, 0x0B, 1, 1) in lamp.written[before:]
+        assert frame(QUERY_PREFIX, Domain.display_setting, 0x0B) in lamp.written[before:]
+    finally:
+        await device.release()
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(BORDER_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+async def test_black_border_unknown_state_and_firmware_admission_do_not_write(hass, lamp) -> None:
+    assert BORDER_VIDEO.video is not None
+    model = replace(
+        BORDER_VIDEO,
+        rules=(
+            Rule(
+                "border needs known Wi-Fi firmware",
+                cases=(Case((When(wifi_firmware_at_least="1.00.11"),), {"video.registers.black_border": True}),),
+                otherwise={"video.registers.black_border": False},
+            ),
+        ),
+    )
+    device = Device(hass, ADDRESS, model)
+    try:
+        assert device.state.reported("black_border") is None
+        before = len(lamp.written)
+        with pytest.raises(ValueError, match="black_border"):
+            await device.submit(BlackBorder(True))
+        assert not any(data[0] == COMMAND_PREFIX for data in lamp.written[before:])
+        assert frame(QUERY_PREFIX, Domain.display_setting, 0x0B) not in lamp.written[before:]
+        assert VideoSetting.BLACK_BORDER not in device.identity.current.video_settings
+    finally:
+        await device.release()
+
+
+@pytest.mark.parametrize("length", [0, 1, 255])
+@pytest.mark.parametrize("value", [0, 1, 2, 255])
+def test_black_border_reply_uses_fixed_offset_and_rejects_unknown_boolean(length, value) -> None:
+    event = decode(BORDER_VIDEO, frame(QUERY_PREFIX, Domain.display_setting, 0x0B, length, value))
+    if value in (0, 1):
+        assert isinstance(event, Reply)
+        assert event.key == ("display_setting", 0x0B)
+        assert event.fields == {"black_border": bool(value)}
+    else:
+        assert event is None
 
 
 async def test_ack_and_colour_mode_echo_do_not_confirm_segment_kelvin(device, lamp) -> None:

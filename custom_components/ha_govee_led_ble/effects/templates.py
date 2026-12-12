@@ -54,6 +54,7 @@ def video_template(model: Model, slug: str) -> dict[str, Any]:
             else None
         ),
         "blank_screen": False if "blank_screen" in settings and not video.inline_zones else None,
+        **({"black_border": None} if "black_border" in settings else {}),
     }
 
 

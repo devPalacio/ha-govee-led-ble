@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.light import ColorMode
@@ -15,6 +16,7 @@ from pytest_homeassistant.components.diagnostics import get_diagnostics_for_conf
 
 from custom_components.ha_govee_led_ble.const import CONF_CONNECTION_MODE, CONNECTION_MODE_HOLD, DOMAIN
 from custom_components.ha_govee_led_ble.effects.templates import video_template
+from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import outcomes
 from custom_components.ha_govee_led_ble.protocol.transport import (
     A1_PREFIX,
@@ -25,6 +27,7 @@ from custom_components.ha_govee_led_ble.protocol.transport import (
 )
 from tests.conftest import call, govee_entry, setup_loaded
 from tests.fake_lamp import HEALTHY, Domain, Lamp, Speaks, frame
+from tests.lamps import BORDER_VIDEO
 from tests.lamps import HVIDEO as MODEL
 from tests.studio_client import apply_custom_effect, cancel, live, saved, ws
 
@@ -554,6 +557,58 @@ async def test_cancel_puts_back_the_video_mode_and_settings_live_changed(
 
     assert cancelled[0]["outcome"] == "restored", cancelled
     assert (lamp.mode, lamp.edges, lamp.blank_screen) == before
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(BORDER_VIDEO, "ihoment_HVIDEO_EEFF", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("initial", [False, True])
+async def test_black_border_profile_omission_and_cancel_preserve_independent_settings(
+    hass, setup_entry, lamp: Lamp, hass_ws_client, initial: bool
+) -> None:
+    lamp.power = True
+    lamp.mode = bytes([0, 0, 0, 30, 0, 40, 70])
+    lamp.black_border = bytes([initial])
+    lamp.blank_screen = bytes([1, 1, 5, 0, 60, 0])
+    original = (lamp.mode, lamp.black_border, lamp.blank_screen)
+    with patch.dict(MODELS, {BORDER_VIDEO.sku: BORDER_VIDEO}):
+        entry = await setup_entry(BORDER_VIDEO.sku)
+        client = await hass_ws_client(hass)
+        (device,) = (await ws(client, "devices"))["result"]["devices"]
+        assert "black_border" in {setting["id"] for setting in device["catalogue"]["video"]["settings"]}
+        registry = er.async_get(hass)
+        assert not any(
+            row.unique_id.endswith("_black_border")
+            for row in er.async_entries_for_config_entry(registry, entry.entry_id)
+        )
+        content = {"kind": "video", "mode": "movie"}
+        mark = len(lamp.written)
+        assert (await live(client, entry, 1, content))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert lamp.black_border == bytes([initial])
+        assert not any(
+            data[:3] == bytes([COMMAND_PREFIX, Domain.display_setting, 0x0B]) for data in lamp.written[mark:]
+        )
+        assert (await cancel(client))[0]["outcome"] == "restored"
+        assert (lamp.mode, lamp.black_border, lamp.blank_screen) == original
+
+        profile = {**content, "black_border": not initial}
+        await saved(client, "Border profile", profile)
+        await apply_custom_effect(hass, ENTITY, effect="border profile")
+        assert lamp.black_border == bytes([not initial])
+        lamp.black_border = bytes([initial])
+        await entry.runtime_data.device.link.release()
+        await entry.runtime_data.async_refresh()
+        assert (await live(client, entry, 2, profile))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert lamp.black_border == bytes([not initial])
+        assert lamp.blank_screen == original[2]
+        assert entry.runtime_data.device.state.field("black_border").confirmed
+        assert (await cancel(client))[0]["outcome"] == "restored"
+        assert lamp.black_border == original[1]
+        assert lamp.blank_screen == original[2]
 
 
 @_lamps(UPLOADS)

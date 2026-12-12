@@ -15,6 +15,7 @@ _VIDEO_SETTINGS = (
     VideoSetting.CAPTURE_REGION,
     VideoSetting.SOUND_EFFECTS,
     VideoSetting.BLANK_SCREEN,
+    VideoSetting.BLACK_BORDER,
     VideoSetting.SATURATION,
     VideoSetting.WHITE_BALANCE,
     VideoSetting.RELATIVE_BRIGHTNESS,
@@ -299,6 +300,21 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
             ],
             "blank_screen_policy": None,
             **({"partial": True} if video.inline_zones else {}),
+        }
+    if setting is VideoSetting.BLACK_BORDER:
+        return {
+            "id": setting.value,
+            "label": "Black bar elimination",
+            "kind": "scalar",
+            "fields": [
+                {
+                    "key": "black_border",
+                    "label": "Black bar elimination",
+                    "section": "image",
+                    "control": {"kind": "switch", "default": False},
+                }
+            ],
+            "blank_screen_policy": None,
         }
     if setting is VideoSetting.BLANK_SCREEN:
         policy = video.blank_screen

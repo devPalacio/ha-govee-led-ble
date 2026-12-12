@@ -56,6 +56,7 @@ _ALLOWED_VIDEO_KEYS = frozenset(
         "white_balance_position",
         "relative_brightness",
         "blank_screen",
+        "black_border",
         *_BLANK_POLICY,
     }
 )
@@ -373,6 +374,8 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
             settings.append(intents.EdgeBrightness(tuple(level for level in zones if level is not None)))
     if blank is not None:
         settings.append(intents.BlankScreen(blank, policy))
+    if content.get("black_border") is not None:
+        settings.append(intents.BlackBorder(_flag(content, "black_border")))
     return intents.VideoIntent(content["mode"], **given, settings=tuple(settings))
 
 

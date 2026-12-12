@@ -316,6 +316,8 @@ def _video_settings(model: Model, data: Any) -> dict[FieldKey, object]:
 
 def _display_setting(model: Model, data: Any) -> dict[FieldKey, object]:
     payload, name = data.payload, getattr(data.setting, "name", None)
+    if name == "black_border" and Read.BLACK_BORDER in model.reads:
+        return {name: bool(payload.is_on)}
     if name == "blank_screen":
         policy = BlankScreenPolicy(int(payload.detection), payload.low_brightness_seconds, payload.same_tone_seconds)
         return {name: (bool(payload.is_on), policy)}

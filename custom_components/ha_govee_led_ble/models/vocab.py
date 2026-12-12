@@ -188,6 +188,7 @@ class VideoSetting(StrEnum):
     WHITE_BALANCE = "white_balance"
     RELATIVE_BRIGHTNESS = "relative_brightness"
     BLANK_SCREEN = "blank_screen"
+    BLACK_BORDER = "black_border"
 
 
 # Every video lamp takes these in its mode command; the rest depend on identity.
@@ -217,6 +218,7 @@ class Read(StrEnum):
     CURRENT_LIMIT = "current_limit"
     WHITE_BALANCE = "white_balance"
     BLANK_SCREEN = "blank_screen"
+    BLACK_BORDER = "black_border"
     RELATIVE_BRIGHTNESS = "relative_brightness"
     DREAMVIEW = "dreamview"
     DREAMVIEW_SATURATION = "dreamview_saturation"
@@ -394,11 +396,12 @@ DREAMVIEW_READS = (
     Read.DREAMVIEW_MEMBERS,
     Read.DREAMVIEW_BRIGHTNESS,
 )
-DISPLAY_SETTING_READS = frozenset({Read.WHITE_BALANCE, Read.BLANK_SCREEN})
+DISPLAY_SETTING_READS = frozenset({Read.WHITE_BALANCE, Read.BLANK_SCREEN, Read.BLACK_BORDER})
 VIDEO_SETTING_READS = {
     VideoSetting.WHITE_BALANCE: Read.WHITE_BALANCE,
     VideoSetting.RELATIVE_BRIGHTNESS: Read.RELATIVE_BRIGHTNESS,
     VideoSetting.BLANK_SCREEN: Read.BLANK_SCREEN,
+    VideoSetting.BLACK_BORDER: Read.BLACK_BORDER,
 }
 
 

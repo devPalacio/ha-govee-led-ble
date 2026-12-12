@@ -164,7 +164,12 @@ class BlankScreen:
     policy: BlankScreenPolicy | None = None
 
 
-type VideoSettingIntent = WhiteBalance | EdgeBrightness | BlankScreen
+@dataclass(frozen=True)
+class BlackBorder:
+    enabled: bool
+
+
+type VideoSettingIntent = WhiteBalance | EdgeBrightness | BlankScreen | BlackBorder
 DISPLAY_SETTING = "display_setting"
 DREAMVIEW_MODULE, DREAMVIEW_SAME_BRIGHTNESS = "dreamview_module", "same_brightness"  # the query and its setting
 
@@ -317,6 +322,7 @@ type Intent = (
     | WhiteBalance
     | EdgeBrightness
     | BlankScreen
+    | BlackBorder
     | SetRegister
     | SetLightCount
     | DreamviewIntent
@@ -330,6 +336,7 @@ _SETTING_READS = {
     WhiteBalance: Read.WHITE_BALANCE,
     EdgeBrightness: Read.RELATIVE_BRIGHTNESS,
     BlankScreen: Read.BLANK_SCREEN,
+    BlackBorder: Read.BLACK_BORDER,
 }
 
 # The lamp's saved default for the named effect a request runs: the user's own version of it, or None.
@@ -349,6 +356,7 @@ CAPABILITIES = {
     WhiteBalance: Capability.VIDEO,
     EdgeBrightness: Capability.VIDEO,
     BlankScreen: Capability.VIDEO,
+    BlackBorder: Capability.VIDEO,
 }
 
 
@@ -440,6 +448,8 @@ def _written(m: Model, key: FieldKey, value: Any) -> Intent | None:
             return EdgeBrightness(value)
         case Read.BLANK_SCREEN.value:
             return BlankScreen(*value)
+        case Read.BLACK_BORDER.value if isinstance(value, bool):
+            return BlackBorder(value)
         case str() if key in Register:
             register = Register(key)
             if isinstance(value, int) and not isinstance(value, bool) and value in m.register_values(register):
@@ -542,6 +552,8 @@ def evidence(m: Model, intent: Intent) -> Evidence | None:
     """What confirms an intent. A video setting is confirmed by the lamp accepting it, as the reference does."""
     if isinstance(intent, SetRegister):
         return intent.register.read
+    if isinstance(intent, BlackBorder):
+        return Read.BLACK_BORDER
     if isinstance(intent, SetLightCount):
         return Read.PHYSICAL_IC_COUNT
     if isinstance(intent, PartPower) and Read.PARTS in m.reads:
@@ -571,7 +583,11 @@ def complete[I: Intent](intent: I, reported: Callable[[FieldKey], object], saved
                     kept[name] = getattr(default, name, None) if value is None else value
             given = intent.settings
             if not given and isinstance(default, VideoIntent):  # a setting the lamp reports keeps its value
-                given = tuple(each for each in default.settings if reported(_SETTING_READS[type(each)].value) is None)
+                given = tuple(
+                    each
+                    for each in default.settings
+                    if not isinstance(each, BlackBorder) and reported(_SETTING_READS[type(each)].value) is None
+                )
             settings = tuple(complete(setting, reported) for setting in given)
             return replace(intent, **kept, settings=settings)  # type: ignore[arg-type]
         case Scene(_key, speed, None) if isinstance(default := saved(intent), Scene):
@@ -628,6 +644,8 @@ def setting_fields(m: Model, intent: Intent) -> dict[FieldKey, object]:
             return {Read.RELATIVE_BRIGHTNESS.value: levels}
         case BlankScreen(enabled, policy):
             return {Read.BLANK_SCREEN.value: (enabled, policy or _blank_policy(m))}
+        case BlackBorder(enabled):
+            return {Read.BLACK_BORDER.value: enabled}
         case DreamviewSwitch(enabled):
             return {Read.DREAMVIEW.value: enabled}
         case DreamviewSaturation(percent):
@@ -688,28 +706,8 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
             return _music_frames(m, intent)
         case VideoIntent():
             return [_video(m, intent)]
-        case WhiteBalance(position):
-            assert m.video is not None
-            _require(m, VideoSetting.WHITE_BALANCE)
-            if not 1 <= position <= len(m.video.white_balance):
-                raise ValueError(f"white balance must be a position from 1 to {len(m.video.white_balance)}")
-            return [video_settings.white_balance(*m.video.white_balance[position - 1])]
-        case EdgeBrightness(levels):
-            assert m.video is not None
-            if m.video.inline_zones:
-                raise ValueError("inline video brightness requires a fresh mode reply")
-            _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
-            if len(levels) != len(m.video.brightness_zones):
-                raise ValueError(f"relative brightness needs a level for each of {', '.join(m.video.brightness_zones)}")
-            return [video_settings.relative_brightness(levels)]
-        case BlankScreen(enabled, policy):
-            _require(m, VideoSetting.BLANK_SCREEN)
-            policy = policy or _blank_policy(m)
-            return [
-                video_settings.blank_screen(
-                    enabled, policy.detection, policy.low_brightness_seconds, policy.same_tone_seconds
-                )
-            ]
+        case WhiteBalance() | EdgeBrightness() | BlankScreen() | BlackBorder():
+            return [_video_setting(m, intent)]
         case SetRegister(register, value):
             if register not in m.registers:
                 raise ValueError(f"{m.sku} with this identity has no {register.replace('_', ' ')} setting")
@@ -734,6 +732,36 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
         case PaintDiy() | PaletteDiy() | LayeredEffect():
             return _uploaded(m, intent)
     raise ValueError(f"unknown intent {intent!r}")
+
+
+def _video_setting(m: Model, intent: VideoSettingIntent) -> bytes:
+    match intent:
+        case WhiteBalance(position):
+            assert m.video is not None
+            _require(m, VideoSetting.WHITE_BALANCE)
+            if not 1 <= position <= len(m.video.white_balance):
+                raise ValueError(f"white balance must be a position from 1 to {len(m.video.white_balance)}")
+            return video_settings.white_balance(*m.video.white_balance[position - 1])
+        case EdgeBrightness(levels):
+            assert m.video is not None
+            if m.video.inline_zones:
+                raise ValueError("inline video brightness requires a fresh mode reply")
+            _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
+            if len(levels) != len(m.video.brightness_zones):
+                raise ValueError(f"relative brightness needs a level for each of {', '.join(m.video.brightness_zones)}")
+            return video_settings.relative_brightness(levels)
+        case BlankScreen(enabled, policy):
+            _require(m, VideoSetting.BLANK_SCREEN)
+            policy = policy or _blank_policy(m)
+            return video_settings.blank_screen(
+                enabled, policy.detection, policy.low_brightness_seconds, policy.same_tone_seconds
+            )
+        case BlackBorder(enabled):
+            _require(m, VideoSetting.BLACK_BORDER)
+            if not isinstance(enabled, bool):
+                raise ValueError("black border must be true or false")
+            return video_settings.black_border(enabled)
+    raise ValueError(f"unknown video setting {intent!r}")
 
 
 def _music_frames(m: Model, intent: MusicIntent) -> list[bytes]:
