@@ -100,7 +100,7 @@ types:
             0x04: selectors::scene_activate
             0x0a: selectors::diy_selector
             0x0d: whole_colour::colour
-            0x0e: whole_music::styled_music
+            0x0e: whole_music::styled_music(false)
   status_query:
     seq:
       - id: domain

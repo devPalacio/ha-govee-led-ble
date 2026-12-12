@@ -43,6 +43,24 @@ def test_styled_music_writes_style_sensitivity_and_optional_colour(
     assert whole_music.music_selector(mode, sensitivity, colour=colour).hex() == expected
 
 
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        (0x30, "33050e302a000000000000000000000000000022"),
+        (0x31, "33050e312a000000000000000000000000000023"),
+    ],
+)
+@pytest.mark.parametrize("calm", [False, True])
+def test_uploaded_music_start_carries_only_mode_and_sensitivity(mode: int, expected: str, calm: bool) -> None:
+    packet = whole_music.music_selector(mode, 42, calm=calm)
+    assert packet.hex() == expected
+    reply = parse(whole_music.WholeMusic, packet)
+    assert (reply.body.mode_id, reply.body.sensitivity) == (mode, 42)
+    assert not reply.body.has_inline_colour
+    with pytest.raises(ValueError, match="palette in the upload"):
+        whole_music.music_selector(mode, 42, colour=(255, 0, 0))
+
+
 def test_whole_music_refuses_what_its_selectors_cannot_carry() -> None:
     with pytest.raises(KaitaiStructError):
         whole_music.music_selector(0, 100)
@@ -52,3 +70,5 @@ def test_whole_music_refuses_what_its_selectors_cannot_carry() -> None:
         whole_music.music_selector(2, 99)
     with pytest.raises(ValueError, match="no calm flag"):
         whole_music.single_music_selector(0, 99, calm=True)
+    with pytest.raises(ValueError, match="no calm flag"):
+        whole_music.music_selector(0, 99, calm=True)

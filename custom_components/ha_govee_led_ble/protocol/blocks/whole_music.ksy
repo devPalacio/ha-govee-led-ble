@@ -7,7 +7,8 @@ meta:
 doc: |
   Selector 0x03 is a lamp's only music mode, so it carries no mode code: any
   nonzero first byte chooses a fixed colour. Selector 0x0e starts with the
-  dynamic or soft mode code. Each body is also the lamp's mode reply.
+  mode code. Dynamic and soft can carry inline colour; bloom and shiny carry
+  sensitivity only, with the other settings in the preceding upload.
 seq:
   - id: header
     contents: [0x33, 0x05]
@@ -22,7 +23,7 @@ seq:
       switch-on: selector
       cases:
         'selector::single': single_music
-        'selector::styled': styled_music
+        'selector::styled': styled_music(true)
   - id: checksum
     type: u1
 enums:
@@ -47,12 +48,15 @@ types:
       has_fixed_colour:
         value: colour_flag != 0
   styled_music:
+    params:
+      - id: allow_uploaded_modes
+        type: bool
     seq:
       - id: mode_id
         type: u1
         enum: selectors::music_mode
         valid:
-          any-of: [selectors::music_mode::dynamic, selectors::music_mode::soft]
+          expr: has_inline_colour or (allow_uploaded_modes and (_ == selectors::music_mode::bloom or _ == selectors::music_mode::shiny))
       - id: sensitivity
         type: u1
         valid:
@@ -61,8 +65,12 @@ types:
         type: u1
         valid:
           max: 1
+        if: has_inline_colour
       - id: rgb
         type: shared_values::rgb
-        if: has_fixed_colour == 1
+        if: has_inline_colour and has_fixed_colour == 1
       - id: unknown_tail
         size-eos: true
+    instances:
+      has_inline_colour:
+        value: mode_id == selectors::music_mode::dynamic or mode_id == selectors::music_mode::soft

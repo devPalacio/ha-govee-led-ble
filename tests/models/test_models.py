@@ -93,6 +93,17 @@ from tests.models.check import _bar_colour_settings, _recipes, _settings, check
 MODELS = list(registry.MODELS.values())
 
 
+@pytest.mark.parametrize(("mode", "accepted"), [(0, True), (1, True), (0x30, False), (0x31, False)])
+def test_h6179_accepts_only_inline_whole_music_writes(mode: int, accepted: bool) -> None:
+    raw = bytes([0x33, 0x05, 0x0E, mode, 42]) + bytes(14)
+    packet = raw + bytes([xor_checksum(raw)])
+    if accepted:
+        assert guard("h6179", [packet]) == [packet]
+    else:
+        with pytest.raises(RefusedFrameError):
+            guard("h6179", [packet])
+
+
 @pytest.mark.parametrize(("sensitivity", "colour_flag"), [(99, 2), (255, 0), (255, 255)])
 def test_h6179_music_replies_accept_noncanonical_report_values(sensitivity: int, colour_flag: int) -> None:
     model = registry.MODELS["H6179"]
