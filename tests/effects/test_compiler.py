@@ -50,7 +50,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     complete,
     frames,
 )
-from custom_components.ha_govee_led_ble.studio import Session, _music_update, projection
+from custom_components.ha_govee_led_ble.studio import projection
 from tests.lamps import HRGBIC
 from tests.lamps import HVIDEO as VIDEO_MODEL
 from tests.models.check import check
@@ -117,26 +117,6 @@ def test_music_body_format_follows_resolved_identity() -> None:
     intent = MusicIntent("hopping", sensitivity=50, power_on=False)
     assert frames(standard, intent) != frames(resolved_compact, intent)
     assert frames(resolved_compact, intent)[0][4:13] == bytes.fromhex("413301010203001900")
-
-
-def test_compact_sensitivity_only_requires_the_same_confirmed_body_and_observation() -> None:
-    mode = MusicMode("hopping", 0x33, MusicPreset(((1, 2, 3),), {"gradient": 0, "companion": 25}))
-    model = replace(MODEL, sku="HZCOMPACT", rules=(), music=Music(modes=(mode,), body_format="compact"))
-    prior = MusicIntent("hopping", sensitivity=50, power_on=False)
-    session = Session("test", object(), last_music=prior, last_music_model=model, last_music_observation=7)
-    changed = replace(prior, sensitivity=60)
-    optimized = _music_update(session, model, 7, changed)
-    assert isinstance(optimized, MusicIntent) and optimized.sensitivity_only
-    assert frames(model, optimized)[0][:5] == bytes.fromhex("330513333c")
-    assert len(frames(model, optimized)) == 1
-    assert _music_update(session, model, 8, changed) == changed
-    assert _music_update(session, replace(model), 7, changed) == changed
-    assert _music_update(session, model, 7, replace(changed, palette=((4, 5, 6),))) != optimized
-    assert _music_update(session, model, 7, replace(changed, mode="other")) != optimized
-    session.last_music = None
-    assert _music_update(session, model, 7, changed) == changed
-    with pytest.raises(ValueError, match="sensitivity-only"):
-        frames(MODEL, replace(MusicIntent("hopping"), sensitivity_only=True))
 
 
 @pytest.mark.parametrize("field", ["brightness_algorithm", "unknown_type_high", "unknown_type_low"])

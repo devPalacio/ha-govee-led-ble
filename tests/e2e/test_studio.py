@@ -18,14 +18,15 @@ from custom_components.ha_govee_led_ble.effects.templates import music_template
 from custom_components.ha_govee_led_ble.models import catalogue
 from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import Music, MusicMode, MusicPreset, Pacing
-from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX
+from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX, REPORT_PREFIX
 from custom_components.ha_govee_led_ble.studio import LIVE_IDLE_SECONDS, get_studio
-from tests.fake_lamp import WHITE, Domain, lamp_for
+from tests.fake_lamp import WHITE, Domain, frame, lamp_for
 from tests.lamps import HRGBIC as MODEL
 from tests.studio_client import SESSION, apply_custom_effect, cancel, live, saved, ws
 
 LAMP_SKU = MODEL.sku
 ENTITY = f"light.govee_{MODEL.sku.lower()}"
+BRIGHTNESS_REPORT = 0x20
 
 PAINT = {
     "kind": PAINTED_KIND,
@@ -289,18 +290,38 @@ async def test_compact_live_reuploads_after_a_failed_body(hass, setup_entry, lam
         writes = [frame for frame in lamp.written[mark:] if frame[0] != QUERY_PREFIX]
         assert len(writes) == 1 and writes[0][:5] == bytes.fromhex("330513333c")
 
-        lamp.uploads = "refused"
-        content["palette"] = [[4, 5, 6]]
-        assert (await live(client, entry, 3, content))["success"]
-        assert (await compact_live_status(hass))["phase"] == "failed"
-        lamp.uploads = "accepted"
+        lamp.clients[-1].notify(frame(REPORT_PREFIX, BRIGHTNESS_REPORT, 40))
+        await hass.async_block_till_done()
         content["sensitivity"] = 61
+        mark = len(lamp.written)
+        assert (await live(client, entry, 3, content))["success"]
+        assert (await compact_live_status(hass))["phase"] == "confirmed"
+        writes = [frame for frame in lamp.written[mark:] if frame[0] != QUERY_PREFIX]
+        assert any(frame[0] == 0xA3 for frame in writes)
+        assert writes[-1][:5] == bytes.fromhex("330513333d")
+
+        lamp.clients[-1].lost(lamp.clients[-1])
+        await hass.async_block_till_done()
+        content["sensitivity"] = 62
         mark = len(lamp.written)
         assert (await live(client, entry, 4, content))["success"]
         assert (await compact_live_status(hass))["phase"] == "confirmed"
         writes = [frame for frame in lamp.written[mark:] if frame[0] != QUERY_PREFIX]
         assert any(frame[0] == 0xA3 for frame in writes)
-        assert writes[-1][:5] == bytes.fromhex("330513333d")
+        assert writes[-1][:5] == bytes.fromhex("330513333e")
+
+        lamp.uploads = "refused"
+        content["palette"] = [[4, 5, 6]]
+        assert (await live(client, entry, 5, content))["success"]
+        assert (await compact_live_status(hass))["phase"] == "failed"
+        lamp.uploads = "accepted"
+        content["sensitivity"] = 63
+        mark = len(lamp.written)
+        assert (await live(client, entry, 6, content))["success"]
+        assert (await compact_live_status(hass))["phase"] == "confirmed"
+        writes = [frame for frame in lamp.written[mark:] if frame[0] != QUERY_PREFIX]
+        assert any(frame[0] == 0xA3 for frame in writes)
+        assert writes[-1][:5] == bytes.fromhex("330513333f")
         await cancel(client)
 
 

@@ -128,15 +128,7 @@ class Commands:
                                     and m.video.inline_zones
                                 ):
                                     raise ValueError("inline video identity changed while connecting; retry")
-                            if (
-                                isinstance(intent, intents.MusicIntent)
-                                and intent.sensitivity_only
-                                and (new or selector_when is None or not selector_when())
-                            ):
-                                intent = replace(intent, sensitivity_only=False)
-                                steps = self._built(m, intent)
-                            elif new:
-                                steps = self._build_steps(m, [step for step, _frames in steps])
+                            intent, steps = self._rebuild(m, intent, steps, new, selector_when)
                             if new and (fresh := self._values(m, intent, steps)) != values:
                                 values, generations = fresh, self._request(m, fresh)
                             ready = time.monotonic()
@@ -267,6 +259,25 @@ class Commands:
                 self.state.withdraw({key: generations[key] for key in extra_values})
             if self._latest.get(key) is token:
                 del self._latest[key]
+
+    def _rebuild(
+        self,
+        m: Model,
+        intent: Intent,
+        steps: list[tuple[Intent, list[bytes]]],
+        new: bool,
+        selector_when: Callable[[], bool] | None,
+    ) -> tuple[Intent, list[tuple[Intent, list[bytes]]]]:
+        if (
+            isinstance(intent, intents.MusicIntent)
+            and intent.sensitivity_only
+            and (new or selector_when is None or not selector_when())
+        ):
+            intent = replace(intent, sensitivity_only=False)
+            steps = self._built(m, intent)
+        elif new:
+            steps = self._build_steps(m, [step for step, _frames in steps])
+        return intent, steps
 
     def _built(self, m: Model, intent: Intent) -> list[tuple[Intent, list[bytes]]]:
         return self._build_steps(m, intents.steps(m, intent, self.state.reported, self.saved))

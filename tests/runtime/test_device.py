@@ -1,31 +1,18 @@
 """Runtime behaviour against a synthetic segmented lamp at the BLE boundary."""
 
 import asyncio
-from contextlib import asynccontextmanager
 from dataclasses import replace
 
 import pytest
 from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
-from custom_components.ha_govee_led_ble.models.vocab import (
-    Case,
-    ConnectRead,
-    Geometry,
-    Music,
-    MusicMode,
-    MusicPreset,
-    Pacing,
-    Read,
-    Rule,
-    When,
-)
+from custom_components.ha_govee_led_ble.models.vocab import Case, ConnectRead, Geometry, Pacing, Read, Rule, When
 from custom_components.ha_govee_led_ble.protocol.transport import A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.protocol.writers import parts
 from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DROP, RejectedError
 from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import (
     Brightness,
-    MusicIntent,
     PaletteDiy,
     PartPower,
     Power,
@@ -226,39 +213,6 @@ async def test_a_request_no_longer_current_is_never_confirmed(device) -> None:
     device.state.confirm(newer)
 
     assert device.state.confirmed(old) is False
-
-
-@pytest.mark.parametrize(
-    ("new", "valid", "selector_only"), [(False, True, True), (False, False, False), (True, True, False)]
-)
-async def test_compact_selector_falls_back_when_body_may_have_changed(
-    hass, monkeypatch, new, valid, selector_only
-) -> None:
-    mode = MusicMode("hopping", 0x33, MusicPreset(((1, 2, 3),), {"gradient": 0, "companion": 25}))
-    model = replace(FAST, sku="HZCOMPACT", rules=(), music=Music(modes=(mode,), body_format="compact"))
-    device = Device(hass, ADDRESS, model)
-    captured = []
-
-    @asynccontextmanager
-    async def session():
-        yield new
-
-    async def read_identity():
-        return None
-
-    async def execute(_model, _intent, steps, _generations, _values):
-        captured.extend(steps[0][1])
-        return True
-
-    monkeypatch.setattr(device.commands, "_session", session)
-    monkeypatch.setattr(device.commands, "_read_identity", read_identity)
-    monkeypatch.setattr(device.commands, "_execute", execute)
-    monkeypatch.setattr("custom_components.ha_govee_led_ble.runtime.intents.also_changed", lambda *_args: ())
-    await device.submit(
-        MusicIntent("hopping", sensitivity=60, power_on=False, sensitivity_only=True), selector_when=lambda: valid
-    )
-    assert captured[-1][:5] == bytes.fromhex("330513333c")
-    assert (len(captured) == 1) is selector_only
 
 
 async def test_a_new_connection_reads_in_the_reference_order(device, lamp) -> None:
