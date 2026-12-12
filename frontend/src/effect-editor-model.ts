@@ -71,6 +71,7 @@ export function blankCustomEffect(
   familyOrSegmentCount?: number,
   variant?: number,
 ): CustomEffectContent {
+  if (kind === "accumulation") throw new Error("Choose an accumulation template.");
   if (kind === "painted") {
     const segmentCount = familyOrSegmentCount ?? PAINTED_SEGMENT_COUNT;
     const painted = catalogue.painted;
@@ -147,6 +148,7 @@ export function cloneCustomEffect(content: CustomEffectContent): CustomEffectCon
     };
   }
   if (content.kind === "palette") return { ...content, palette: clonePalette(content.palette) };
+  if (content.kind === "accumulation") return { ...content, palette: clonePalette(content.palette) };
   if (content.kind === "palette_combined") {
     return { ...content, effects: content.effects.map(effect => ({ ...effect })), palette: clonePalette(content.palette) };
   }
@@ -155,7 +157,7 @@ export function cloneCustomEffect(content: CustomEffectContent): CustomEffectCon
 
 export function cloneEditableEffect(content: EditableEffectContent): EditableEffectContent {
   if (content.kind === "static_rgb") return { ...content, segments: content.segments.map(colour => colour ? cloneRgb(colour) : null) };
-  if (content.kind === "painted" || content.kind === "palette" || content.kind === "palette_combined" || content.kind === "layered") {
+  if (content.kind === "painted" || content.kind === "palette" || content.kind === "palette_combined" || content.kind === "layered" || content.kind === "accumulation") {
     return cloneCustomEffect(content);
   }
   if (content.kind === "scene_layered") return cloneLayeredSceneContent(content);
@@ -178,12 +180,12 @@ export function updateAdvancedEditorContent(
 
 export function isCustomEffectContent(content: unknown): content is CustomEffectContent {
   return typeof content === "object" && content !== null && "kind" in content &&
-    ["painted", "palette", "palette_combined", "layered"].includes(String(content.kind));
+    ["painted", "palette", "palette_combined", "layered", "accumulation"].includes(String(content.kind));
 }
 
 export function isEditableEffectContent(content: unknown): content is EditableEffectContent {
   return typeof content === "object" && content !== null && "kind" in content &&
-    ["static_rgb", "painted", "palette", "palette_combined", "layered", "music", "video", "scene_layered"].includes(String(content.kind));
+    ["static_rgb", "painted", "palette", "palette_combined", "layered", "accumulation", "music", "video", "scene_layered"].includes(String(content.kind));
 }
 
 export function isAdvancedEditableContent(content: EffectContent): content is LayeredContent | LayeredSceneContent {
@@ -215,6 +217,7 @@ export function customKindLabel(kind: unknown): string {
     palette: "Single",
     palette_combined: "Multi",
     layered: "Advanced",
+    accumulation: "Accumulation",
     scene_layered: "Scene",
     music: "Music",
     video: "Video",
@@ -223,7 +226,7 @@ export function customKindLabel(kind: unknown): string {
 
 export function customEffectCategoryForKind(kind: unknown): CustomEffectCategory {
   if (kind === "static_rgb") return "static";
-  if (kind === "painted" || kind === "palette") return "single-layer";
+  if (kind === "painted" || kind === "palette" || kind === "accumulation") return "single-layer";
   if (kind === "palette_combined") return "multi-layer";
   if (kind === "music") return "music";
   if (kind === "layered" || kind === "scene_layered") return "advanced";
@@ -231,7 +234,7 @@ export function customEffectCategoryForKind(kind: unknown): CustomEffectCategory
 }
 
 export function isMyEffectKind(kind: string): boolean {
-  return ["static_rgb", "painted", "palette", "palette_combined", "layered", "music"].includes(kind);
+  return ["static_rgb", "painted", "palette", "palette_combined", "layered", "accumulation", "music"].includes(kind);
 }
 
 export function customEffectCategoryForItem(item: LibraryItem | LibrarySummary): Exclude<CustomEffectCategory, "all" | "my-effects"> {

@@ -60,8 +60,9 @@ def catalogue_content(
             }
         if scene.scene_type is SceneType.NATIVE and scene.native_family is not None:
             family = model.native_families.get(scene.native_family)
-            if family is not None:
-                decoded = native_bodies.decode(param, paint=family.body is EffectKind.NATIVE_PAINT)
+            if family is not None and family.body in {EffectKind.NATIVE_DIY, EffectKind.NATIVE_PAINT}:
+                body_type = native_bodies.PaintBody if family.body is EffectKind.NATIVE_PAINT else native_bodies.DiyBody
+                decoded = native_bodies.decode(param, body_type=body_type)
                 return native.content(decoded, scene.native_family, template, speed_index)
     except EOFError, EffectError, KaitaiStructError, TypeError, ValueError, ValidationFailedError:
         pass

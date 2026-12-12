@@ -452,6 +452,18 @@ export class PanelController {
     category: CustomEffectCategory,
     returnFocus?: HTMLElement,
   ): Promise<void> {
+    const catalogue = this.model.modelCatalogue;
+    if (category === "single-layer" && !catalogue?.painted?.effects.length && !catalogue?.palette?.effects.length) {
+      const preset = catalogue?.accumulation?.[0];
+      if (preset) {
+        await this.requestTransition(async () => {
+          await this.openCatalogueTemplate(
+            preset.id, preset.label, { section: "custom", category }, this.editor.beginSelectionTransition(), true,
+          );
+        }, returnFocus);
+        return;
+      }
+    }
     if (category === "music") {
       const mode = this.model.modelCatalogue?.music?.modes[0];
       if (mode) {
@@ -695,7 +707,7 @@ export class PanelController {
       ) {
         return false;
       }
-      if (templateId.startsWith("template:native-diy:")) {
+      if (templateId.startsWith("template:native-diy:") || templateId.startsWith("template:native:")) {
         this.editor.openEditableDraft(
           label,
           cloneEditableEffect(detail.content),

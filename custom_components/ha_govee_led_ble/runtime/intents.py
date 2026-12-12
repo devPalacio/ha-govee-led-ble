@@ -346,6 +346,8 @@ def effect_kind(intent: Intent) -> EffectKind | None:
         case NativeEffect(scene=True):
             return None
         case NativeEffect(body):
+            if isinstance(body, native_bodies.AccumulationBody):
+                return EffectKind.ACCUMULATION
             return EffectKind.NATIVE_PAINT if isinstance(body, native_bodies.PaintBody) else EffectKind.NATIVE_DIY
         case PaintDiy():
             return EffectKind.PAINTED
@@ -1006,6 +1008,8 @@ def _native(m: Model, intent: NativeEffect) -> list[bytes]:
     family = m.native_families.get(intent.family)
     if family is None:
         raise ValueError(f"{m.sku} with this identity has no native family {intent.family}")
+    if isinstance(intent.body, native_bodies.AccumulationBody) != (family.body is EffectKind.ACCUMULATION):
+        raise ValueError("native body does not match its family")
     if intent.scene:
         route = EffectRoute(family.transfer, Start.SCENE)
     elif (authored := m.effects.get(family.body)) is not None:

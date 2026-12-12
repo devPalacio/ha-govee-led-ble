@@ -1014,6 +1014,7 @@ export class GoveeLedEffectStudio extends LitElement {
     const editor = customEffectEditorForKind(this.content.kind);
     if (editor === "painted") return this.renderPaintedEditor();
     if (editor === "palette") return this.renderPaletteEffectEditor();
+    if (this.content.kind === "accumulation") return this.renderAccumulationEditor();
     if (this.content.kind === "music") {
       return this.renderMusicProfileEditor();
     }
@@ -1023,6 +1024,45 @@ export class GoveeLedEffectStudio extends LitElement {
     return this.content.kind === "opaque"
       ? this.renderOpaqueEditor(this.content)
       : nothing;
+  }
+
+  private renderAccumulationEditor() {
+      if (this.content.kind !== "accumulation") return nothing;
+      const content = this.content;
+      return html`
+        ${this.renderEditorHeading()}
+        <section class="card">
+          <div class="parameter-stack">
+            <div class="parameter-group">
+              <span class="parameter-label">Colours</span>
+              <govee-palette-editor
+                .palette=${content.palette}
+                .minColours=${1}
+                .maxColours=${8}
+                .disabled=${this.editorDisabled}
+                @palette-changed=${(event: CustomEvent<{ palette: RGB[]; interaction: LivePreviewInteraction }>) =>
+                  this.editor.customContentChanged({ ...content, palette: event.detail.palette }, event.detail.interaction)}
+              ></govee-palette-editor>
+            </div>
+            <govee-slider-control
+              label="Speed" .value=${content.speed} .minimum=${1} .maximum=${100}
+              .disabled=${this.editorDisabled}
+              @value-changed=${(event: CustomEvent<{ value: number; interaction: LivePreviewInteraction }>) =>
+                this.editor.customContentChanged({ ...content, speed: event.detail.value }, event.detail.interaction)}
+            ></govee-slider-control>
+            <label class="field">
+              <span>Direction</span>
+              <select .value=${String(content.direction)} ?disabled=${this.editorDisabled}
+                @change=${(event: Event) => this.editor.customContentChanged({
+                  ...content, direction: Number((event.target as HTMLSelectElement).value),
+                })}>
+                <option value="1">Direction 1</option>
+                <option value="2">Direction 2</option>
+              </select>
+            </label>
+          </div>
+        </section>
+      `;
   }
 
   private renderVideo() {

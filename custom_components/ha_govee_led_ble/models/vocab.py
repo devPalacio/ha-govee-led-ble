@@ -131,7 +131,7 @@ class NativePreset:
     preset_id: int
     name: str
     family: int
-    body: native_bodies.DiyBody | native_bodies.PaintBody
+    body: native_bodies.Body
 
 
 class Capability(StrEnum):
@@ -152,6 +152,7 @@ class EffectKind(StrEnum):
 
     NATIVE_DIY = "native_diy"
     NATIVE_PAINT = "native_paint"
+    ACCUMULATION = "accumulation"
     PAINTED = "painted"  # a colour for each segment
     PALETTE = "palette"  # one palette DIY effect
     PALETTE_COMBINED = "palette_combined"  # several palette DIY effects at once
@@ -181,7 +182,7 @@ class EffectRoute:
 class NativeFamily:
     """How one native effect family's body travels, for the lamp's own scenes and for content authored for it."""
 
-    body: EffectKind  # the body format: NATIVE_DIY layers or NATIVE_PAINT point groups
+    body: EffectKind  # the body's format
     transfer: _Transfer
     subtype: int  # the upload subtype the body travels under
 

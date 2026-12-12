@@ -13,6 +13,7 @@ from .const import (
     FAMILY_CATEGORIES,
 )
 from .effects.content import (
+    ACCUMULATION_KIND,
     LAYERED_KIND,
     MUSIC_KIND,
     NATIVE_DIY_KIND,
@@ -38,6 +39,7 @@ _EFFECT_CATEGORIES = {
     EffectKind.PALETTE: "effects",
     EffectKind.PALETTE_COMBINED: "multi_layered",
     EffectKind.LAYERED: "advanced",
+    EffectKind.ACCUMULATION: "effects",
 }
 # Saved content kinds by category; kinds missing here (typed DIY) have no category and are never listed.
 _KIND_CATEGORIES = {
@@ -53,6 +55,7 @@ _KIND_CATEGORIES = {
     LAYERED_KIND: "advanced",
     NATIVE_DIY_KIND: "advanced",
     NATIVE_PAINT_KIND: "advanced",
+    ACCUMULATION_KIND: "effects",
 }
 _ORDER = {category: index for index, category in enumerate(EFFECT_CATEGORIES)}
 _SAVED_ID_CHARS = 8  # enough of a saved effect's id to tell two of the same name apart

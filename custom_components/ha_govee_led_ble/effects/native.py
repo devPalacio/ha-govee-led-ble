@@ -6,7 +6,7 @@ from typing import Any
 
 from ..models.vocab import EffectKind, Model
 from ..protocol.writers import native_bodies as bodies
-from .content import NATIVE_DIY_KIND, NATIVE_PAINT_KIND, EffectError, integer, rgb
+from .content import ACCUMULATION_KIND, NATIVE_DIY_KIND, NATIVE_PAINT_KIND, EffectError, integer, rgb
 
 _BYTE = 0xFF
 _WORD = 0xFFFF
@@ -25,6 +25,19 @@ def decode(model: Model, content: Mapping[str, Any], *, scene: bool = False) -> 
     if family is None or not (scene or family.body in model.effects):
         raise EffectError("native effect family is not supported by this identity")
     kind = family.body
+    if kind is EffectKind.ACCUMULATION:
+        if content.get("kind") != ACCUMULATION_KIND:
+            raise EffectError("native family requires accumulation content")
+        direction = integer(content, "direction", 1, 2)
+        returning = content.get("return_flag")
+        if not isinstance(returning, bool):
+            raise EffectError("return_flag must be a boolean")
+        return bodies.AccumulationBody(
+            integer(content, "speed", 1, _PERCENT),
+            direction,
+            returning,
+            tuple(rgb(c, "palette") for c in _sequence(content.get("palette"), "palette", _PALETTE_MIN, _PALETTE_MAX)),
+        )
     expected = NATIVE_DIY_KIND if kind is EffectKind.NATIVE_DIY else NATIVE_PAINT_KIND
     if content.get("kind") != expected:
         raise EffectError(f"native family requires {expected} content")
@@ -60,6 +73,16 @@ def content(
     *,
     preset_id: int | None = None,
 ) -> dict[str, Any]:
+    if isinstance(body, bodies.AccumulationBody):
+        return {
+            "kind": ACCUMULATION_KIND,
+            "family": family,
+            "speed": body.speed,
+            "direction": body.direction,
+            "return_flag": body.return_flag,
+            "palette": [list(colour) for colour in body.palette],
+            "preset_id": preset_id,
+        }
     if isinstance(body, bodies.PaintBody):
         return {
             "kind": NATIVE_PAINT_KIND,

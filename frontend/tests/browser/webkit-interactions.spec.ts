@@ -78,6 +78,137 @@ test.beforeEach(async ({ page }) => {
   }, testContracts);
 });
 
+test("accumulation-only catalogue offers a new single-layer effect", async ({ page }) => {
+  await page.evaluate(async () => {
+    const modulePath = "/src/custom-effect-browser.ts";
+    await import(modulePath);
+    const browser = document.createElement("govee-custom-effect-browser");
+    const catalogue = (window as unknown as { studioContracts: any }).studioContracts.responses.custom_catalogue.catalogue;
+    browser.context = {
+      catalogue: {
+        ...catalogue,
+        custom_kinds: ["accumulation"],
+        painted: null,
+        palette: null,
+        layered: null,
+        music: null,
+        accumulation: [{ id: "template:native:accumulation:0", label: "Accumulation" }],
+      },
+      libraryItems: [],
+    };
+    browser.canControl = true;
+    browser.addEventListener("custom-new-requested", event => {
+      browser.dataset.requestedCategory = (event as CustomEvent<{ category: string }>).detail.category;
+    });
+    document.body.replaceChildren(browser);
+  });
+  const browser = page.locator("govee-custom-effect-browser");
+  await browser.getByRole("button", { name: "New", exact: true }).click();
+  await expect(browser).toHaveAttribute("data-requested-category", "single-layer");
+});
+
+for (const variant of [0, 1]) {
+  test(`accumulation variant ${variant + 1} edits, saves and reopens in Studio`, async ({ page }) => {
+    await page.evaluate(async () => {
+      const modulePath = "/src/panel.ts";
+      const { GoveeLedEffectStudio } = await import(modulePath);
+      const contracts = (window as unknown as { studioContracts: any }).studioContracts;
+      const device = contracts.responses.devices.find((item: { model: string }) => item.model === "TEST-PAINT");
+      device.effect_categories = ["effects"];
+      device.catalogue = {
+        ...device.catalogue, custom_kinds: ["accumulation"], painted: null, palette: null, layered: null, music: null, video: null,
+        accumulation: [0, 1].map(index => ({ id: `template:native:accumulation:${index}`, label: `Accumulation ${index + 1}` })),
+      };
+      device.effect_compatibilities[contracts.responses.library_item.id] = {
+        state: "compatible", reasons: [], version: contracts.responses.library_item.version,
+      };
+      const userState = {
+        owner_id: "test-owner", recent_colours: [], selected_config_entry_id: device.config_entry_id,
+        navigation: { section: "custom", custom_category: "single-layer", auto_save: false },
+      };
+      let saved: typeof contracts.responses.library_item | undefined;
+      const library = () => ({
+        generation: saved ? 1 : 0,
+        items: saved ? [{
+          id: saved.id, updated_at: saved.updated_at, kind: saved.content.kind, name: saved.name, version: saved.version,
+          content_hash: saved.content_hash, origin: saved.origin,
+        }] : [],
+      });
+      const panel = new GoveeLedEffectStudio();
+      panel.hass = {
+        user: { is_admin: true },
+        async callWS<T>(message: Record<string, unknown>): Promise<T> {
+          const type = String(message.type).replace("ha_govee_led_ble/editor/", "");
+          if (type === "template/default/get") {
+            const index = Number(String(message.template_id).split(":").at(-1));
+            const content = {
+              kind: "accumulation", family: 3, preset_id: index, speed: 50, direction: 1, return_flag: Boolean(index), palette: [[1, 2, 3]],
+            };
+            return { template_id: message.template_id, content, catalogue_content: content, has_default: false } as T;
+          }
+          if (type === "library/create") {
+            saved = {
+              ...contracts.responses.library_item, name: message.name, content: structuredClone(message.content),
+              content_hash: "a".repeat(64), origin: { kind: "authored", source_id: null },
+            };
+            device.effect_compatibilities[saved.id] = { state: "compatible", reasons: [], version: saved.version };
+            panel.dataset.saved = JSON.stringify(saved.content);
+            panel.dataset.savedName = saved.name;
+            return { item: saved, library: library() } as T;
+          }
+          if (type === "library/update" && saved) {
+            saved = { ...saved, name: message.name, content: structuredClone(message.content), version: saved.version + 1 };
+            device.effect_compatibilities[saved.id] = { state: "compatible", reasons: [], version: saved.version };
+            panel.dataset.updated = JSON.stringify(saved.content);
+            return { item: saved, library: library() } as T;
+          }
+          if (type === "validate") return { compatibility: { state: "compatible", reasons: [], version: 1 } } as T;
+          const responses: Record<string, unknown> = {
+            devices: { integration_version: contracts.integration_version, devices: [device] }, device: { device },
+            "library/list": library(), "library/get": { item: saved },
+            "user_state/get": { user_state: userState }, "user_state/update": { user_state: userState },
+            "preview/cancel": { cancelled: true, devices: [] },
+          };
+          if (!(type in responses)) throw new Error(`Unexpected WebSocket call: ${type}`);
+          return structuredClone(responses[type]) as T;
+        },
+        async callService() { throw new Error("Saving must not control a light"); },
+        connection: { async subscribeMessage() { return () => undefined; } },
+      } as HomeAssistant;
+      document.body.replaceChildren(panel);
+    });
+    const panel = page.locator("ha-govee-led-ble-editor");
+    const live = page.getByRole("button", { name: "Live", exact: true });
+    await expect(live).toBeVisible();
+    if (await live.getAttribute("aria-pressed") === "true") await live.click();
+    await page.getByRole("button", { name: variant ? "Accumulation 2" : "New", exact: true }).click();
+    const speed = page.getByRole("slider", { name: "Speed", exact: true });
+    await expect(speed).toHaveValue("50");
+    await speed.focus();
+    await speed.press("ArrowRight");
+    await panel.getByRole("combobox", { name: "Direction", exact: true }).selectOption("2");
+    await page.getByRole("button", { name: "Add colour", exact: true }).click();
+    await panel.getByRole("textbox", { name: "Effect name" }).fill(`My accumulation ${variant + 1}`);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-saved", /"speed":51/);
+    await expect(panel).toHaveAttribute("data-saved-name", `My accumulation ${variant + 1}`);
+    const saved = JSON.parse((await panel.getAttribute("data-saved"))!);
+    expect(saved).toMatchObject({ kind: "accumulation", preset_id: variant, speed: 51, direction: 2, return_flag: Boolean(variant) });
+    expect(saved.palette).toHaveLength(2);
+    await page.getByRole("button", { name: `Accumulation ${variant ? 1 : 2}`, exact: true }).click();
+    await page.getByRole("button", { name: `My accumulation ${variant + 1} User-created effect`, exact: true }).click();
+    await expect(speed).toHaveValue("51");
+    await expect(panel.getByRole("combobox", { name: "Direction", exact: true })).toHaveValue("2");
+    await expect(panel.getByRole("button", { name: /^Edit colour [12],/ })).toHaveCount(2);
+    await speed.press("ArrowRight");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-updated", /"speed":52/);
+    expect(JSON.parse((await panel.getAttribute("data-updated"))!)).toMatchObject({
+      kind: "accumulation", preset_id: variant, speed: 52, direction: 2, return_flag: Boolean(variant), palette: saved.palette,
+    });
+  });
+}
+
 async function mountFeedbackPanel(page: Page, model = "TEST-FEEDBACK", showFeedback = true): Promise<void> {
   await page.evaluate(async ({ model, showFeedback }) => {
     const modulePath = "/src/panel.ts";

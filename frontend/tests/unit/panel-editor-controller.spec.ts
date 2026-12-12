@@ -5,7 +5,8 @@ import { PanelPreviewController } from "../../src/panel-preview-controller";
 import type { LivePreviewInteraction } from "../../src/live-preview-controller";
 import { blankAdvancedContent } from "../../src/advanced-effect-model";
 import { buildCustomEffectEntries } from "../../src/custom-effect-list";
-import { blankCustomEffect } from "../../src/effect-editor-model";
+import { blankCustomEffect, cloneEditableEffect, isEditableEffectContent } from "../../src/effect-editor-model";
+import { decodeEffectContent, decodeModelEffectCatalogue } from "../../src/validation";
 import type { LibraryItem, MusicProfileContent } from "../../src/types";
 import { device, painted, testCatalogue, installTestCatalogue, item, panelModal, panelControllerHarness } from "./panel-test-support";
 
@@ -48,6 +49,40 @@ function editor(
     contentCommitted,
   });
 }
+
+test("direct accumulation presets are listed, decoded and remain editable in both variants", () => {
+  const catalogue = structuredClone(testCatalogue());
+  catalogue.painted = null;
+  catalogue.palette = null;
+  catalogue.layered = null;
+  catalogue.custom_kinds = ["accumulation"];
+  catalogue.accumulation = [
+    { id: "template:native:accumulation:0", label: "Accumulation 1" },
+    { id: "template:native:accumulation:1", label: "Accumulation 2" },
+  ];
+  const decoded = decodeModelEffectCatalogue(catalogue);
+  expect(buildCustomEffectEntries({ catalogue: decoded, libraryItems: [] }, "single-layer").map(item => item.key))
+    .toEqual(["template:native:accumulation:0", "template:native:accumulation:1"]);
+  for (const returning of [false, true]) {
+    const raw = { kind: "accumulation", family: 3, speed: 50, direction: 1, return_flag: returning, palette: [[1, 2, 3]] };
+    const content = decodeEffectContent(raw);
+    expect(isEditableEffectContent(content)).toBe(true);
+    if (!isEditableEffectContent(content)) throw new Error("not editable");
+    const copy = cloneEditableEffect(content);
+    expect(copy).toEqual(raw);
+    expect(copy).not.toBe(content);
+    if (copy.kind !== "accumulation") throw new Error("not accumulation");
+    const model = new PanelModel(() => undefined);
+    const target = device("direct", "TEST");
+    target.catalogue = decoded;
+    model.devices = [target];
+    model.selectedDeviceId = target.config_entry_id;
+    const controller = editor(model);
+    controller.openEditableDraft("Accumulation", copy, "template:native:accumulation:0", { section: "custom", category: "single-layer" }, false);
+    controller.customContentChanged({ ...copy, speed: 100, direction: 2, palette: [[4, 5, 6]] }, "committed");
+    expect(model.content).toMatchObject({ speed: 100, direction: 2, return_flag: returning, palette: [[4, 5, 6]] });
+  }
+});
 
 test("painted light addressing uses the catalogue's painted count", () => {
   const catalogue = structuredClone(testCatalogue());

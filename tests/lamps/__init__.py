@@ -608,4 +608,18 @@ NATIVE = Model(
     ),
 )
 
+ACCUMULATION = replace(
+    NATIVE,
+    sku="HACCUMULATION",
+    rules=(),
+    effects={EffectKind.ACCUMULATION: replace(DIY_ROUTE, fixed_code=254)},
+    native_families={3: NativeFamily(EffectKind.ACCUMULATION, Transfer.A3, native_bodies.SUBTYPE)},
+    native_presets=tuple(
+        NativePreset(
+            index, f"Accumulation {index + 1}", 3, native_bodies.AccumulationBody(50, 1, bool(index), MUSIC_PALETTE)
+        )
+        for index in range(2)
+    ),
+)
+
 SYNTHETIC_MODELS = {model.sku: model for model in (HRGBIC, HEARLY, HPAGES, HVIDEO, PARTS, BULK, NATIVE)}

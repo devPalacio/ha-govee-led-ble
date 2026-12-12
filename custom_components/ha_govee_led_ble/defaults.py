@@ -15,7 +15,7 @@ from homeassistant.util.hass_dict import HassKey
 from .const import DOMAIN
 from .effects.compiler import compile_content
 from .effects.content import EffectError, canonical_hash
-from .effects.templates import layered_template, music_template, video_template
+from .effects.templates import layered_template, music_template, native_template, video_template
 from .models.catalogue import Scene as CatalogueScene
 from .models.vocab import Model
 from .protocol.writers import native_bodies
@@ -248,6 +248,8 @@ def catalogue_template(model: Model, template_id: str) -> dict[str, Any]:
             return layered_template(model, preset_id)
         except KeyError as err:
             raise KeyError(f"{model.sku} has no editable template {template_id}") from err
+    if template_id.startswith("template:native:"):
+        return native_template(model, template_id)
     raise KeyError(f"{model.sku} has no editable template {template_id}")
 
 

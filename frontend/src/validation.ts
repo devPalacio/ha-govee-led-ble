@@ -64,7 +64,7 @@ function decodeDevice(value: unknown, name = "device"): DeviceCapabilities {
 
 export function decodeModelEffectCatalogue(value: unknown, name = "model catalogue"): DeviceCatalogue {
   const catalogue = record(value, name);
-  const kindChoices = ["static_rgb", "painted", "palette", "palette_combined", "layered", "native_diy", "native_paint"] as const;
+  const kindChoices = ["static_rgb", "painted", "palette", "palette_combined", "layered", "native_diy", "native_paint", "accumulation"] as const;
   const destinations = record(catalogue.destinations, `${name}.destinations`);
   for (const [kind, destination] of Object.entries(destinations)) {
     choice(kind, kindChoices, `${name}.destinations kind`);
@@ -79,6 +79,12 @@ export function decodeModelEffectCatalogue(value: unknown, name = "model catalog
     painted: catalogue.painted === null ? null : decodePaintedCatalogue(catalogue.painted, `${name}.painted`),
     palette: catalogue.palette === null ? null : decodePaletteCatalogue(catalogue.palette, `${name}.palette`),
     layered: catalogue.layered === null ? null : decodeLayeredCatalogue(catalogue.layered, `${name}.layered`),
+    ...(catalogue.accumulation === undefined ? {} : {
+      accumulation: array(catalogue.accumulation, `${name}.accumulation`).map((value, index) => {
+        const item = record(value, `${name}.accumulation[${index}]`);
+        return { id: string(item.id, "accumulation template ID"), label: string(item.label, "accumulation template label") };
+      }),
+    }),
     music: catalogue.music === null ? null : decodeMusicCatalogue(catalogue.music, `${name}.music`),
     video: catalogue.video === null ? null : decodeVideoCatalogue(catalogue.video, `${name}.video`),
   };
@@ -562,7 +568,7 @@ export function decodeEffectContent(value: unknown): EffectContent {
     };
   }
   if (kind === "video") return decodeVideoProfileContent(content);
-  if (["static_rgb", "painted", "palette", "palette_combined", "layered", "native_diy", "native_paint",
+  if (["static_rgb", "painted", "palette", "palette_combined", "layered", "native_diy", "native_paint", "accumulation",
     "scene_builtin", "scene_palette", "scene_layered"].includes(kind)) {
     return content as unknown as EffectContent;
   }

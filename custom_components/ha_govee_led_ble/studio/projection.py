@@ -5,7 +5,7 @@ from typing import Any
 from ..effects.content import STATIC_RGB_KIND
 from ..effects.layers import preset_layer_content
 from ..effects.native import content as native_content
-from ..effects.templates import layered_template
+from ..effects.templates import layered_template, native_template_id
 from ..models.music import MUSIC_PALETTE_MAX, MusicParameterSpec
 from ..models.vocab import DEFAULT_BLANK_LAYER, Capability, EffectKind, Model, VideoSetting
 
@@ -29,6 +29,13 @@ def catalogue(model: Model) -> dict[str, Any]:
     ]
     if Capability.SEGMENT_RGB in model.capabilities and model.segments > 0:
         custom_kinds.append(STATIC_RGB_KIND)
+    accumulation = [
+        {"id": native_template_id(model, preset), "label": preset.name}
+        for preset in model.native_presets
+        if (family := model.native_families.get(preset.family)) is not None
+        and family.body is EffectKind.ACCUMULATION
+        and family.body in model.effects
+    ]
     return {
         "custom_kinds": custom_kinds,
         "destinations": {
@@ -39,6 +46,7 @@ def catalogue(model: Model) -> dict[str, Any]:
         "painted": _painted(model),
         "palette": _palette(model),
         "layered": _layered(model),
+        **({"accumulation": accumulation} if accumulation else {}),
         "music": _music(model),
         "video": _video(model),
     }
@@ -51,9 +59,7 @@ def templates(model: Model) -> dict[str, dict[str, Any]]:
     }
     found.update(
         {
-            f"template:native:{preset.preset_id}": native_content(
-                preset.body, preset.family, preset_id=preset.preset_id
-            )
+            native_template_id(model, preset): native_content(preset.body, preset.family, preset_id=preset.preset_id)
             for preset in model.native_presets
         }
     )

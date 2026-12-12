@@ -8,20 +8,26 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from kaitaistruct import KaitaiStructError
 
+from custom_components.ha_govee_led_ble.defaults import catalogue_template
 from custom_components.ha_govee_led_ble.effect_names import supported_categories
 from custom_components.ha_govee_led_ble.effects import compiler, native
 from custom_components.ha_govee_led_ble.effects.content import EffectError
 from custom_components.ha_govee_led_ble.models import catalogue
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType
 from custom_components.ha_govee_led_ble.models.registry import MODELS
-from custom_components.ha_govee_led_ble.models.vocab import Capability, Scenes, resolve
+from custom_components.ha_govee_led_ble.models.vocab import (
+    Capability,
+    Scenes,
+    resolve,
+)
 from custom_components.ha_govee_led_ble.protocol.frame import parse, schema_root
 from custom_components.ha_govee_led_ble.protocol.transport import a4_uploads, uploads
 from custom_components.ha_govee_led_ble.protocol.writers import native_bodies
 from custom_components.ha_govee_led_ble.runtime.intents import NativeEffect, Scene, frames
 from custom_components.ha_govee_led_ble.studio import projection
-from tests.lamps import NATIVE
+from tests.lamps import ACCUMULATION, NATIVE
 
 RED = [255, 0, 0]
 DIY: dict[str, Any] = {
@@ -56,6 +62,98 @@ PAINT: dict[str, Any] = {
 def _registered():
     with patch.dict(MODELS, {NATIVE.sku: NATIVE}):
         yield
+
+
+@pytest.mark.parametrize("variant", [0, 1])
+@pytest.mark.parametrize("lights", [1, 9, 21])
+def test_accumulation_template_round_trips_and_uses_its_upload_route(variant, lights) -> None:
+    model = replace(ACCUMULATION, geometry=replace(ACCUMULATION.geometry, lights=lights))
+    template = catalogue_template(model, f"template:native:accumulation:{variant}")
+    assert projection.catalogue(model)["accumulation"][variant]["id"] == f"template:native:accumulation:{variant}"
+    assert projection.templates(model)[f"template:native:accumulation:{variant}"] == template
+    compiled = compiler.compile_content(model, template)
+    assert isinstance(compiled.intent, NativeEffect)
+    body = compiled.intent.body
+    encoded = native_bodies.encode(body)
+    assert native_bodies.decode(encoded, body_type=native_bodies.AccumulationBody) == body
+    assert native.content(body, 3, preset_id=variant) == template
+    sent = frames(model, compiled.intent)
+    assert sent[-1].hex() == "33050afe000000000000000000000000000000c2"
+    if variant == 0:
+        assert [frame.hex() for frame in sent] == [
+            "a3000102582232010007ff0000ff7f00ffff0091",
+            "a3ff00ff000000ff00ffff8b00ff000000000028",
+            "33050afe000000000000000000000000000000c2",
+        ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("speed", 0),
+        ("speed", 101),
+        ("direction", 0),
+        ("direction", 3),
+        ("return_flag", 1),
+        ("palette", []),
+        ("palette", [RED] * 9),
+    ],
+)
+def test_accumulation_rejects_values_outside_the_editor_contract(field, value) -> None:
+    content = catalogue_template(ACCUMULATION, "template:native:accumulation:0")
+    content[field] = value
+    with pytest.raises(EffectError):
+        compiler.compile_content(ACCUMULATION, content)
+
+
+def test_accumulation_cannot_use_another_native_family() -> None:
+    content = catalogue_template(ACCUMULATION, "template:native:accumulation:0")
+    with pytest.raises(EffectError):
+        compiler.compile_content(NATIVE, content)
+
+
+@pytest.mark.parametrize(("speed", "direction", "count"), [(1, 1, 1), (100, 2, 8)])
+def test_accumulation_editor_boundaries_round_trip(speed, direction, count) -> None:
+    content = catalogue_template(ACCUMULATION, "template:native:accumulation:0")
+    content.update(speed=speed, direction=direction, palette=[RED] * count)
+    intent = compiler.compile_content(ACCUMULATION, content).intent
+    assert isinstance(intent, NativeEffect)
+    body = intent.body
+    assert native_bodies.decode(native_bodies.encode(body), body_type=native_bodies.AccumulationBody) == body
+
+
+@pytest.mark.parametrize(
+    "encoded",
+    [
+        bytes.fromhex("2332010001ff0000"),
+        bytes.fromhex("2232010201ff0000"),
+        bytes.fromhex("2232010001ff00"),
+        bytes.fromhex("2232010001ff000000"),
+    ],
+)
+def test_accumulation_generic_decoder_rejects_malformed_bodies(encoded) -> None:
+    with pytest.raises((EOFError, KaitaiStructError, ValueError)):
+        native_bodies.decode(encoded, body_type=native_bodies.AccumulationBody)
+
+
+@pytest.mark.parametrize("preset_id", [1, 2])
+def test_existing_native_template_ids_resolve_through_generic_defaults(preset_id) -> None:
+    template_id = f"template:native:{preset_id}"
+    assert catalogue_template(NATIVE, template_id) == projection.templates(NATIVE)[template_id]
+
+
+@pytest.mark.parametrize(
+    "template_id", ["template:native:0", "template:native:accumulation:01", "template:native:accumulation:2"]
+)
+def test_native_template_lookup_refuses_unlisted_ids(template_id) -> None:
+    with pytest.raises(KeyError):
+        catalogue_template(ACCUMULATION, template_id)
+
+
+def test_native_template_lookup_refuses_unavailable_family() -> None:
+    model = replace(ACCUMULATION, effects={})
+    with pytest.raises(KeyError):
+        catalogue_template(model, "template:native:accumulation:0")
 
 
 @pytest.mark.parametrize(("content", "transfer"), [(DIY, 0xA3), (PAINT, 0xA4)])

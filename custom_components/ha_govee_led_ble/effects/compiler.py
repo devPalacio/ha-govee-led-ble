@@ -11,6 +11,7 @@ from ..protocol.converters import PERCENT_MAX, Rgb
 from ..runtime import intents
 from . import native, scenes
 from .content import (
+    ACCUMULATION_KIND,
     LAYERED_KIND,
     MUSIC_KIND,
     NATIVE_DIY_KIND,
@@ -96,7 +97,7 @@ def content_route(model: Model, content: Mapping[str, Any]) -> EffectRoute | Non
     }.get(kind)
     if uploaded is not None:
         return model.effects.get(uploaded)
-    if kind in {NATIVE_DIY_KIND, NATIVE_PAINT_KIND}:
+    if kind in {NATIVE_DIY_KIND, NATIVE_PAINT_KIND, ACCUMULATION_KIND}:
         family_id = content.get("family")
         family = model.native_families.get(family_id) if isinstance(family_id, int) else None
         return model.effects.get(family.body) if family is not None and content.get("template") is None else None
@@ -134,7 +135,7 @@ def _compile(model: Model, content: Mapping[str, Any], diy_code: int | None) -> 
         if uploaded is EffectKind.PAINTED:
             return _paint(content, model, speed, code)
         return _palette(content, model, speed, code)
-    if kind in {NATIVE_DIY_KIND, NATIVE_PAINT_KIND}:
+    if kind in {NATIVE_DIY_KIND, NATIVE_PAINT_KIND, ACCUMULATION_KIND}:
         return _native(model, content, diy_code)
     if kind == SCENE_BUILTIN_KIND:
         return _scene(model, content, editable=False)

@@ -2,8 +2,9 @@
 
 from typing import Any
 
-from ..models.vocab import Model
+from ..models.vocab import EffectKind, Model, NativePreset
 from .layers import preset_layer_content
+from .native import content as native_content
 
 _DEFAULT_PERCENT = 100
 
@@ -63,3 +64,20 @@ def layered_template(model: Model, preset_id: int) -> dict[str, Any]:
         "preset_id": preset.preset_id,
         "layers": [preset_layer_content(layer) for layer in preset.layers],
     }
+
+
+def native_template_id(model: Model, preset: NativePreset) -> str:
+    family = model.native_families.get(preset.family)
+    kind = "accumulation:" if family is not None and family.body is EffectKind.ACCUMULATION else ""
+    return f"template:native:{kind}{preset.preset_id}"
+
+
+def native_template(model: Model, template_id: str) -> dict[str, Any]:
+    preset = next((p for p in model.native_presets if native_template_id(model, p) == template_id), None)
+    if (
+        preset is not None
+        and (family := model.native_families.get(preset.family)) is not None
+        and family.body in model.effects
+    ):
+        return native_content(preset.body, preset.family, preset_id=preset.preset_id)
+    raise KeyError(f"{model.sku} has no editable template {template_id}")

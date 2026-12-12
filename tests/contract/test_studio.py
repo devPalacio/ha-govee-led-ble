@@ -16,13 +16,16 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.ha_govee_led_ble.const import DOMAIN
 from custom_components.ha_govee_led_ble.defaults import get_defaults
+from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import PAINTED_KIND, PALETTE_KIND
 from custom_components.ha_govee_led_ble.models.vocab import EffectKind, resolve
+from custom_components.ha_govee_led_ble.protocol.writers import native_bodies
+from custom_components.ha_govee_led_ble.runtime.intents import NativeEffect, frames
 from custom_components.ha_govee_led_ble.studio import get_studio
 from tests.conftest import govee_entry
 from tests.fake_lamp import ADDRESS, Domain
+from tests.lamps import ACCUMULATION, HVIDEO
 from tests.lamps import HRGBIC as MODEL
-from tests.lamps import HVIDEO
 from tests.studio_client import SESSION, apply_custom_effect, cancel, live, saved, ws
 
 LAMP_SKU = MODEL.sku
@@ -321,6 +324,52 @@ async def test_library_round_trip_and_permissions(hass, setup_entry, hass_ws_cli
     denied = await ws(client, "library/delete", item_id=item["id"], expected_version=2, expected_updated_at="x")
     assert denied["error"]["code"] in ("unauthorized", "invalid_format")
     assert (await ws(client, "devices"))["result"]["devices"] == []
+
+
+@pytest.mark.parametrize("variant", [0, 1])
+async def test_accumulation_template_library_reload_and_compile(
+    hass, hass_storage, setup_entry, hass_ws_client, variant
+) -> None:
+    entry = await setup_entry(MODEL.sku)
+    identity = entry.runtime_data.device.identity
+    identity.model = ACCUMULATION
+    identity._resolved = None
+    entry.runtime_data._resolved = identity.current
+    client = await hass_ws_client(hass)
+    template_id = f"template:native:accumulation:{variant}"
+    detail = await ws(client, "template/default/get", config_entry_id=entry.entry_id, template_id=template_id)
+    assert detail["success"], detail
+    draft = {**detail["result"]["content"], "speed": 54, "direction": 2, "palette": [[1, 2, 3], [4, 5, 6]]}
+    assert draft["return_flag"] is bool(variant)
+    compatible = await ws(client, "validate", config_entry_id=entry.entry_id, content=draft)
+    assert compatible["result"]["compatibility"]["state"] == "compatible", compatible
+    created = await ws(client, "library/create", name=f"My accumulation {variant}", content=draft)
+    assert created["success"], created
+    item = created["result"]["item"]
+    edited = {**draft, "speed": 55}
+    updated = await ws(
+        client,
+        "library/update",
+        item_id=item["id"],
+        name=item["name"],
+        content=edited,
+        expected_version=item["version"],
+        expected_updated_at=item["updated_at"],
+    )
+    assert updated["success"], updated
+    studio = get_studio(hass)
+    assert studio is not None
+    key = f"{DOMAIN}.effect_library"
+    assert hass_storage[key]["data"]["items"][item["id"]]["content"] == edited
+    studio.library.document.data = {}
+    await studio.library.document.load()
+    reloaded = await ws(client, "library/get", item_id=item["id"])
+    assert reloaded["success"], reloaded
+    assert reloaded["result"]["item"]["content"] == edited
+    intent = compile_content(ACCUMULATION, reloaded["result"]["item"]["content"]).intent
+    assert isinstance(intent, NativeEffect)
+    assert native_bodies.encode(intent.body) == bytes([0x22, 55, 2, variant, 2, 1, 2, 3, 4, 5, 6])
+    assert frames(ACCUMULATION, intent)[-1].hex() == "33050afe000000000000000000000000000000c2"
 
 
 async def test_apply_custom_effect_requires_primary_light_control(

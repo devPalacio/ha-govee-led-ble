@@ -57,13 +57,14 @@ export interface DeviceCatalogue {
   painted: PaintedCatalogue | null;
   palette: PaletteCatalogue | null;
   layered: LayeredCatalogue | null;
+  accumulation?: { id: string; label: string }[];
   music: MusicCatalogue | null;
   video: VideoCatalogue | null;
 }
 
 export type ModelEffectCatalogue = DeviceCatalogue;
 export type CustomEffectKind =
-  "static_rgb" | "painted" | "palette" | "palette_combined" | "layered" | "native_diy" | "native_paint";
+  "static_rgb" | "painted" | "palette" | "palette_combined" | "layered" | "native_diy" | "native_paint" | "accumulation";
 
 export interface PaintedCatalogue {
   count: number;
@@ -140,7 +141,16 @@ export interface PaletteCombinedContent {
   speed: number;
   palette: RGB[];
 }
-export type CustomEffectContent = PaintedContent | PaletteContent | PaletteCombinedContent | LayeredContent;
+export interface AccumulationContent {
+  kind: "accumulation";
+  family: number;
+  speed: number;
+  direction: number;
+  return_flag: boolean;
+  palette: RGB[];
+  preset_id?: number;
+}
+export type CustomEffectContent = PaintedContent | PaletteContent | PaletteCombinedContent | LayeredContent | AccumulationContent;
 
 export interface Area { start_tenths: number; width_tenths: number }
 export interface Selection { type: number; param_1: number; param_2: number }

@@ -22,6 +22,9 @@ export type CustomEffectListEntry =
 export function buildCustomEffectEntries(context: CustomEffectListContext, category: CustomEffectCategory): CustomEffectListEntry[] {
   const catalogue = context.catalogue;
   const entries: CustomEffectListEntry[] = [
+    ...(catalogue?.accumulation?.map(template => ({
+      kind: "preset" as const, key: template.id, label: template.label, category: "single-layer" as const,
+    })) ?? []),
     ...(catalogue?.layered?.templates.map(template => ({
       kind: "preset" as const,
       key: template.id,
@@ -68,10 +71,10 @@ export function customEffectCategoryAvailable(context: CustomEffectListContext, 
   if (category === "music") return Boolean(context.catalogue?.music?.modes.length);
   if (category === "all") return Boolean(context.catalogue &&
     (context.catalogue.painted?.effects.length || context.catalogue.palette?.effects.length ||
-      context.catalogue.music?.modes.length || context.catalogue.layered?.templates.length ||
+      context.catalogue.music?.modes.length || context.catalogue.layered?.templates.length || context.catalogue.accumulation?.length ||
       context.catalogue.custom_kinds.includes("layered")));
   if (category === "single-layer") {
-    return Boolean(context.catalogue?.painted?.effects.length || context.catalogue?.palette?.effects.length);
+    return Boolean(context.catalogue?.painted?.effects.length || context.catalogue?.palette?.effects.length || context.catalogue?.accumulation?.length);
   }
   if (category === "multi-layer") return context.catalogue?.custom_kinds.includes("palette_combined") === true;
   if (category === "advanced") return context.catalogue?.custom_kinds.includes("layered") === true;
