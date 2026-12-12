@@ -87,7 +87,7 @@ check: check-core
 	CI=true $(NPM) --prefix frontend run test:browser
 	@printf '\nAll checks passed.\n'
 
-check-fast:
+check-fast: verify-node verify-kaitai
 	uv sync --locked
 	$(MAKE) --no-print-directory check-lint
 	$(MAKE) --no-print-directory build

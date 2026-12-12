@@ -6,6 +6,9 @@ Delete this guide when the migration is done.
 
 ## Moving a model over from master
 
+Workers own routine repairs and retries in their own worktree and isolated environment, using the existing supported
+tools. Honour holds until released; escalate only work with shared impact or that needs new approval.
+
 `add <SKU>` for a model master ships, one model per branch, on any agent platform:
 
 1. **Inputs from the operator:** the reference's location and, if one exists, a private brief for the model. Both
