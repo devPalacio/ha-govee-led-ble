@@ -3,7 +3,7 @@
 from typing import Any
 
 from .. import load_generated_class
-from ..converters import Rgb
+from ..converters import Rgb, shown_rgb
 from ..frame import child, rgb_node, serialize_frame
 from ..transport import COMMAND_PREFIX
 
@@ -40,7 +40,7 @@ def brightness(register: int) -> bytes:
 def static_colour(rgb_direct: Rgb, kelvin: int, preview: Rgb, mask: int) -> bytes:
     """The standard writer's arguments; this frame carries one colour, the preview for a Kelvin write."""
     root, body = _multi(Early.MultiSub.static_colour, Early.StaticColour)
-    body.rgb = rgb_node(body, preview if kelvin else rgb_direct)
+    body.rgb = rgb_node(body, shown_rgb(rgb_direct, kelvin, preview))
     body.kelvin = kelvin
     body.mask = mask
     body.unknown_tail = bytes(_COLOUR_TAIL)

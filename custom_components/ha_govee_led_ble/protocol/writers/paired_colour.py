@@ -1,7 +1,7 @@
 """Colour and music frames for independently addressed paired lights."""
 
 from .. import load_generated_class
-from ..converters import KelvinRange, Rgb
+from ..converters import KelvinRange, Rgb, shown_rgb
 from ..frame import child, rgb_node, serialize_frame
 
 Colour = load_generated_class("paired_colour", "PairedColour")
@@ -13,7 +13,7 @@ _BAR_KELVIN = KelvinRange(2000, 9000)
 def static_colour(rgb: Rgb, kelvin: int, preview: Rgb, mask: int) -> bytes:
     if mask not in (1, 16, 17):
         raise ValueError("paired colour needs a selected light")
-    wire_rgb = preview if kelvin else rgb
+    wire_rgb = shown_rgb(rgb, kelvin, preview)
     if not kelvin and _ALL_KELVIN.kelvin_of(rgb) is not None:
         kelvin = _BAR_KELVIN.kelvin_of(rgb) or _BAR_KELVIN.low
     root = Colour()

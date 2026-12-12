@@ -35,6 +35,11 @@ _RGB_KELVIN_ALIASES: dict[Rgb, int] = {(255, 137, 18): 2000, (255, 209, 163): 40
 _RGB_KELVIN = {rgb: kelvin for kelvin, rgb in _KELVIN_RGB.items()} | _RGB_KELVIN_ALIASES
 
 
+def shown_rgb(rgb: Rgb, kelvin: int, preview: Rgb) -> Rgb:
+    """The one colour a frame carries: the companion preview for a Kelvin write."""
+    return preview if kelvin else rgb
+
+
 def brightness_percent(percent: int) -> int:
     return max(0, min(PERCENT_MAX, percent))
 
