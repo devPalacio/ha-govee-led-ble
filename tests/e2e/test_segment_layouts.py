@@ -1,9 +1,14 @@
 """An HPAGES through HA, for each identity: the lamp only answers the segment page layout it speaks."""
 
+from dataclasses import replace
+from unittest.mock import patch
+
 import pytest
 from homeassistant.const import STATE_ON
 
 from custom_components.ha_govee_led_ble.const import DOMAIN
+from custom_components.ha_govee_led_ble.models.registry import MODELS
+from custom_components.ha_govee_led_ble.protocol.converters import BrightnessRegister
 from tests.conftest import call, setup_loaded
 from tests.fake_lamp import WHITE, Domain, Lamp, Speaks
 from tests.lamps import HPAGES as MODEL
@@ -17,6 +22,11 @@ THREE_PER_PAGE = Speaks(MODEL, NAME, b"1.06.00", b"1.00.02", "segments", 3, {0x8
 FOUR_PER_PAGE = Speaks(MODEL, NAME, b"1.00.11", b"3.08.01", "segments", 4, {0x8803: bytes.fromhex("ec000301")})
 # An older lamp, read as every HPAGES is: broadcast version 0 carries no protocol ID.
 OLDER = Speaks(MODEL, NAME, b"1.05.00", b"1.00.01", "segments", 3, {0x8800: bytes.fromhex("ec000201")})
+_REGISTER = BrightnessRegister(6, 254)
+SCALED_MODEL = replace(
+    MODEL, commands=replace(MODEL.commands, brightness=_REGISTER.to_wire, brightness_reply=_REGISTER.from_wire)
+)
+SCALED_LAMP = replace(THREE_PER_PAGE, model=SCALED_MODEL)
 LAMPS = pytest.mark.parametrize(
     "lamp",
     [
@@ -58,6 +68,26 @@ async def test_segment_colour_and_brightness_are_confirmed(hass, setup_entry, la
 
     state = await call(hass, ENTITY, "set_segment_brightness", domain=DOMAIN, segments=["2"], brightness=30)
     assert lamp.segments[1][0] == 30
+    assert "unconfirmed_state_fields" not in state.attributes
+
+
+@pytest.mark.parametrize("lamp", [SCALED_LAMP], indirect=True)
+@pytest.mark.parametrize("brightness", [0, 1, 50, 100])
+@pytest.mark.parametrize("selection", ["first", "all"])
+async def test_segment_brightness_uses_raw_percent_with_scaled_whole_brightness(
+    hass, setup_entry, lamp, brightness: int, selection: str
+) -> None:
+    lamp.power = True
+    segments = ["1"] if selection == "first" else [str(n) for n in range(1, MODEL.segments + 1)]
+    with patch.dict(MODELS, {SCALED_MODEL.sku: SCALED_MODEL}):
+        await setup_loaded(setup_entry, SCALED_MODEL)
+        state = await call(
+            hass, ENTITY, "set_segment_brightness", domain=DOMAIN, segments=segments, brightness=brightness
+        )
+
+    expected = [brightness if str(n) in segments else 100 for n in range(1, MODEL.segments + 1)]
+    assert [level for level, _rgb in lamp.segments] == expected
+    assert state.attributes["segment_brightness"] == expected
     assert "unconfirmed_state_fields" not in state.attributes
 
 

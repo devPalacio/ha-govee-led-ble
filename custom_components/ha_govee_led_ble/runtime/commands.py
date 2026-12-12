@@ -759,7 +759,7 @@ class Commands:
             case intents.SegmentColour(groups):
                 return {("colour", n): rgb for segments, rgb in groups for n in segments}
             case intents.SegmentBrightness(segments, percent):
-                return {("level", n): cmd.brightness(percent) for n in segments}
+                return {("level", n): percent for n in segments}
             case intents.SegmentColourTemp(segments, kelvin):
                 return {("colour", n): cmd.kelvin(kelvin)[0] for n in intents.kelvin_segments(m, segments)}
             case intents.PartPower(key, on):
