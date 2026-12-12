@@ -70,6 +70,12 @@ def current_limit(value: int) -> bytes:
     return _flag(value, Cmd.CommandOp.current_limit)
 
 
+def configured_strings(count: int) -> bytes:
+    root, body = _frame(Cmd.CommandOp.configured_strings, Cmd.ConfiguredStringsCmd)
+    body.count, body.padding = count, bytes(_FLAG_PADDING)
+    return serialize_frame(root)
+
+
 def brightness(percent: int) -> bytes:
     root, body = _frame(Cmd.CommandOp.brightness, Cmd.BrightnessCmd)
     body.percent = percent

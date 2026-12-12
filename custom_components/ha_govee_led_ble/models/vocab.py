@@ -228,6 +228,7 @@ class Read(StrEnum):
     WIFI_FIRMWARE = "wifi_firmware"  # the Wi-Fi chip's own versions
     WIFI_HARDWARE = "wifi_hardware"
     PHYSICAL_IC_COUNT = "physical_ic_count"  # the lights the lamp counts installed
+    CONFIGURED_STRINGS = "configured_strings"
     SEGMENTS = "segments"
     BULK_STATUS = "bulk_status"
     PARTS = "parts"
@@ -249,7 +250,8 @@ class Read(StrEnum):
     DREAMVIEW_BRIGHTNESS = "dreamview_brightness"  # the lamp's then each member's
 
 
-IDENTITY_READS = (Read.FIRMWARE, Read.HARDWARE, Read.WIFI_FIRMWARE, Read.WIFI_HARDWARE, Read.PHYSICAL_IC_COUNT)
+COUNT_READS = (Read.PHYSICAL_IC_COUNT, Read.CONFIGURED_STRINGS)
+IDENTITY_READS = (Read.FIRMWARE, Read.HARDWARE, Read.WIFI_FIRMWARE, Read.WIFI_HARDWARE, *COUNT_READS)
 
 
 @dataclass(frozen=True)
@@ -307,6 +309,7 @@ class Register(StrEnum):
     CURRENT_LIMIT = "current_limit"
     STRIP_DIRECTION = "strip_direction"
     CAMERA_POSITION = "camera_position"
+    CONFIGURED_STRINGS = "configured_strings"
 
     @property
     def read(self) -> Read:
@@ -324,6 +327,7 @@ class Control(StrEnum):
     GRADIENT = "gradient"
     CAMERA_STATUS = "camera_status"
     LIGHT_COUNT = "light_count"
+    CONFIGURED_STRINGS = "configured_strings"
 
 
 @dataclass(frozen=True)
@@ -395,6 +399,9 @@ CONTROL_SPECS: Mapping[Control, ControlSpec] = MappingProxyType(
             ("absent", "healthy", "incompatible", "unknown"),
         ),
         Control.LIGHT_COUNT: NumberSpec(Read.PHYSICAL_IC_COUNT, enabled_default=False),
+        Control.CONFIGURED_STRINGS: SelectSpec(
+            Register.CONFIGURED_STRINGS, tuple((str(count), count) for count in range(1, 10))
+        ),
     }
 )
 CAMERA_CONTROLS = frozenset({Control.STRIP_DIRECTION, Control.CAMERA_POSITION, Control.GRADIENT, Control.CAMERA_STATUS})
@@ -755,11 +762,16 @@ class Model:
     def control_spec(self, control: Control) -> ControlSpec:
         if control is Control.POWER_ON_BEHAVIOUR and self.commands.boolean_power_on:
             return SwitchSpec(Register.POWER_ON_BEHAVIOUR)
+        if control is Control.CONFIGURED_STRINGS and (layout := self.geometry.configured_strings) is not None:
+            return SelectSpec(Register.CONFIGURED_STRINGS, layout.options)
         return CONTROL_SPECS[control]
 
     def register_values(self, register: Register) -> frozenset[int]:
         if register is Register.POWER_ON_BEHAVIOUR and self.commands.boolean_power_on:
             return frozenset({0, 1})
+        if register is Register.CONFIGURED_STRINGS:
+            layout = self.geometry.configured_strings
+            return frozenset(count for _, count in layout.options) if layout is not None else frozenset()
         return REGISTER_VALUES[register]
 
     @property
@@ -838,6 +850,7 @@ def resolve(
     wifi_firmware: str | None = None,
     wifi_hardware: str | None = None,
     lights: int | None = None,
+    configured_strings: int | None = None,
 ) -> Model:
     """The model with each rule's outcome for this identity, and the segments its installed lights give.
 
@@ -849,6 +862,10 @@ def resolve(
     seen = Seen(parse(firmware), parse(hardware), protocol, advertised, parse(wifi_firmware), parse(wifi_hardware))
     resolved = _given(model, [rule.outcome(seen) for rule in model.rules])
     sections = resolved.geometry.sections
+    if (layout := resolved.geometry.configured_strings) is not None and configured_strings is not None:
+        if not 1 <= configured_strings <= layout.maximum:
+            raise ValueError(f"{model.sku} cannot configure {configured_strings} strings")
+        lights = configured_strings * layout.per_string
     if isinstance(sections, SectionLayout) and lights is not None:
         layout = replace(sections, max_lights=resolved.light_capacity)
         resolved = replace(resolved, geometry=replace(resolved.geometry, sections=layout, lights=lights))

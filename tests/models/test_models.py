@@ -16,6 +16,7 @@ from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content
 from custom_components.ha_govee_led_ble.effects.templates import music_template
 from custom_components.ha_govee_led_ble.models import registry
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType, scenes
+from custom_components.ha_govee_led_ble.models.geometry import ConfiguredStrings
 from custom_components.ha_govee_led_ble.models.layered_presets import DEFAULT_BLANK_LAYER
 from custom_components.ha_govee_led_ble.models.vocab import (
     ACK,
@@ -558,6 +559,18 @@ def test_legacy_and_part_suffixes_stay_in_sync_with_controls_and_strings() -> No
     )
     expected_parts = {f"_{key}" for key in strings["entity"]["switch"] if key.endswith("_enabled")}
     assert set(_PART_SUFFIXES) == expected_parts
+
+
+def test_configured_strings_resolves_the_layout_without_a_physical_count() -> None:
+    model = replace(
+        PARTS,
+        geometry=Geometry(SectionLayout(1, 30), lights=30, configured_strings=ConfiguredStrings(15, 2)),
+    )
+    assert (one := resolve(model, None, None, configured_strings=1)).lights == one.segments == 15
+    assert (two := resolve(model, None, None, configured_strings=2)).lights == two.segments == 30
+    with pytest.raises(ValueError, match="cannot configure 3 strings"):
+        resolve(model, None, None, configured_strings=3)
+    assert standard_commands.configured_strings(2) == bytes.fromhex("330f02") + bytes(16) + b"\x3e"
 
 
 def test_dead_scene_formats_authoring_and_multi_segment_mode_colour_are_flagged() -> None:

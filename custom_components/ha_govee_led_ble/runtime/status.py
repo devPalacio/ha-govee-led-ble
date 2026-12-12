@@ -66,33 +66,36 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
         if bulk is not None and frame[0] == BULK_PREFIX:
             bulk.reset()
         return None
-    body = notify.body
     if notify.header == BULK_PREFIX:
-        try:
-            first = body.body if body.index == 0 else None
-            data = (bulk if bulk is not None else BulkAssembly()).accept(
-                body.index,
-                first.payload if first is not None else body.body,
-                first.frame_count if first is not None else 0,
-                first.final_size if first is not None else 0,
-            )
-            if data is None:
-                return None
-            return _bulk_reply(
-                model,
-                parse(
-                    schema_root(model.schema).BulkPayload,
-                    data,
-                    model.segments,
-                    model.status.segment_group_size,
-                ),
-            )
-        except KaitaiStructError, EOFError, TypeError, UnicodeDecodeError, ValueError:
-            return None
+        return _decode_bulk(model, notify.body, bulk)
+    body = notify.body
     if notify.header == REPORT_PREFIX:
         return Reply((REPORT, int(body.report)), _report(model, body))
     if notify.header != QUERY_PREFIX:
         return Ack(("ack", notify.header, body.opcode), bool(body.is_success))
+    return _decode_query(model, body)
+
+
+def _decode_bulk(model: Model, body: Any, bulk: BulkAssembly | None) -> Reply | None:
+    try:
+        first = body.body if body.index == 0 else None
+        data = (bulk if bulk is not None else BulkAssembly()).accept(
+            body.index,
+            first.payload if first is not None else body.body,
+            first.frame_count if first is not None else 0,
+            first.final_size if first is not None else 0,
+        )
+        if data is None:
+            return None
+        return _bulk_reply(
+            model,
+            parse(schema_root(model.schema).BulkPayload, data, model.segments, model.status.segment_group_size),
+        )
+    except KaitaiStructError, EOFError, TypeError, UnicodeDecodeError, ValueError:
+        return None
+
+
+def _decode_query(model: Model, body: Any) -> Reply | None:
     domain, data = body.domain.name, body.body
     match domain:
         case "power":
@@ -113,6 +116,10 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
                 else model.light_capacity
             )
             if data.count < 1 or (most is not None and data.count > most):
+                return None
+            return Reply((domain, 0), {domain: data.count}, identity={domain: str(data.count)})
+        case "configured_strings" if (layout := model.geometry.configured_strings) is not None:
+            if not 1 <= data.count <= layout.maximum:
                 return None
             return Reply((domain, 0), {domain: data.count}, identity={domain: str(data.count)})
         case "segments" if Read.SEGMENTS in model.reads:

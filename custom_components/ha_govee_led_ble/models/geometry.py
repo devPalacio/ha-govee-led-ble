@@ -12,7 +12,7 @@ class Recipe(StrEnum):
 
 @dataclass(frozen=True)
 class SectionLayout:
-    """How a lamp's sections follow from its reported physical light count: `per_section` lights each, rounded up unless
+    """How a lamp's sections follow from its light count: `per_section` lights each, rounded up unless
     `round_up` is false, at least one and up to `max_sections`."""
 
     per_section: int
@@ -26,9 +26,22 @@ class SectionLayout:
 
 
 @dataclass(frozen=True)
+class ConfiguredStrings:
+    """User-selected strings, each adding the same number of lights."""
+
+    per_string: int
+    maximum: int
+
+    @property
+    def options(self) -> tuple[tuple[str, int], ...]:
+        return tuple((str(count), count) for count in range(1, self.maximum + 1))
+
+
+@dataclass(frozen=True)
 class Geometry:
     """Logical section layout and nominal physical light count."""
 
     sections: int | SectionLayout
     lights: int | None = None
     fit_layered: bool = False
+    configured_strings: ConfiguredStrings | None = None

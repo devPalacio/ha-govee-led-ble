@@ -27,6 +27,7 @@ class IdentityValue(StrEnum):
     WIFI_HARDWARE = "wifi_hardware"
     PROTOCOL_ID = "protocol_id"
     PHYSICAL_IC_COUNT = "physical_ic_count"
+    CONFIGURED_STRINGS = "configured_strings"
 
     @property
     def described(self) -> str:
@@ -34,6 +35,8 @@ class IdentityValue(StrEnum):
             return "protocol ID"
         if self is IdentityValue.PHYSICAL_IC_COUNT:
             return "installed light count"
+        if self is IdentityValue.CONFIGURED_STRINGS:
+            return "configured strings"
         return f"{self.value.replace('wifi_', 'Wi-Fi ').replace('_', ' ')} version"
 
 

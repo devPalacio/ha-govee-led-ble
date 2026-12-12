@@ -27,6 +27,7 @@ seq:
         'domain::firmware': zero_body
         'domain::hardware': hardware_query_body
         'domain::current_limit': zero_body
+        'domain::configured_strings': zero_body
         'domain::wifi_hardware': zero_body
         'domain::wifi_firmware': zero_body
         'domain::protocol_id': zero_body
@@ -59,6 +60,7 @@ enums:
     0x06: firmware
     0x07: hardware
     0x0e: current_limit
+    0x0f: configured_strings
     0x14: gradual_early
     0x20: wifi_hardware
     0x21: wifi_firmware

@@ -28,6 +28,7 @@ seq:
         'command_op::gradual': flag_cmd
         'command_op::gradual_early': flag_cmd
         'command_op::current_limit': flag_cmd
+        'command_op::configured_strings': configured_strings_cmd
   - id: checksum
     type: u1
 enums:
@@ -36,6 +37,7 @@ enums:
     0x04: brightness
     0x05: multi
     0x0e: current_limit
+    0x0f: configured_strings
     0x14: gradual_early  # the gradual register where the early command language keeps it
     0x30: strip_direction  # camera_controls bodies; the standard root leaves them raw
     0x31: camera_position
@@ -63,6 +65,15 @@ enums:
     0x01: colour
     0x02: brightness
 types:
+  configured_strings_cmd:
+    seq:
+      - id: count
+        type: u1
+        valid:
+          min: 1
+          max: 9
+      - id: padding
+        contents: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   power_cmd:
     seq:
       - id: is_on

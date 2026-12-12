@@ -12,6 +12,7 @@ from bleak.exc import BleakError
 from ..models.versions import parse
 from ..models.vocab import (
     ACK,
+    COUNT_READS,
     IDENTITY_READS,
     Clock,
     ConnectRead,
@@ -767,6 +768,5 @@ def _combined(m: Model, read: Read) -> frozenset[FieldKey]:
 def _answered(event: Ack | Reply | None) -> bool:
     """A reply, and any version it carries is one that can be read: an unreadable version is no answer."""
     return event is not None and not (
-        isinstance(event, Reply)
-        and any(parse(v) is None for k, v in event.identity.items() if k != Read.PHYSICAL_IC_COUNT)
+        isinstance(event, Reply) and any(parse(v) is None for k, v in event.identity.items() if k not in COUNT_READS)
     )

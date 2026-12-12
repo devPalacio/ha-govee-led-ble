@@ -57,7 +57,7 @@ _LEGACY_SUFFIXES = (
     *("_sleep_timer_duration", "_video_brightness", "_video_capture_region", "_video_saturation"),
     *("_video_sound_effects", "_video_sound_effects_softness", "_wakeup_timer", "_wakeup_timer_time"),
     *("_white_brightness", "_white_balance_blue", "_white_balance", "_white_balance_preset", "_white_balance_red"),
-    *("_music_calm", "_music_mode", "_limit", "_power_off_memory", "_configured_strings"),
+    *("_music_calm", "_music_mode", "_limit", "_power_off_memory"),
 )
 _PART_SUFFIXES = (
     *("_top_enabled", "_middle_enabled", "_side_enabled", "_bottom_enabled", "_panel_enabled", "_ring_enabled"),

@@ -64,8 +64,9 @@ Evidence lives on the model (`experimental`, `confirmation_issue`), not in a fol
 - **Entity existence uses the model-wide union of capabilities**, never the current rules' outcome, so entities don't flap
   with identity timing (#373, #569) and legacy-entity cleanup can't delete real entities. Rules (§3.1) only
   decide what a lamp may do now.
-- **Sources and geometry are first-class mapping facts:** independent light sources (the H60A6 ring and panel), installed `aa 40` count, configured strings. Geometry changes only from `aa 40` or the user's
-  selection, never from an advertisement (#548, #560).
+- **Sources and geometry are first-class mapping facts:** independent light sources (the H60A6 ring and panel), installed
+  `aa 40` count, and configured strings. Where the lamp reads the user's configured strings via `aa 0f`, that count times
+  the lights per string gives the light count used to resolve the section layout. Geometry never comes from an advertisement.
 - **Write dialects become blocks.** A lamp that writes a value another way gets its own Kaitai writer, never a byte rewrite of another lamp's frame.
 - **Capabilities are explicit facts** in the mapping.
 - **One status shape.** `runtime/status.py` decodes replies into `Reply` and `Ack` values, the same for every model.

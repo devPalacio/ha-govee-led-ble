@@ -21,6 +21,7 @@ class Identity:
         self.wifi_firmware: str | None = None
         self.wifi_hardware: str | None = None
         self.physical_ic_count: int | None = None  # the lights it counts installed
+        self.configured_strings: int | None = None
         self.protocol_ids: frozenset[ProtocolId] = frozenset()
         self.advertised = False  # an advertisement has been seen, so `protocol_ids` is known
         self._resolved: tuple[tuple[object, ...], Model] | None = None  # and what it was for
@@ -32,6 +33,8 @@ class Identity:
         self.wifi_hardware = values.get(Read.WIFI_HARDWARE, self.wifi_hardware)
         if (count := values.get(Read.PHYSICAL_IC_COUNT)) is not None:
             self.physical_ic_count = int(count)
+        if (strings := values.get(Read.CONFIGURED_STRINGS)) is not None:
+            self.configured_strings = int(strings)
 
     def observe_advertisement(self, found: frozenset[ProtocolId] | frozenset[tuple[int, int]], name: str = "") -> None:
         names = self.model.protocol_id_names
@@ -56,6 +59,8 @@ class Identity:
             return self.advertised
         if value is IdentityValue.PHYSICAL_IC_COUNT:
             return self.physical_ic_count is not None
+        if value is IdentityValue.CONFIGURED_STRINGS:
+            return self.configured_strings is not None
         return parse(getattr(self, value)) is not None
 
     @property
@@ -79,6 +84,7 @@ class Identity:
             self.wifi_firmware,
             self.wifi_hardware,
             self.physical_ic_count,
+            self.configured_strings,
             self.protocol_ids,
             self.advertised,
         )
@@ -92,6 +98,7 @@ class Identity:
                 wifi_firmware=self.wifi_firmware,
                 wifi_hardware=self.wifi_hardware,
                 lights=self.physical_ic_count,
+                configured_strings=self.configured_strings,
             )
             self._resolved = (key, model)
         return self._resolved[1]

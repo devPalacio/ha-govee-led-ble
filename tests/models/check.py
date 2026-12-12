@@ -26,6 +26,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     STANDARD_MUSIC_MODES,
     VERSION_READS,
     Capability,
+    ConnectRead,
     Control,
     EffectKind,
     IdentityValue,
@@ -391,6 +392,17 @@ def _controls(model: Model) -> list[str]:
         or model.light_capacity < 1
     ):
         errors.append("light count control needs a section layout and a positive factory light count")
+    if Control.CONFIGURED_STRINGS in model.controls:
+        strings = model.geometry.configured_strings
+        if (
+            not isinstance(model.geometry.sections, SectionLayout)
+            or strings is None
+            or not 1 <= strings.maximum <= 9
+            or strings.per_string < 1
+            or strings.maximum * strings.per_string != model.light_capacity
+            or ConnectRead(Read.CONFIGURED_STRINGS) not in model.status.connect
+        ):
+            errors.append("configured strings needs a section layout, matching factory capacity and a required read")
     return errors
 
 
@@ -614,6 +626,8 @@ def _identity(model: Model) -> list[str]:
     justified = used | {IdentityValue.FIRMWARE, IdentityValue.HARDWARE, IdentityValue.PROTOCOL_ID}
     if isinstance(model.geometry.sections, SectionLayout):
         justified |= {IdentityValue.PHYSICAL_IC_COUNT}
+    if model.geometry.configured_strings is not None:
+        justified |= {IdentityValue.CONFIGURED_STRINGS}
     errors += [
         f"status.connect reads the {value.described}, which no rule or setup uses"
         for value in sorted(readable - justified)
