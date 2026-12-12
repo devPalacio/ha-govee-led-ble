@@ -2,9 +2,9 @@
 
 import pytest
 
-from custom_components.ha_govee_led_ble.protocol.converters import KelvinRange
+from custom_components.ha_govee_led_ble.protocol.converters import KELVIN_DIRECT_RGB, KelvinRange, Rgb
 from custom_components.ha_govee_led_ble.protocol.frame import parse
-from custom_components.ha_govee_led_ble.protocol.writers import whole_colour
+from custom_components.ha_govee_led_ble.protocol.writers import early_whole_colour, whole_colour
 
 
 def test_whole_device_colour_preserves_rgb_and_kelvin_fields() -> None:
@@ -26,3 +26,23 @@ def test_a_kelvin_companion_reads_back_as_its_kelvin_within_the_range() -> None:
     assert kelvin_range.kelvin_of(companion) == kelvin
     assert kelvin_range.kelvin_of(KelvinRange(1000, 10000)(9000)[1]) is None  # off this model's range
     assert kelvin_range.kelvin_of((1, 2, 3)) is None
+
+
+@pytest.mark.parametrize(
+    ("rgb", "kelvin", "preview", "expected"),
+    [
+        ((18, 52, 86), 0, (0, 0, 0), "3305021234560000000000000000000000000044"),
+        ((18, 52, 86), 0, (101, 67, 33), "3305021234560065432100000000000000000043"),
+        (KELVIN_DIRECT_RGB, *KelvinRange(2700, 6500)(2700), "330502ffffff01ffae54000000000000000000cf"),
+    ],
+)
+def test_early_whole_colour_carries_a_flag_not_a_kelvin_value(
+    rgb: Rgb, kelvin: int, preview: Rgb, expected: str
+) -> None:
+    assert early_whole_colour.static_colour(rgb, kelvin, preview, 1).hex() == expected
+
+
+@pytest.mark.parametrize("mask", [0, 2, 3])
+def test_early_whole_colour_rejects_segment_selection(mask: int) -> None:
+    with pytest.raises(ValueError, match="cannot select segments"):
+        early_whole_colour.static_colour((255, 0, 0), 0, (0, 0, 0), mask)

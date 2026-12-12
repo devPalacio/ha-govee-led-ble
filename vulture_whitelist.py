@@ -84,6 +84,7 @@ _.is_calm  # protocol/writers/early_commands.py music_selector
 _.static_sub  # protocol/writers/standard_commands.py
 _.reserved  # protocol/writers/standard_commands.py inline video selector
 _.rgb_preview
+_.is_temperature  # protocol/writers/early_whole_colour.py; generated colour serializer
 _.unknown_tail
 _.style
 _.dynamic
