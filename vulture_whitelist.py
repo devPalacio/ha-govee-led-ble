@@ -145,6 +145,7 @@ WholeColourLayout.FLAGGED  # standalone reply layout selected by test-only model
 WholeColourLayout.SIGNED_KELVIN  # standalone reply layout selected by test-only models
 companion_static_colour  # whole colour writer selection for models awaiting migration
 single_music_selector  # whole music writer selection for models awaiting migration
+indexed_enable  # indexed part writer for models awaiting migration
 
 # --- Kaitai generated classes and fake clients expose these through their generated/runtime protocols ---
 _._dirty
