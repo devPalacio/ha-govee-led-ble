@@ -21,7 +21,12 @@ def test_whole_device_colour_preserves_rgb_and_kelvin_fields() -> None:
 
 
 def test_a_kelvin_companion_reads_back_as_its_kelvin_within_the_range() -> None:
-    kelvin_range = KelvinRange(2700, 6500)
+    kelvin_range = KelvinRange(2000, 6500)
+    canonical_kelvin, canonical_companion = kelvin_range(2000)
+    assert (canonical_kelvin, canonical_companion) == (2000, (255, 141, 11))
+    assert kelvin_range.kelvin_of(canonical_companion) == canonical_kelvin
+    assert kelvin_range.kelvin_of((255, 137, 18)) == 2000
+
     kelvin, companion = kelvin_range(5500)
     assert kelvin_range.kelvin_of(companion) == kelvin
     assert kelvin_range.kelvin_of(KelvinRange(1000, 10000)(9000)[1]) is None  # off this model's range
