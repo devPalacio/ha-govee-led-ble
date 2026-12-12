@@ -140,6 +140,9 @@ and you extend it with what you learn. It stays outside the repository.
   `commands.writers` (`Writers`) or its query in `status.queries` (`Queries`). Both default to standard layouts.
   A rule changes the individual writer or query, not a bundled set of commands. Combined reads use `status.bulk`;
   uploaded effects name their transfer and start in `EffectRoute`.
+  `PLAIN_MUSIC` uses selector `01`, with RGB only for Spectrum and Rolling and no fixed-colour flag.
+  `MASKED_MUSIC` uses selector `11`, with a style byte only for mode `17`, then a fixed-colour flag and optional RGB.
+  Neither writer establishes a corresponding receive selector; the model's reply schema follows its separate evidence.
 - **Native families:** a lamp with its own effect bodies names each family in `native_families`: body format,
   transfer and upload subtype, as the reference routes it. Its own scenes need only that. Content authored for a
   family is offered only where the family's body format is also in `effects`, with its start; Studio's categories for
