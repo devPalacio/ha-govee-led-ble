@@ -360,6 +360,19 @@ def test_music_targets_are_mode_and_identity_specific() -> None:
         frames(model, MusicIntent("rhythm", colour_target="left", power_on=False))
 
 
+def test_targeted_music_cannot_use_a_selector_that_discards_the_target() -> None:
+    intent = MusicIntent("rhythm", colour=(1, 2, 3), colour_target="left", power_on=False)
+    assert PAIRED_MUSIC.music is not None
+    compact = replace(PAIRED_MUSIC, music=replace(PAIRED_MUSIC.music, body_format="compact"))
+    for model, request in (
+        (compact, intent),
+        (compact, replace(intent, sensitivity_only=True)),
+        (PAIRED_MUSIC, replace(intent, sensitivity_only=True)),
+    ):
+        with pytest.raises(ValueError, match="cannot target"):
+            frames(model, request)
+
+
 def test_music_target_projection_only_lists_declared_modes() -> None:
     targeted = projection.catalogue(PAIRED_MUSIC)["music"]["settings"]["rhythm"]
     assert targeted["colour_targets"] == [{"id": "left", "label": "Left"}, {"id": "right", "label": "Right"}]
