@@ -137,6 +137,14 @@ SECTIONS_WITH_LEVELS = (
     "reads brightness and colour three per page on every identity, and the rebuild follows it (decided 2026-12-07)"
 )
 UNLISTED_PROTOCOL = "master narrows an unlisted protocol ID; the rebuild treats it as the newest listed ID"
+H70C2_SECTIONS = (
+    "master used 15 segments and five 3-record pages; the reachable H70C2 screen has 10 sections read four per page "
+    "(4+4+2), which the rebuild follows"
+)
+H70C2_MUSIC = (
+    "master's H70C2 records use an older music profile; the reachable RGBIC screen uses the shared IC-scaled presets "
+    "for all 200 physical lights"
+)
 # Records whose bytes follow the live unified RGBIC reference screen rather than master's unrouted defaults.
 _SELECT_MUSIC = "3301010000000000000000000000000000000033"
 LIVE_SCREEN_COLOUR_MODE_SELECTOR = (
@@ -418,6 +426,17 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H61E5", "unidentified", "geometry.ic1.segment.color.first", "extra", UNLISTED_PROTOCOL),
     ("H61E5", "unidentified", "geometry.ic1.segment.color.half", "extra", UNLISTED_PROTOCOL),
     ("H61E5", "unidentified", "geometry.ic1.segment.color.two_groups", "extra", UNLISTED_PROTOCOL),
+    ("H70C2", "unidentified", "query.segments.4", "refused", H70C2_SECTIONS),
+    ("H70C2", "unidentified", "query.segments.5", "refused", H70C2_SECTIONS),
+    ("H70C2", "unidentified", "rgb.", "differs", H70C2_SECTIONS),
+    ("H70C2", "unidentified", "segment.brightness.all.", "refused", H70C2_SECTIONS),
+    ("H70C2", "unidentified", "segment.color.all", "refused", H70C2_SECTIONS),
+    ("H70C2", "unidentified", "segment.color.two_groups", "refused", H70C2_SECTIONS),
+    ("H70C2", "unidentified", "music.day_and_night", "differs", H70C2_MUSIC),
+    ("H70C2", "unidentified", "music.fountain", "differs", H70C2_MUSIC),
+    ("H70C2", "unidentified", "music.hopping", "differs", H70C2_MUSIC),
+    ("H70C2", "unidentified", "music.separation", "differs", H70C2_MUSIC),
+    ("H70C2", "unidentified", "music.shiny", "differs", H70C2_MUSIC),
     ("H61E5", "unidentified", "geometry.ic30.color_temp.", "extra", UNLISTED_PROTOCOL),
     ("H61E5", "unidentified", "geometry.ic30.effect.", "extra", UNLISTED_PROTOCOL),
     ("H61E5", "unidentified", "geometry.ic30.music.", "extra", UNLISTED_PROTOCOL),

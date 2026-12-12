@@ -1,7 +1,7 @@
 """Music mode data and shared music behaviour."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 type Rgb = tuple[int, int, int]
@@ -63,7 +63,7 @@ class MusicMode:
             object.__setattr__(self, "default_colour_mode", None)
 
 
-SPRAWL_MUSIC_MODE = MusicMode("sprawl", 0x7C, MusicPreset(MUSIC_PALETTE, {"start_point": 1}))
+SPRAWL_MUSIC_MODE = MusicMode("sprawl", 0x7C, MusicPreset(MUSIC_PALETTE, {"start_point": "out"}))
 GRAFFITI_MUSIC_MODE = MusicMode("graffiti", 0x7D, MusicPreset(MUSIC_PALETTE, {}))
 
 
@@ -240,9 +240,10 @@ def music_parameter_specs(slug: str, lights: int, preset: Mapping[str, Any]) -> 
         return {"direction": MusicParameterSpec("select", selected, options=directions)}
     if slug == "sprawl":
         start_points = ("up", "out", "down")
-        return {
-            "start_point": MusicParameterSpec("select", start_points[int(preset["start_point"])], options=start_points)
-        }
+        selected = preset["start_point"]
+        if not isinstance(selected, str) or selected not in start_points:
+            raise ValueError(f"sprawl start point must be one of {', '.join(start_points)}")
+        return {"start_point": MusicParameterSpec("select", selected, options=start_points)}
     if slug == "day_and_night":
         seg_max = max(1, lights // 2) if lights < _RGBIC_LONG_STRIP_LIGHTS else max(1, (lights + 4) // 5)
         default = min(max(1, int(preset["piece_count"])), seg_max)
@@ -252,3 +253,15 @@ def music_parameter_specs(slug: str, lights: int, preset: Mapping[str, Any]) -> 
             "gradient": MusicParameterSpec("switch", bool(preset["gradient"])),
         }
     return {}
+
+
+def music_with_parameters(music: Music, lights: int) -> Music:
+    return replace(
+        music,
+        modes=tuple(
+            replace(mode, parameters=music_parameter_specs(mode.slug, lights, mode.preset.settings))
+            if mode.preset is not None and not mode.parameters
+            else mode
+            for mode in music.modes
+        ),
+    )

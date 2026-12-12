@@ -82,6 +82,9 @@ from .music import (
     rgbic_music,
 )
 from .music import music_parameter_specs as _music_parameter_specs
+from .music import (
+    music_with_parameters as _music_with_parameters,
+)
 from .rules import (
     Case,
     IdentityValue,
@@ -123,6 +126,7 @@ Transfer = _Transfer
 palette_families = _palette_families
 replace = _replace
 rgbic_layered_presets = _rgbic_layered_presets
+music_with_parameters = _music_with_parameters
 
 
 @dataclass(frozen=True)
@@ -681,13 +685,7 @@ class Model:
     def __post_init__(self) -> None:
         if self.music is None or self.lights is None:
             return
-        modes = tuple(
-            replace(mode, parameters=_music_parameter_specs(mode.slug, self.lights, mode.preset.settings))
-            if mode.preset is not None and not mode.parameters
-            else mode
-            for mode in self.music.modes
-        )
-        object.__setattr__(self, "music", replace(self.music, modes=modes))
+        object.__setattr__(self, "music", music_with_parameters(self.music, self.lights))
 
     @property
     def restorable(self) -> bool:
@@ -946,6 +944,7 @@ __all__ = [
     "any_identity",
     "brightness_percent",
     "facet",
+    "music_with_parameters",
     "outcomes",
     "palette_families",
     "parse",
