@@ -1,6 +1,7 @@
 """Replies decode in the form the lamp's identity gives: segment page layouts, and acknowledgements of its uploads."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +19,7 @@ from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A1_
 from custom_components.ha_govee_led_ble.protocol.writers import paired_colour
 from custom_components.ha_govee_led_ble.protocol.writers.standard_commands import Cmd
 from custom_components.ha_govee_led_ble.protocol.writers.standard_queries import Query
+from custom_components.ha_govee_led_ble.runtime import status
 from custom_components.ha_govee_led_ble.runtime.commands import _checks
 from custom_components.ha_govee_led_ble.runtime.intents import (
     MusicIntent,
@@ -139,6 +141,31 @@ def test_whole_colour_reply_layout_is_independent_of_tag(
         ("colour_mode", 0),
         {"mode": ("static", number), **({("colour", 1): colour} if colour is not None else {})},
     )
+
+
+def test_kelvin_marked_companion_alias_decodes_as_kelvin(monkeypatch) -> None:
+    bulb = replace(
+        MODEL,
+        geometry=replace(MODEL.geometry, sections=1),
+        status=replace(MODEL.status, mode_colour=True),
+    )
+    mode = SimpleNamespace(
+        mode=SimpleNamespace(name="whole_static"),
+        mode_body=SimpleNamespace(
+            kelvin=0,
+            is_kelvin=1,
+            companion=SimpleNamespace(red=255, green=209, blue=163),
+        ),
+    )
+    notify = SimpleNamespace(
+        header=QUERY_PREFIX,
+        body=SimpleNamespace(domain=SimpleNamespace(name="colour_mode"), body=mode),
+    )
+    monkeypatch.setattr(status, "parse", lambda *_args, **_kwargs: notify)
+
+    reply = decode(bulb, frame(QUERY_PREFIX, Query.Domain.colour_mode, Cmd.MultiSub.whole_static, bytes(16)))
+
+    assert isinstance(reply, Reply) and reply.fields[("colour", 1)] == 4000
 
 
 def test_paired_colour_write_reply_confirmation_and_restore() -> None:

@@ -31,7 +31,7 @@ _KELVIN_RGB: dict[int, Rgb] = {
         ).split()
     )
 }
-_RGB_KELVIN_ALIASES: dict[Rgb, int] = {(255, 137, 18): 2000}
+_RGB_KELVIN_ALIASES: dict[Rgb, int] = {(255, 137, 18): 2000, (255, 209, 163): 4000}
 _RGB_KELVIN = {rgb: kelvin for kelvin, rgb in _KELVIN_RGB.items()} | _RGB_KELVIN_ALIASES
 
 

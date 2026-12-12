@@ -26,6 +26,9 @@ def test_a_kelvin_companion_reads_back_as_its_kelvin_within_the_range() -> None:
     assert (canonical_kelvin, canonical_companion) == (2000, (255, 141, 11))
     assert kelvin_range.kelvin_of(canonical_companion) == canonical_kelvin
     assert kelvin_range.kelvin_of((255, 137, 18)) == 2000
+    canonical_kelvin, canonical_companion = kelvin_range(4000)
+    assert (canonical_kelvin, canonical_companion) == (4000, (255, 213, 161))
+    assert kelvin_range.kelvin_of((255, 209, 163)) == 4000
 
     kelvin, companion = kelvin_range(5500)
     assert kelvin_range.kelvin_of(companion) == kelvin
