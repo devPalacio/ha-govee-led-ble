@@ -10,6 +10,7 @@ KELVIN_DIRECT_RGB: Rgb = (255, 255, 255)
 
 PERCENT_MAX = 100
 KELVIN_STEP = 100  # lamps take Kelvin on this grid
+PAIR_SIZE = 2
 _KELVIN_GRID_START = 1000
 
 # Rendered companion for each Kelvin step from the start of the grid; values off the grid do not interpolate.
@@ -86,3 +87,11 @@ def segment_mask_lsb(segments: Iterable[int], count: int) -> int:
     if not mask:
         raise ValueError("no segments selected")
     return mask
+
+
+def segment_mask_pair(segments: Iterable[int], count: int) -> int:
+    """Two sections addressed by bits zero and four."""
+    if count != PAIR_SIZE:
+        raise ValueError("paired addressing requires exactly two sections")
+    mask = segment_mask_lsb(segments, count)
+    return (mask & 1) | ((mask & 2) << 3)

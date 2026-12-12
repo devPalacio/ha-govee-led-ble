@@ -31,6 +31,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     ConnectRead,
     Control,
     EffectKind,
+    Evidence,
     Geometry,
     Model,
     Music,
@@ -53,11 +54,13 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     rgbic_layered_presets,
     rgbic_music,
 )
+from custom_components.ha_govee_led_ble.protocol.converters import segment_mask_pair
 from custom_components.ha_govee_led_ble.protocol.frame import RefusedFrameError, guard, parse, schema_root
 from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX, xor_checksum
 from custom_components.ha_govee_led_ble.protocol.writers import (
     bulk_status,
     effect_bodies,
+    paired_colour,
     standard_commands,
     standard_queries,
 )
@@ -81,7 +84,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     settings,
 )
 from tests.lamps import PARTS
-from tests.models.check import _recipes, check
+from tests.models.check import _bar_colour_settings, _recipes, _settings, check
 
 MODELS = list(registry.MODELS.values())
 
@@ -517,6 +520,126 @@ def test_dead_scene_formats_authoring_and_multi_segment_mode_colour_are_flagged(
         status=replace(bulb.status, connect=bulb.status.connect[:2], polled=()),
     )
     assert any("reads its mode" in found for found in check(unread_mode_colour))
+
+
+def test_paired_colour_rejects_bulk_mode_layout() -> None:
+    legacy = replace(
+        H617A,
+        geometry=replace(H617A.geometry, sections=2),
+        status=replace(H617A.status, mode_pair_colour=True, bulk=frozenset({Read.SEGMENTS})),
+    )
+    modern = replace(
+        H617A,
+        status=replace(
+            H617A.status,
+            kelvin_bars=(tuple(range(1, 8)), tuple(range(8, 16))),
+            bulk=frozenset({Read.SEGMENTS}),
+        ),
+    )
+    assert any("paired colour" in error for error in _bar_colour_settings(legacy))
+    assert any("bar Kelvin" in error for error in _bar_colour_settings(modern))
+
+
+def test_paired_colour_requires_matching_writer_and_mask_for_mode_confirmation() -> None:
+    paired = replace(
+        H617A,
+        sku="HPAIR",
+        geometry=replace(H617A.geometry, sections=2),
+        commands=replace(
+            H617A.commands,
+            mask=segment_mask_pair,
+            writers=replace(H617A.commands.writers, static_colour=paired_colour.static_colour),
+        ),
+        status=replace(H617A.status, mode_pair_colour=True),
+        confirm={
+            **H617A.confirm,
+            Capability.SEGMENT_RGB: Read.COLOUR_MODE,
+            Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE,
+        },
+    )
+    confirmation_error = "segment colour temperature must be confirmed by segment pages"
+    assert Read.SEGMENTS in paired.reads
+    assert _bar_colour_settings(paired) == []
+    assert confirmation_error not in _settings(paired)
+
+    wrong_mask = replace(paired, commands=replace(paired.commands, mask=H617A.commands.mask))
+    wrong_writer = replace(
+        paired,
+        commands=replace(
+            paired.commands,
+            writers=replace(paired.commands.writers, static_colour=H617A.commands.writers.static_colour),
+        ),
+    )
+    for model, error in (
+        (wrong_mask, "paired colour needs the paired segment mask"),
+        (wrong_writer, "paired colour needs the paired static colour writer"),
+    ):
+        errors = _settings(model)
+        assert error in errors
+        assert confirmation_error in errors
+        assert error in check(replace(model, sku=H617A.sku))
+
+    for model in (
+        replace(paired, geometry=replace(paired.geometry, sections=3)),
+        replace(paired, status=replace(paired.status, bulk=frozenset({Read.SEGMENTS}))),
+        replace(paired, confirm={**paired.confirm, Capability.SEGMENT_COLOUR_TEMP: ACK}),
+        replace(H617A, confirm={**H617A.confirm, Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE}),
+    ):
+        assert confirmation_error in _settings(model)
+
+
+@pytest.mark.parametrize("capability", [Capability.SEGMENT_RGB, Capability.SEGMENT_COLOUR_TEMP])
+@pytest.mark.parametrize("evidence", [ACK, Read.SEGMENTS, None])
+@pytest.mark.parametrize("segment_pages", [False, True])
+def test_paired_colour_requires_mode_confirmation(
+    capability: Capability, evidence: Evidence | None, segment_pages: bool
+) -> None:
+    confirm = {
+        **H617A.confirm,
+        Capability.SEGMENT_RGB: Read.COLOUR_MODE,
+        Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE,
+    }
+    status = replace(H617A.status, mode_pair_colour=True)
+    if not segment_pages:
+        status = replace(
+            status,
+            connect=tuple(step for step in status.connect if step.read != Read.SEGMENTS),
+            polled=tuple(step for step in status.polled if step.read != Read.SEGMENTS),
+        )
+    paired = replace(
+        H617A,
+        geometry=replace(H617A.geometry, sections=2),
+        commands=replace(
+            H617A.commands,
+            mask=segment_mask_pair,
+            writers=replace(H617A.commands.writers, static_colour=paired_colour.static_colour),
+        ),
+        status=status,
+        confirm=confirm,
+    )
+    error = f"paired {capability} must be confirmed by colour mode"
+    assert (Read.SEGMENTS in paired.reads) == segment_pages
+    assert check(paired) == []
+    if evidence is None:
+        del confirm[capability]
+    else:
+        confirm[capability] = evidence
+    assert error in check(paired)
+    without_capability = replace(paired, capabilities=paired.capabilities - {capability})
+    assert error not in check(without_capability)
+
+
+def test_unpaired_colour_without_segment_pages_can_confirm_by_ack() -> None:
+    model = replace(
+        H617A,
+        status=replace(
+            H617A.status,
+            connect=tuple(step for step in H617A.status.connect if step.read != Read.SEGMENTS),
+            polled=tuple(step for step in H617A.status.polled if step.read != Read.SEGMENTS),
+        ),
+        confirm={**H617A.confirm, Capability.SEGMENT_RGB: ACK, Capability.SEGMENT_COLOUR_TEMP: ACK},
+    )
+    assert check(model) == []
 
 
 def test_inherited_music_sensitivity_follows_a_resolved_limit() -> None:

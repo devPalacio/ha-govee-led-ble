@@ -457,7 +457,7 @@ class Commands:
             case intents.SegmentBrightness(segments, percent):
                 return {("level", n): cmd.brightness(percent) for n in segments}
             case intents.SegmentColourTemp(segments, kelvin):
-                return {("colour", n): cmd.kelvin(kelvin)[0] for n in segments}
+                return {("colour", n): cmd.kelvin(kelvin)[0] for n in intents.kelvin_segments(m, segments)}
             case intents.PartPower(key, on):
                 return {("part", intents.lamp_part(m, key).enable): on}
             case intents.SetRegister(register, value):
@@ -484,9 +484,10 @@ def _checks(m: Model, evidence: Evidence | None, values: Mapping[FieldKey, objec
     if evidence is None or evidence == ACK:
         return []
     if evidence == Read.SEGMENTS and Read.SEGMENTS not in m.status.bulk:
-        return [
+        queries = [
             Query(Read.SEGMENTS, group) for group in _groups(m, (key[1] for key in values if isinstance(key, tuple)))
         ]
+        return [Query(Read.COLOUR_MODE), *queries] if m.status.kelvin_bars else queries
     return [Query(evidence)]
 
 

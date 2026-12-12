@@ -46,7 +46,9 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     required,
     rgbic_music,
 )
+from custom_components.ha_govee_led_ble.protocol.converters import segment_mask_pair
 from custom_components.ha_govee_led_ble.protocol.frame import schema_root
+from custom_components.ha_govee_led_ble.protocol.writers import paired_colour
 from custom_components.ha_govee_led_ble.runtime import intents
 from custom_components.ha_govee_led_ble.studio.projection import templates
 
@@ -376,8 +378,46 @@ def _controls(model: Model) -> list[str]:
     return errors
 
 
+def _bar_colour_settings(model: Model) -> list[str]:
+    errors = []
+    if model.status.mode_pair_colour and (
+        model.segments != 2
+        or isinstance(model.geometry.sections, SectionLayout)
+        or Read.COLOUR_MODE not in model.reads
+        or model.status.mode_colour
+        or model.status.bulk
+    ):
+        errors.append("paired colour needs a two-segment lamp with a standalone mode read")
+    if model.status.mode_pair_colour and model.commands.mask is not segment_mask_pair:
+        errors.append("paired colour needs the paired segment mask")
+    if model.status.mode_pair_colour and model.commands.writers.static_colour is not paired_colour.static_colour:
+        errors.append("paired colour needs the paired static colour writer")
+    if model.status.kelvin_bars and (
+        len(model.status.kelvin_bars) != 2
+        or sorted(segment for bar in model.status.kelvin_bars for segment in bar) != list(range(1, model.segments + 1))
+        or any(not bar for bar in model.status.kelvin_bars)
+        or not {Read.COLOUR_MODE, Read.SEGMENTS} <= model.reads
+        or model.status.mode_colour
+        or model.status.mode_pair_colour
+        or model.status.bulk
+    ):
+        errors.append("bar Kelvin needs two nonempty section groups, a standalone mode read and segment pages")
+    return errors
+
+
+def _paired_colour_confirmation(model: Model) -> list[str]:
+    if not model.status.mode_pair_colour:
+        return []
+    return [
+        f"paired {cap} must be confirmed by colour mode"
+        for cap in (Capability.SEGMENT_RGB, Capability.SEGMENT_COLOUR_TEMP)
+        if cap in model.capabilities and model.confirm.get(cap) != Read.COLOUR_MODE
+    ]
+
+
 def _settings(model: Model) -> list[str]:
     errors: list[str] = []
+    bar_colour_errors = _bar_colour_settings(model)
     # Checked within this identity: a capability and the read confirming it may come with the same rule.
     given = model.capabilities | model.effects.keys()
     errors += [f"{cap} has no confirmation evidence: add it to confirm" for cap in given - set(model.confirm)]
@@ -386,10 +426,16 @@ def _settings(model: Model) -> list[str]:
         for cap in given
         if (read := model.evidence(cap)) not in (ACK, None) and read not in model.reads
     ]
-    # An acknowledgement or a colour-mode echo does not show what each segment renders, where the pages can be read.
+    errors += _paired_colour_confirmation(model)
+    # A paired mode reply carries each section's colour; other mode echoes do not replace segment pages.
     if (
         Read.SEGMENTS in model.reads
         and model.confirm.get(Capability.SEGMENT_COLOUR_TEMP, Read.SEGMENTS) != Read.SEGMENTS
+        and not (
+            model.status.mode_pair_colour
+            and not bar_colour_errors
+            and model.confirm.get(Capability.SEGMENT_COLOUR_TEMP) == Read.COLOUR_MODE
+        )
     ):
         errors.append("segment colour temperature must be confirmed by segment pages")
     # What a lamp is put back to is what it reports: one that writes a value it never reads can never be put back.
@@ -418,6 +464,7 @@ def _settings(model: Model) -> list[str]:
         or not {Read.COLOUR_MODE, Read.BULK_STATUS} & model.reads
     ):
         errors.append("colour from the mode reply needs a one-segment lamp that reads its mode")
+    errors.extend(bar_colour_errors)
     if Read.SEGMENTS in model.status.reads and (model.status.segment_group_size or 0) < 1:
         errors.append("segment pages need a positive group size")
     if isinstance(model.geometry.sections, SectionLayout) and IdentityValue.PHYSICAL_IC_COUNT not in required(model):

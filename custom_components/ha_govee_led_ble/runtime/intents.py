@@ -778,9 +778,18 @@ def lamp_part(m: Model, key: str) -> Part:
     return found
 
 
+def kelvin_segments(m: Model, segments: tuple[int, ...]) -> tuple[int, ...]:
+    """Whole bars are selected when this lamp reports one Kelvin value per bar."""
+    m.commands.mask(segments, m.segments)
+    if not m.status.kelvin_bars:
+        return segments
+    selected = set(segments)
+    return tuple(segment for bar in m.status.kelvin_bars if selected.intersection(bar) for segment in bar)
+
+
 def _kelvin(m: Model, segments: tuple[int, ...], kelvin: int) -> bytes:
     value, preview = m.commands.kelvin(kelvin)
-    mask = m.commands.mask(segments, m.segments)
+    mask = m.commands.mask(kelvin_segments(m, segments), m.segments)
     return m.commands.writers.static_colour(KELVIN_DIRECT_RGB, value, preview, mask)
 
 

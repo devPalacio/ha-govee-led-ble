@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 
 from homeassistant.core import HomeAssistant
 
@@ -90,6 +91,8 @@ class Device:
             return
         if isinstance(event, Reply):
             self.identity.update(event.identity)
+            if event.key[0] in ("segments", "colour_segments") and model.status.kelvin_bars:
+                event = replace(event, fields=self.state.overlay_bar_kelvin(event.fields))
             changed = self.state.observe(event.fields)
             if event.key[0] == REPORT:
                 _LOGGER.debug("%s: reported %s unasked: %s", self.link.address, frame.hex(), event.fields)

@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
-from custom_components.ha_govee_led_ble.models.vocab import Case, Pacing, Rule, When
+from custom_components.ha_govee_led_ble.models.vocab import Case, Geometry, Pacing, Rule, When
 from custom_components.ha_govee_led_ble.protocol.transport import A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DROP, RejectedError
 from custom_components.ha_govee_led_ble.runtime.device import Device
@@ -16,7 +16,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     Power,
     SegmentColourTemp,
 )
-from tests.fake_lamp import ADDRESS, Domain, Lamp
+from tests.fake_lamp import ADDRESS, Domain, Lamp, frame
 from tests.lamps import HRGBIC as MODEL
 
 LAMP_SKU = MODEL.sku
@@ -129,6 +129,32 @@ async def test_ack_and_colour_mode_echo_do_not_confirm_segment_kelvin(device, la
     assert device.state.field("mode").observed == ("static", 3000)
     item = device.state.field(("colour", 1))
     assert item.requested is None  # never confirmed by the echo; the pages contradicted it, so the device wins
+
+
+async def test_two_bar_kelvin_uses_fresh_mode_before_segment_confirmation(hass) -> None:
+    model = replace(
+        FAST,
+        sku="HPAIR",
+        geometry=Geometry(sections=4, lights=4),
+        status=replace(FAST.status, segment_group_size=2, kelvin_bars=((1, 2), (3, 4))),
+        rules=(),
+    )
+    device = Device(hass, ADDRESS, model)
+    requested = device.state.request({("colour", 1): 4000})
+    device._frame(frame(QUERY_PREFIX, Domain.colour_mode, 0x15, bytes.fromhex("0000000000")))
+    device._frame(frame(QUERY_PREFIX, Domain.segments, 1, bytes.fromhex("64ffd5a164ffd5a1")))
+    assert not device.state.confirmed(requested)
+
+    device._frame(frame(QUERY_PREFIX, Domain.colour_mode, 0x15, bytes.fromhex("000fa00000")))
+    assert not device.state.confirmed(requested)
+    device._frame(frame(QUERY_PREFIX, Domain.segments, 1, bytes.fromhex("64ff000064ff0000")))
+    assert device.state.confirmed(requested)
+    assert device.state.field(("colour", 1)).observed == 4000
+
+    next_request = device.state.request({("colour", 1): 4000})
+    device._frame(frame(QUERY_PREFIX, Domain.segments, 1, bytes.fromhex("64ffd5a164ffd5a1")))
+    assert not device.state.confirmed(next_request)
+    await device.release()
 
 
 async def test_a_held_poll_reads_power_until_power_changes_outside(hass, lamp) -> None:

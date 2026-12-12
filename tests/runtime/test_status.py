@@ -4,12 +4,23 @@ from dataclasses import replace
 
 import pytest
 
-from custom_components.ha_govee_led_ble.models.vocab import Read, resolve
+from custom_components.ha_govee_led_ble.models.vocab import Capability, Geometry, Music, MusicMode, Read, resolve
+from custom_components.ha_govee_led_ble.protocol.converters import segment_mask_pair
 from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A1_UPLOAD, COMMAND_PREFIX, QUERY_PREFIX
+from custom_components.ha_govee_led_ble.protocol.writers import paired_colour
 from custom_components.ha_govee_led_ble.protocol.writers.standard_commands import Cmd
 from custom_components.ha_govee_led_ble.protocol.writers.standard_queries import Query
-from custom_components.ha_govee_led_ble.runtime.intents import PaletteDiy, frames
+from custom_components.ha_govee_led_ble.runtime.commands import _checks
+from custom_components.ha_govee_led_ble.runtime.intents import (
+    MusicIntent,
+    PaletteDiy,
+    SegmentColour,
+    SegmentColourTemp,
+    frames,
+    kelvin_segments,
+)
 from custom_components.ha_govee_led_ble.runtime.intents import Query as QueryIntent
+from custom_components.ha_govee_led_ble.runtime.state import DeviceState
 from custom_components.ha_govee_led_ble.runtime.status import Ack, Reply, decode, reply_keys
 from tests.fake_lamp import frame
 from tests.lamps import HPAGES as MODEL
@@ -90,6 +101,91 @@ def test_standalone_whole_static_mode_decodes_rgb_and_kelvin(payload: bytes, exp
     )
     reply = decode(bulb, frame(QUERY_PREFIX, Query.Domain.colour_mode, Cmd.MultiSub.whole_static, payload))
     assert isinstance(reply, Reply) and reply.fields[("colour", 1)] == expected
+
+
+def test_paired_colour_write_reply_confirmation_and_restore() -> None:
+    model = replace(
+        MODEL,
+        sku="HPAIR",
+        capabilities=frozenset(
+            {Capability.RGB, Capability.COLOUR_TEMP, Capability.SEGMENT_RGB, Capability.SEGMENT_COLOUR_TEMP}
+        ),
+        geometry=Geometry(sections=2, lights=2),
+        commands=replace(
+            MODEL.commands,
+            mask=segment_mask_pair,
+            writers=replace(MODEL.commands.writers, static_colour=paired_colour.static_colour),
+        ),
+        status=replace(MODEL.status, mode_pair_colour=True),
+        confirm={Capability.SEGMENT_RGB: Read.COLOUR_MODE, Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE},
+    )
+    assert frames(model, SegmentColour((((1,), RED),)))[0][:9] == bytes.fromhex("33050d01ff00000000")
+    assert reply_keys(model, frames(model, SegmentColour((((1,), RED),)))) == [("ack", 0x33, 5)]
+    assert frames(model, SegmentColourTemp((2,), 4000))[0][:9] == bytes.fromhex("33050d10ffd5a10fa0")
+    reply = decode(
+        model,
+        frame(QUERY_PREFIX, Query.Domain.colour_mode, Cmd.MultiSub.whole_static, bytes.fromhex("ff000000000000000fa0")),
+    )
+    assert isinstance(reply, Reply)
+    assert reply.fields == {"mode": ("static", None), ("colour", 1): RED, ("colour", 2): 4000}
+    state = DeviceState(lambda: model, retained_palette=False)
+    generations = state.request({("colour", 2): 4000})
+    state.observe(reply.fields)
+    assert state.confirmed(generations)
+    assert state.baseline == {("colour", 1): RED, ("colour", 2): 4000}
+    invalid = decode(
+        model,
+        frame(QUERY_PREFIX, Query.Domain.colour_mode, Cmd.MultiSub.whole_static, bytes.fromhex("ff0000ffff1122330000")),
+    )
+    assert isinstance(invalid, Reply)
+    assert ("colour", 1) not in invalid.fields
+    assert invalid.fields[("colour", 2)] == (17, 34, 51)
+
+
+@pytest.mark.parametrize(
+    ("writer", "code", "prefix"),
+    [(paired_colour.legacy_music, 5, "33050c051e010111ff0000"), (paired_colour.music, 3, "330513031e010111ff0000")],
+)
+def test_paired_music_uses_the_identity_writer(writer, code: int, prefix: str) -> None:
+    model = replace(
+        MODEL,
+        sku="HPAIR",
+        capabilities=frozenset({Capability.MUSIC}),
+        music=Music(modes=(MusicMode("rhythm", code, supports_calm=True),)),
+        commands=replace(MODEL.commands, writers=replace(MODEL.commands.writers, music_selector=writer)),
+    )
+    sent = frames(model, MusicIntent("rhythm", sensitivity=30, calm=True, colour=RED, power_on=False))
+    assert sent[0].hex().startswith(prefix)
+    assert reply_keys(model, sent) == [("ack", 0x33, 5)]
+
+
+@pytest.mark.parametrize("selector", [Cmd.MultiSub.static, Cmd.MultiSub.whole_static])
+def test_segmented_bar_kelvin_is_authoritative_over_page_colours(selector: int) -> None:
+    model = replace(
+        MODEL,
+        sku="HPAIR",
+        geometry=Geometry(sections=4, lights=4),
+        status=replace(MODEL.status, segment_group_size=3, kelvin_bars=((1, 2), (3, 4))),
+    )
+    reply = decode(model, frame(QUERY_PREFIX, Query.Domain.colour_mode, selector, bytes.fromhex("000fa00000")))
+    assert isinstance(reply, Reply)
+    assert reply.fields == {
+        "mode": ("static", None),
+        ("bar_kelvin", 1): 4000,
+        ("bar_kelvin", 2): 0,
+        ("colour", 1): 4000,
+        ("colour", 2): 4000,
+    }
+    state = DeviceState(lambda: model, retained_palette=False)
+    state.observe(reply.fields)
+    page = {("colour", 1): RED, ("colour", 2): RED, ("colour", 3): BLUE}
+    assert state.overlay_bar_kelvin(page) == {("colour", 1): 4000, ("colour", 2): 4000, ("colour", 3): BLUE}
+    assert kelvin_segments(model, (2,)) == (1, 2)
+    assert _checks(model, Read.SEGMENTS, {("colour", 2): 4000}) == [
+        QueryIntent(Read.COLOUR_MODE),
+        QueryIntent(Read.SEGMENTS, 1),
+    ]
+    assert not state.matches(("colour", 3), 4000, model.commands.kelvin(4000)[1])
 
 
 def test_an_early_upload_waits_for_one_acknowledgement_at_its_end() -> None:

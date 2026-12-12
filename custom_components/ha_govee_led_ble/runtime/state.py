@@ -58,6 +58,9 @@ class DeviceState:
     def request(self, values: Mapping[FieldKey, object]) -> dict[FieldKey, int]:
         """Record requested values; the returned generations let a newer request supersede this one."""
         generations = {}
+        for index, segments in enumerate(self._model().status.kelvin_bars, 1):
+            if any(("colour", segment) in values for segment in segments):
+                self.field(("bar_kelvin", index)).stale = True
         for key, value in values.items():
             item = self.field(key)
             item.generation += 1
@@ -87,7 +90,16 @@ class DeviceState:
             return isinstance(observed, tuple) and observed[0] == requested[0]
         colour = isinstance(key, tuple) and key[0] == "colour"
         if colour and isinstance(requested, int) and not isinstance(observed, int):
+            if self._model().status.kelvin_bars:
+                return False
             return self.kelvin(requested)[1] == observed  # a Kelvin request renders as its companion colour
+        if (
+            colour
+            and isinstance(requested, tuple)
+            and isinstance(observed, int)
+            and self._model().status.mode_pair_colour
+        ):
+            return self.kelvin.kelvin_of(requested) == observed
         return requested == observed
 
     def observe(self, values: Mapping[FieldKey, object]) -> set[FieldKey]:
@@ -96,7 +108,13 @@ class DeviceState:
         for key, value in values.items():
             item = self.field(key)
             item.observed, item.stale = value, False
-            if not item.confirmed and self.matches(key, item.requested, value):
+            mode_colour = (
+                bool(self._model().status.kelvin_bars)
+                and "mode" in values
+                and isinstance(key, tuple)
+                and key[0] == "colour"
+            )
+            if not item.confirmed and not mode_colour and self.matches(key, item.requested, value):
                 item.confirmed = True  # any later reply carrying the requested value is its evidence
         # Segment pages show the static appearance in static mode, or always where the palette is retained.
         mode = self.field("mode").observed
@@ -108,6 +126,21 @@ class DeviceState:
                 self._baseline[key] = value
         self._prune_segments()
         return changed
+
+    def overlay_bar_kelvin(self, values: Mapping[FieldKey, object]) -> dict[FieldKey, object]:
+        """A nonzero bar Kelvin replaces the rendered RGB in its segment-page records."""
+        mode = self.field("mode").observed
+        if not isinstance(mode, tuple) or mode[0] != "static":
+            return dict(values)
+        out = dict(values)
+        for index, segments in enumerate(self._model().status.kelvin_bars, 1):
+            item = self.field(("bar_kelvin", index))
+            kelvin = item.observed
+            if not item.stale and isinstance(kelvin, int) and kelvin > 0:
+                for segment in segments:
+                    if ("colour", segment) in out:
+                        out["colour", segment] = kelvin
+        return out
 
     def _prune_segments(self) -> None:
         """Drop segment entries past the current segment count so shrunk strips never keep or restore stale segments."""

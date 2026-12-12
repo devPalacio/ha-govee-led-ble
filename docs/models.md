@@ -75,8 +75,16 @@ and you extend it with what you learn. It stays outside the repository.
   the events after which the connect reads are made again. Both are `STANDARD_POLLED` and today's events unless the
   evidence says otherwise; they are separate from the connect reads, and a value may be in either or both.
 - **Confirmation:** `STANDARD_CONFIRM` unless the lamp differs. Prefer a read the lamp answers; `ACK` only for
-  write-only values or where a read costs too much (one comment says why). Segment colour temperature is always
-  confirmed by segment pages.
+  write-only values or where a read costs too much (one comment says why). Segment colour temperature is confirmed
+  by segment pages, except when a paired mode reply carries each section's colour and Kelvin. Where
+  `StandardStatus.kelvin_bars` names two groups of sections, read the mode first:
+  its nonzero per-bar Kelvin values override those sections' rendered page colours, as the reference does.
+- **Paired static colour:** `mode_pair_colour` names a two-section identity whose mode reply carries one RGB and
+  Kelvin record per section. Use `paired_colour::ambiguous_reply` when the same selector has a different layout on
+  another identity. It preserves both interpretations; the resolved identity chooses one. Its segment writes use
+  `segment_mask_pair` and the paired-colour writer. Confirm each declared segment RGB and segment colour temperature
+  capability through `Read.COLOUR_MODE`, even when segment pages are not read. Paired mode colours and per-bar Kelvin
+  currently require standalone mode replies, not bulk reads.
 - **Upload acknowledgement:** migrated models wait for the final upload acknowledgement before sending the start
   command; a refused or unanswered upload is never started.
 - **Writers and queries:** where a command or standalone read has more than one frame layout, pick its writer in

@@ -7,6 +7,7 @@ from typing import Any
 from kaitaistruct import KaitaiStructError
 
 from ..models.vocab import BlankScreenPolicy, Model, Read, SectionLayout, VideoSettings
+from ..protocol.converters import PAIR_SIZE
 from ..protocol.frame import parse, schema_root
 from ..protocol.transport import (
     A1_PREFIX,
@@ -89,8 +90,7 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
         case "brightness":
             return Reply((domain, 0), {"brightness": model.commands.brightness_reply(data.percent)})
         case "colour_mode":
-            colour = _whole_colour(model, data) if model.status.mode_colour else {}
-            return Reply((domain, 0), {"mode": _mode(data), **colour, **_video_settings(data)})
+            return Reply((domain, 0), _colour_mode(model, data))
         case "firmware" | "hardware" | "wifi_firmware" | "wifi_hardware":
             if (text := getattr(data, "text", None)) is not None:
                 return Reply((domain, 0), identity={domain: text})
@@ -197,6 +197,17 @@ def _mode(data: Any) -> tuple[str, int | None]:
     )
 
 
+def _colour_mode(model: Model, data: Any) -> dict[FieldKey, object]:
+    fields: dict[FieldKey, object] = {"mode": _mode(data), **_video_settings(data)}
+    if model.status.mode_colour:
+        fields.update(_whole_colour(model, data))
+    if model.status.mode_pair_colour:
+        fields.update(_pair_colour(model, data))
+    if model.status.kelvin_bars:
+        fields.update(_bar_kelvin(model, data))
+    return fields
+
+
 def _whole_colour(model: Model, data: Any) -> dict[FieldKey, object]:
     """A one-segment lamp's static colour from its mode reply: Kelvin as its number, or as the companion colour a
     Kelvin flag marks; a companion off the model's table is no colour."""
@@ -209,6 +220,30 @@ def _whole_colour(model: Model, data: Any) -> dict[FieldKey, object]:
         found = model.commands.kelvin.kelvin_of(_rgb(body.companion))
         return {} if found is None else {("colour", 1): found}
     return {("colour", 1): _rgb(body.rgb)}
+
+
+def _pair_colour(model: Model, data: Any) -> dict[FieldKey, object]:
+    if getattr(data.mode, "name", None) != "whole_static" or model.segments != PAIR_SIZE:
+        return {}
+    sources = data.mode_body.legacy.sources
+    return {
+        ("colour", n): int(source.kelvin) if source.kelvin else _rgb(source.rgb)
+        for n, source in enumerate(sources, 1)
+        if source.kelvin >= 0
+    }
+
+
+def _bar_kelvin(model: Model, data: Any) -> dict[FieldKey, object]:
+    mode = getattr(data.mode, "name", None)
+    if mode not in ("static", "whole_static"):
+        return {}
+    body = data.mode_body.modern if mode == "whole_static" else data.mode_body
+    values = (body.left_kelvin, body.right_kelvin)
+    fields: dict[FieldKey, object] = {("bar_kelvin", n): value for n, value in enumerate(values, 1)}
+    for segments, value in zip(model.status.kelvin_bars, values, strict=True):
+        if value > 0:
+            fields.update((("colour", segment), value) for segment in segments)
+    return fields
 
 
 def _video_settings(data: Any) -> dict[FieldKey, object]:
