@@ -83,7 +83,11 @@ def check(model: Model) -> list[str]:
         errors.append("an experimental model needs a confirmation issue")
     if not model.experimental and model.confirmation_issue is not None:
         errors.append("only an experimental model carries a confirmation issue")
-    for outcome in outcomes(model):  # authored native content travels as its family's route says
+    try:
+        resolved_outcomes = outcomes(model)
+    except ValueError as error:
+        return [*errors, *(message for raw in raw_outcomes(model) for message in _recipes(raw)), str(error)]
+    for outcome in resolved_outcomes:  # authored native content travels as its family's route says
         if root is not None:
             for condition, name in (
                 (Transfer.A4 in outcome.transfers, "A4UploadBody"),
@@ -141,7 +145,7 @@ def check(model: Model) -> list[str]:
         return errors
     errors += _control_translations()
     # Every identity a lamp can have must make a whole model.
-    for resolved in outcomes(model):
+    for resolved in resolved_outcomes:
         errors += [error for error in _settings(resolved) if error not in errors]
     return errors
 

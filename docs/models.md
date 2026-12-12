@@ -160,9 +160,13 @@ and you extend it with what you learn. It stays outside the repository.
   layered presets declare a closed `Recipe` (`Music(recipe=Recipe.RGBIC)`, `layered_recipe=Recipe.RGBIC`) rather than
   pre-building factory values; `resolve()` builds them for the resolved light count alongside any fixed `music.modes`.
 - **Music variations:** `Music.rgbic.scaled_piano` selects the count-dependent piano key and speed behaviour, and
-  `scaled_day_and_night` selects its count, speed and speed limit. `Music.recipe_overrides`
-  changes a generated mode's selector or classic colour options; selectors declared in `Music.modes` also override recipe
-  selectors, with `recipe_overrides` taking precedence. A declaration duplicating a recipe mode must otherwise match it,
+  `scaled_day_and_night` selects its count, speed and speed limit. `Music.mode_overrides` changes a selected mode's
+  code, without adding modes or requiring a recipe or physical light count. Membership and ordering remain in
+  `Music.modes`, so an independent rule can own the roster. Overrides must target the resolved fixed/generated roster,
+  whose slugs and composed codes must be unique. Classic colour overrides remain limited to generated inline-colour
+  modes; fixed modes accept code overrides only. Selectors declared in `Music.modes` also override recipe selectors,
+  with an explicit `mode_overrides` code taking precedence and a colour-only override retaining the inferred code.
+  A declaration duplicating a recipe mode must otherwise match it,
   and unchanged standard modes must be the shared `STANDARD_MUSIC_MODES` objects. `MusicMode.palette_range` gives a
   companion mode's editable colour limits;
   its preset, runtime, effects compiler and Studio all use them. A mode's slug names the effect independently of a

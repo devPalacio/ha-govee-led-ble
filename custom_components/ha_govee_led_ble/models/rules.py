@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, get_args, get_type_hints
 from ..protocol.advertisement import ProtocolId
 from .geometry import Recipe
 from .layered_presets import rgbic_layered_presets
-from .music import RGBIC_SLUGS, rgbic_music
+from .music import RGBIC_SLUGS, Music, rgbic_music
 from .versions import Version, parse
 
 if TYPE_CHECKING:
@@ -201,31 +201,52 @@ def any_identity(model: Model) -> Model:
     )
 
 
-def build(model: Model) -> Model:
-    """Build light-count-dependent music modes and layered presets from the model's declared recipes."""
-    lights = model.geometry.lights
-    music = model.music
-    if music is not None and music.recipe is Recipe.RGBIC and lights is not None and lights >= 1:
-        unknown = set(music.recipe_overrides) - RGBIC_SLUGS
-        if unknown:
-            raise ValueError(f"unknown RGBIC music mode override: {min(unknown)}")
+def _music(music: Music, lights: int | None) -> Music:
+    generated_slugs: frozenset[str] = frozenset()
+    modes = music.modes
+    if music.recipe is Recipe.RGBIC and lights is not None and lights >= 1:
         selectors = {mode.slug: mode.code for mode in music.modes if mode.slug in RGBIC_SLUGS}
         fixed = tuple(mode for mode in music.modes if mode.slug not in RGBIC_SLUGS)
-        generated = []
-        for recipe_mode in rgbic_music(lights, music.rgbic).modes:
-            mode = recipe_mode
-            override = music.recipe_overrides.get(mode.slug)
-            code = override.code if override is not None and override.code is not None else selectors.get(mode.slug)
-            if code is not None and code != mode.code:
-                mode = replace(mode, code=code)
-            if override is not None and override.colour_modes is not None:
+        generated = rgbic_music(lights, music.rgbic).modes
+        generated_slugs = frozenset(mode.slug for mode in generated)
+        modes = (
+            tuple(
+                replace(mode, code=selectors[mode.slug])
+                if mode.slug in selectors and selectors[mode.slug] != mode.code
+                else mode
+                for mode in generated
+            )
+            + fixed
+        )
+    unknown = set(music.mode_overrides) - {mode.slug for mode in modes}
+    if unknown:
+        raise ValueError(f"unknown music mode override: {min(unknown)}")
+    composed = []
+    for selected in modes:
+        mode = selected
+        override = music.mode_overrides.get(mode.slug)
+        if override is not None:
+            if override.code is not None and override.code != mode.code:
+                mode = replace(mode, code=override.code)
+            if override.colour_modes is not None:
+                if mode.slug not in generated_slugs:
+                    raise ValueError(f"fixed music mode {mode.slug} permits code overrides only")
                 if mode.preset is not None:
                     raise ValueError(f"music mode {mode.slug} has no inline colour")
                 mode = replace(
                     mode, colour_modes=override.colour_modes, default_colour_mode=override.default_colour_mode
                 )
-            generated.append(mode)
-        music = replace(music, modes=(*generated, *fixed))
+        composed.append(mode)
+    if len({mode.slug for mode in composed}) != len(composed) or len({mode.code for mode in composed}) != len(composed):
+        raise ValueError("music mode slugs and codes must be unique")
+    resolved = tuple(composed)
+    return music if resolved == music.modes else replace(music, modes=resolved)
+
+
+def build(model: Model) -> Model:
+    """Compose music modes and build light-count-dependent presets from the declared recipes."""
+    lights = model.geometry.lights
+    music = None if model.music is None else _music(model.music, lights)
     layered = model.layered_presets
     if model.layered_recipe is Recipe.RGBIC and lights is not None and lights >= 1:
         layered = rgbic_layered_presets(lights)

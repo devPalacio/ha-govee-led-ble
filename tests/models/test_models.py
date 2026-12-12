@@ -10,7 +10,7 @@ from homeassistant.util.yaml import load_yaml_dict
 from kaitaistruct import KaitaiStructError
 
 from custom_components.ha_govee_led_ble import _LEGACY_SUFFIXES, _PART_SUFFIXES
-from custom_components.ha_govee_led_ble.effects.compiler import compile_content
+from custom_components.ha_govee_led_ble.effects.compiler import compile_content, reported_signatures
 from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content
 from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content
 from custom_components.ha_govee_led_ble.effects.templates import music_template
@@ -61,6 +61,7 @@ from custom_components.ha_govee_led_ble.protocol.frame import RefusedFrameError,
 from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX, BulkAssembly, xor_checksum
 from custom_components.ha_govee_led_ble.protocol.writers import (
     bulk_status,
+    early_commands,
     effect_bodies,
     paired_colour,
     power_on,
@@ -87,7 +88,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     settings,
 )
 from tests.fake_lamp import bulk_frames
-from tests.lamps import HPAGES, PAIRED_MUSIC, PARTS
+from tests.lamps import HPAGES, HVIDEO, PAIRED_MUSIC, PARTS
 from tests.models.check import _bar_colour_settings, _recipes, _settings, check
 
 MODELS = list(registry.MODELS.values())
@@ -818,7 +819,7 @@ def test_recipe_checker_accepts_identity_selected_standard_codes_with_scaled_com
             recipe=Recipe.RGBIC,
             modes=standard,
             rgbic=RgbicMusicOptions(scaled_piano=True),
-            recipe_overrides={"piano_keys": MusicModeOverride(code=0x07)},
+            mode_overrides={"piano_keys": MusicModeOverride(code=0x07)},
         ),
     )
     assert _recipes(model) == []
@@ -826,6 +827,93 @@ def test_recipe_checker_accepts_identity_selected_standard_codes_with_scaled_com
     assert resolved.music is not None
     assert [mode.code for mode in resolved.music.modes[:4]] == [0x10, 0x11, 0x12, 0x13]
     assert next(mode for mode in resolved.music.modes if mode.slug == "piano_keys").code == 0x07
+
+
+@pytest.mark.parametrize("reverse_rules", [False, True])
+@pytest.mark.parametrize(
+    ("protocol", "firmware", "expanded", "codes", "selector"),
+    [
+        ((1, 1), "1.07.99", False, (0, 2), 0x0C),
+        ((1, 1), "1.08.00", True, (0, 2), 0x0C),
+        ((2, 1), "1.07.99", False, (5, 6), 0x13),
+        ((2, 1), "1.08.00", True, (5, 6), 0x13),
+        (None, "1.07.99", True, (5, 6), 0x13),
+        ((99, 1), "1.07.99", False, (5, 6), 0x13),
+    ],
+)
+def test_fixed_music_roster_and_selector_rules_compose_without_a_recipe(
+    reverse_rules: bool,
+    protocol: tuple[int, int] | None,
+    firmware: str,
+    expanded: bool,
+    codes: tuple[int, ...],
+    selector: int,
+) -> None:
+    base = (STANDARD_MUSIC_MODES[0], STANDARD_MUSIC_MODES[3])
+    companions = (MusicMode("companion", 3),)
+    protocols = frozenset({ProtocolId(1, 1), ProtocolId(2, 1)})
+    old_codes = {mode.slug: MusicModeOverride(code=code) for mode, code in zip(base, (0, 2), strict=True)}
+    selector_rule = Rule(
+        "selector and base codes by protocol",
+        cases=(
+            Case(
+                (When(protocol_ids=frozenset({ProtocolId(1, 1)})),),
+                {
+                    "commands.writers.music_selector": early_commands.music_selector,
+                    "music.mode_overrides": old_codes,
+                },
+            ),
+        ),
+        otherwise={
+            "commands.writers.music_selector": standard_commands.music_selector,
+            "music.mode_overrides": {},
+        },
+    )
+    roster_rule = Rule(
+        "companion roster by firmware or absent protocol",
+        cases=(
+            Case((When("1.08.00"),), {"music.modes": (*base, *companions)}),
+            Case((When(protocol_ids=protocols),), {"music.modes": base}),
+        ),
+        otherwise={"music.modes": (*base, *companions)},
+    )
+    rules = (selector_rule, roster_rule)
+    model = replace(
+        HVIDEO,
+        protocol_ids=protocols,
+        status=replace(
+            HVIDEO.status,
+            connect=tuple(
+                step for step in HVIDEO.status.connect if step.read not in {Read.WIFI_FIRMWARE, Read.WIFI_HARDWARE}
+            ),
+        ),
+        music=Music(),
+        rules=tuple(reversed(rules)) if reverse_rules else rules,
+    )
+    assert model.geometry.lights is None
+    assert check(model) == [], "\n".join(check(model))
+    resolved = resolve(model, firmware, "1.00.03", protocol)
+    assert resolved.music is not None
+    assert tuple(mode.code for mode in resolved.music.modes[:2]) == codes
+    assert tuple(mode.slug for mode in resolved.music.modes) == tuple(
+        mode.slug for mode in (*base, *companions) if expanded or mode in base
+    )
+    for mode, code in zip(base, codes, strict=True):
+        intent = MusicIntent(mode.slug, power_on=False)
+        assert frames(resolved, intent)[-1][:4] == bytes((0x33, 0x05, selector, code))
+        compiled = compile_content(resolved, {"kind": "music", "mode": mode.slug, "sensitivity": 50})
+        assert compiled.mode == ("music", code)
+        assert reported_signatures(resolved, compiled.mode) == {compiled.signature}
+        assert compiled.signature not in reported_signatures(resolved, ("music", 255))
+    if expanded:
+        assert frames(resolved, MusicIntent("companion", power_on=False))[-1][3] == 3
+    else:
+        with pytest.raises(ValueError, match="companion"):
+            frames(resolved, MusicIntent("companion", power_on=False))
+    assert resolve(model, firmware, "1.00.03", protocol) == resolved
+    reordered = resolve(replace(model, rules=tuple(reversed(model.rules))), firmware, "1.00.03", protocol)
+    assert replace(resolved, rules=()) == replace(reordered, rules=())
+    assert frames(resolved, MusicIntent("energetic")) == frames(reordered, MusicIntent("energetic"))
 
 
 def test_geometry_and_recipe_invariants_are_flagged() -> None:

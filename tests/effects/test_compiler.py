@@ -490,7 +490,7 @@ def test_recipe_music_can_select_count_dependent_defaults_without_changing_other
     strip = replace(
         HRGBIC,
         geometry=Geometry(SectionLayout(2, 100), lights=20),
-        music=Music(recipe=Recipe.RGBIC, rgbic=options, recipe_overrides={"piano_keys": MusicModeOverride(code=0x07)}),
+        music=Music(recipe=Recipe.RGBIC, rgbic=options, mode_overrides={"piano_keys": MusicModeOverride(code=0x07)}),
     )
     for count, keys, speed, off_min, off_max, segments, day_speed in (
         (20, 15, 10, 5, 7, 10, 10),
@@ -516,7 +516,7 @@ def test_recipe_music_can_select_count_dependent_defaults_without_changing_other
 
 def test_recipe_can_give_a_standard_mode_fixed_colour_without_changing_other_models() -> None:
     override = MusicModeOverride(colour_modes=("auto", "specified"), default_colour_mode="auto")
-    model = replace(HRGBIC, music=Music(recipe=Recipe.RGBIC, recipe_overrides={"energetic": override}))
+    model = replace(HRGBIC, music=Music(recipe=Recipe.RGBIC, mode_overrides={"energetic": override}))
     model = resolve(model, "1.06.00", "1.00.03")
     content = {**music_template(model, "energetic"), "colour": [1, 2, 3]}
     assert projection.catalogue(model)["music"]["settings"]["energetic"]["colour"] is True
@@ -540,7 +540,7 @@ def test_recipe_combines_identity_selectors_and_per_mode_overrides_across_rebuil
     music = Music(
         recipe=Recipe.RGBIC,
         rgbic=RgbicMusicOptions(scaled_piano=True),
-        recipe_overrides={
+        mode_overrides={
             "energetic": MusicModeOverride(colour_modes=("auto", "specified"), default_colour_mode="auto"),
             "piano_keys": MusicModeOverride(code=0x07),
         },
@@ -568,29 +568,64 @@ def test_recipe_combines_identity_selectors_and_per_mode_overrides_across_rebuil
     assert resized.music is not None
     assert next(mode for mode in resized.music.modes if mode.slug == "energetic").code == 0x03
     assert b"\x00\x0a\x23\x01\x05" in b"".join(frames(resized, MusicIntent("piano_keys")))
-    explicit = replace(
-        model.music, recipe_overrides={**model.music.recipe_overrides, "rhythm": MusicModeOverride(code=0x03)}
-    )
+    explicit = replace(model.music, mode_overrides={**model.music.mode_overrides, "rhythm": MusicModeOverride(code=0)})
     overridden = build(replace(model, music=explicit))
     assert overridden.music is not None
-    assert next(mode for mode in overridden.music.modes if mode.slug == "rhythm").code == 0x03
+    assert next(mode for mode in overridden.music.modes if mode.slug == "rhythm").code == 0
 
 
 def test_recipe_rejects_invalid_mode_overrides() -> None:
-    with pytest.raises(ValueError, match="unknown RGBIC music mode"):
-        build(replace(HRGBIC, music=Music(recipe=Recipe.RGBIC, recipe_overrides={"typo": MusicModeOverride(code=7)})))
+    with pytest.raises(ValueError, match="unknown music mode"):
+        build(replace(HRGBIC, music=Music(recipe=Recipe.RGBIC, mode_overrides={"typo": MusicModeOverride(code=7)})))
     with pytest.raises(ValueError, match="no inline colour"):
         build(
             replace(
                 HRGBIC,
                 music=Music(
                     recipe=Recipe.RGBIC,
-                    recipe_overrides={"piano_keys": MusicModeOverride(colour_modes=("auto",))},
+                    mode_overrides={"piano_keys": MusicModeOverride(colour_modes=("auto",))},
                 ),
             )
         )
     with pytest.raises(ValueError, match="default music colour mode"):
         MusicModeOverride(colour_modes=("auto",), default_colour_mode="specified")
+    fixed = replace(
+        MODEL,
+        music=Music(modes=STANDARD_MUSIC_MODES),
+        geometry=Geometry(sections=MODEL.segments),
+    )
+    assert fixed.music is not None
+    remapped = build(
+        replace(
+            fixed,
+            music=replace(
+                fixed.music,
+                mode_overrides={"rhythm": MusicModeOverride(code=5), "energetic": MusicModeOverride(code=0)},
+            ),
+        )
+    )
+    assert remapped.music is not None
+    assert tuple(mode.code for mode in remapped.music.modes) == (0, 5, 4, 6)
+    assert all(
+        mode is standard for mode, standard in zip(remapped.music.modes[2:], STANDARD_MUSIC_MODES[2:], strict=True)
+    )
+    assert build(remapped) is remapped
+    for mode_overrides, message in (
+        ({"absent": MusicModeOverride(code=0)}, "unknown music mode"),
+        ({"energetic": MusicModeOverride(code=3)}, "slugs and codes must be unique"),
+        ({"energetic": MusicModeOverride(colour_modes=("auto",))}, "code overrides only"),
+    ):
+        invalid = replace(fixed, music=replace(fixed.music, mode_overrides=mode_overrides))
+        with pytest.raises(ValueError, match=message):
+            build(invalid)
+        assert any(message in error for error in check(invalid))
+    collision = replace(
+        HRGBIC,
+        music=Music(recipe=Recipe.RGBIC, mode_overrides={"piano_keys": MusicModeOverride(code=3)}),
+    )
+    with pytest.raises(ValueError, match="slugs and codes must be unique"):
+        build(collision)
+    assert any("slugs and codes must be unique" in error for error in check(collision))
 
 
 @pytest.mark.parametrize(("lights", "speed"), [(20, 10), (30, 10), (31, 35)])

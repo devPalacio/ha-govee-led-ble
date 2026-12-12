@@ -135,7 +135,7 @@ class Music:
     sensitivity_max: int = 99
     sensitivity_default: int | None = None  # what a mode starts with when none is asked for; None: the maximum
     rgbic: RgbicMusicOptions = field(default_factory=RgbicMusicOptions)
-    recipe_overrides: Mapping[str, MusicModeOverride] = field(default_factory=dict)
+    mode_overrides: Mapping[str, MusicModeOverride] = field(default_factory=dict)
     body_format: Literal["standard", "compact"] = "standard"
 
     @property
