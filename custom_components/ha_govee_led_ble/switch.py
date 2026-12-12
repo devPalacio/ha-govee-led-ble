@@ -30,9 +30,10 @@ async def async_setup_entry(
                 if (
                     spec := next(
                         (
-                            spec
+                            candidate
                             for model in models
-                            if control in model.controls and isinstance(spec := model.control_spec(control), SwitchSpec)
+                            if control in model.controls
+                            and isinstance(candidate := model.control_spec(control), SwitchSpec)
                         ),
                         None,
                     )
@@ -52,7 +53,8 @@ class GoveeSwitch(GoveeEntity, SwitchEntity):
         self._control = control
         self._register = spec.register
         self._attr_translation_key = control.value
-        self._attr_unique_id = f"{self.addr}_{control.value}"
+        suffix = "power_off_memory" if control is Control.POWER_ON_BEHAVIOUR else control.value
+        self._attr_unique_id = f"{self.addr}_{suffix}"
 
     @property
     def available(self) -> bool:

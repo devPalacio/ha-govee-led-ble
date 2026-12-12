@@ -387,13 +387,16 @@ def _advanced(model: Model, content: Mapping[str, Any], diy_code: int | None) ->
     route = model.effects.get(EffectKind.LAYERED)
     if route is None:
         raise EffectError(f"{model.sku} cannot run layered effects")
-    codes = {preset.preset_id for preset in model.layered_presets}
     content_code = content.get("preset_id")
-    if content_code is not None and content_code not in codes:
+    preset = next((p for p in model.layered_presets if p.preset_id == content_code), None)
+    if content_code is not None and preset is None:
         raise EffectError("layered effects need one of the model's preset identifiers")
     if model.segments < 1 and (model.lights is None or model.lights < 1):
         raise EffectError("advanced effects need light geometry")
-    if content_code is not None:
+    scene_code = None if preset is None else preset.scene_code
+    if scene_code is not None:
+        code = scene_code
+    elif content_code is not None:
         if diy_code not in (None, 0, content_code):
             raise EffectError(f"layered preset {content_code} runs only from code {content_code}")
         code = int(content_code)
@@ -402,7 +405,9 @@ def _advanced(model: Model, content: Mapping[str, Any], diy_code: int | None) ->
     layers = content.get("layers")
     if not isinstance(layers, Sequence) or not layers:
         raise EffectError("advanced effects need layers")
-    return intents.LayeredEffect(tuple(scenes.layer_from_content(layer) for layer in layers), code)
+    return intents.LayeredEffect(
+        tuple(scenes.layer_from_content(layer) for layer in layers), code, scene_code is not None
+    )
 
 
 def _scene(model: Model, content: Mapping[str, Any], *, editable: bool) -> intents.Scene:

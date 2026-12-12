@@ -73,6 +73,7 @@ class LayeredPreset:
     name: str
     category: Literal["multi-layered", "advanced"]
     layers: tuple[LayeredLayerSpec, ...]
+    scene_code: int | None = None
 
 
 DEFAULT_BLANK_LAYER = LayeredLayerSpec(

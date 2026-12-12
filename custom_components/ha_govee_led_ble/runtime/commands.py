@@ -16,10 +16,12 @@ from ..models.vocab import (
     IDENTITY_READS,
     Clock,
     ConnectRead,
+    EffectKind,
     Evidence,
     InlineVideoState,
     Model,
     Read,
+    Register,
     Reread,
     SectionLayout,
     VideoSubmode,
@@ -140,10 +142,7 @@ class Commands:
                         )
                         return ok
                     except BaseException as err:
-                        if writes in (None, self._writes):
-                            self.state.withdraw(generations)  # nothing reached the device
-                        elif isinstance(err, asyncio.CancelledError) and isinstance(intent, intents.SetLightCount):
-                            await self.link.release()  # the lamp may have applied the count before cancellation
+                        await self._failed_submission(intent, writes, generations, err)
                         raise
                 else:
                     self.state.withdraw(generations)
@@ -151,6 +150,22 @@ class Commands:
             if self._latest.get(key) is token:
                 del self._latest[key]
         return False
+
+    async def _failed_submission(
+        self, intent: Intent, writes: int | None, generations: dict[FieldKey, int], error: BaseException
+    ) -> None:
+        configured = isinstance(intent, intents.SetRegister) and intent.register is Register.CONFIGURED_STRINGS
+        if configured or writes in (None, self._writes):
+            self.state.withdraw(generations)
+        if writes is not None and (
+            configured
+            or (
+                writes != self._writes
+                and isinstance(error, asyncio.CancelledError)
+                and isinstance(intent, intents.SetLightCount)
+            )
+        ):
+            await self.link.release()  # the next geometry-dependent write must reread the count
 
     def _request(self, m: Model, values: Mapping[FieldKey, object]) -> dict[FieldKey, int]:
         guarded: set[FieldKey] = {key for key in values if isinstance(key, tuple) and key[0] == "part"}
@@ -521,9 +536,16 @@ class Commands:
                 self.state.confirm(generations)
             return acknowledged
         confirmed = await self._confirm(m, evidence, generations, expected)
+        if evidence is Read.CONFIGURED_STRINGS:
+            await self._refresh_configured_segments(confirmed)
         if ack_each and not confirmed and self.link.connected:
             await self._cancel_light_count(m)
         return confirmed
+
+    async def _refresh_configured_segments(self, confirmed: bool) -> None:
+        if not confirmed:
+            raise UnansweredError("the lamp did not confirm the configured strings")
+        await self.read(self._queries(self.identity.current, Read.SEGMENTS), once=True)
 
     async def _prepare_step(
         self, m: Model, intent: Intent, frames: list[bytes], values: Mapping[FieldKey, object]
@@ -544,7 +566,10 @@ class Commands:
         self, m: Model, intent: Intent, frames: list[bytes], *, ack_each: bool
     ) -> list[Ack | Reply | None]:
         if not isinstance(intent, intents.SwapParts):
-            return await self._send(frames, m.pacing.reply, ack_each=ack_each)
+            template_ack = (
+                isinstance(intent, intents.LayeredEffect) and m.effects[EffectKind.LAYERED].layered_ack_prefix
+            )
+            return await self._send(frames, m.pacing.reply, ack_each=ack_each, template_ack=template_ack)
         self.state.invalidate_appearance()
         try:
             return await self._send(frames, m.pacing.reply, ack_each=ack_each)
@@ -606,6 +631,7 @@ class Commands:
         wait: float,
         *,
         ack_each: bool = False,
+        template_ack: bool = False,
         required: frozenset[FieldKey] = frozenset(),
     ) -> list[Ack | Reply | None]:
         """Write frames in order, each waiting up to `wait` seconds for its own reply, registered before the write.
@@ -632,6 +658,8 @@ class Commands:
                             event = await waiter
                     except TimeoutError:
                         pass
+                if template_ack and key == ("ack", A3_PREFIX, 2) and isinstance(event, Ack):
+                    event = Ack(event.key, event.template_ok is True)
                 if required and isinstance(event, Reply) and not required <= event.fields.keys():
                     event = None  # a combined reply without everything asked of it
                 if _answered(event):

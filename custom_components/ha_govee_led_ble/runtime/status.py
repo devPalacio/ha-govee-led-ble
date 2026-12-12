@@ -45,6 +45,7 @@ REPORT = "report"  # the first part of a ReplyKey for what the lamp sends unaske
 class Ack:
     key: ReplyKey
     ok: bool
+    template_ok: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
     if notify.header == REPORT_PREFIX:
         return Reply((REPORT, int(body.report)), _report(model, body))
     if notify.header != QUERY_PREFIX:
-        return Ack(("ack", notify.header, body.opcode), bool(body.is_success))
+        return Ack(("ack", notify.header, body.opcode), bool(body.is_success), getattr(body, "template_success", None))
     return _decode_query(model, body)
 
 

@@ -32,6 +32,9 @@ Migration from master is deferred and no model carries any of it: see [migration
   and a server SKU list, and keeps it across restarts. We keep it only in memory, so a lamp that advertises no
   flag and declares no version 1 or 2 marker connects as plaintext until it advertises the flag again.
 - **There is no scene catalogue refresh tool.**
+- **H7020 uses the bundled stock-scene bodies unchanged at either string count.** The earlier integration fitted
+  some layered scenes to the installed geometry or refused them without a measured layout. The reference sends the
+  prepared body unchanged; count-specific catalogue variants and scene sound options remain unverified.
 - **A model master never shipped fails `test_every_model_has_a_baseline`** in `tests/models/test_baseline.py`
   until the baseline is retired.
 - **A push to `rebuild` does not start CI.** `validate.yml` runs automatically on pushes to `master` and PRs

@@ -28,7 +28,7 @@ seq:
         'command_op::gradual': flag_cmd
         'command_op::gradual_early': flag_cmd
         'command_op::current_limit': flag_cmd
-        'command_op::configured_strings': configured_strings_cmd
+        'command_op::configured_strings': configured_strings_cmd(9)
   - id: checksum
     type: u1
 enums:
@@ -66,12 +66,15 @@ enums:
     0x02: brightness
 types:
   configured_strings_cmd:
+    params:
+      - id: maximum
+        type: u1
     seq:
       - id: count
         type: u1
         valid:
           min: 1
-          max: 9
+          max: maximum
       - id: padding
         contents: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   power_cmd:

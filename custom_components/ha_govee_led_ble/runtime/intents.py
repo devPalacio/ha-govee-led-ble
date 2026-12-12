@@ -31,7 +31,7 @@ from ..models.vocab import (
     VideoSubmode,
     part_mask_bits,
 )
-from ..protocol.converters import KELVIN_DIRECT_RGB, PERCENT_MAX, Rgb
+from ..protocol.converters import PERCENT_MAX, Rgb
 from ..protocol.frame import guard
 from ..protocol.transport import Transfer, fragment_a3, fragment_a4
 from ..protocol.writers import (
@@ -270,6 +270,7 @@ class LayeredEffect:
 
     layers: tuple[effect_bodies.Layer, ...]
     code: int
+    scene: bool = False
 
 
 @dataclass(frozen=True)
@@ -392,7 +393,7 @@ def leaves(m: Model, intent: Intent) -> tuple[str, int | None] | None:
     route = m.effects.get(kind) if kind is not None else None
     if route is None or not isinstance(intent, PaintDiy | PaletteDiy | LayeredEffect | NativeEffect):
         return None
-    return route.start.value, _start_code(m, route, intent)
+    return _start_mode(route, intent).value, _start_code(m, route, intent)
 
 
 def resumed(
@@ -825,11 +826,21 @@ def _transferred(m: Model, kind: EffectKind, transfer: Transfer) -> EffectRoute:
 
 def _start(m: Model, route: EffectRoute, intent: PaintDiy | PaletteDiy | LayeredEffect | NativeEffect) -> bytes:
     code = _start_code(m, route, intent)
-    return standard_commands.diy_selector(code) if route.start is Start.DIY else standard_commands.scene_selector(code)
+    return (
+        standard_commands.diy_selector(code)
+        if _start_mode(route, intent) is Start.DIY
+        else standard_commands.scene_selector(code)
+    )
+
+
+def _start_mode(route: EffectRoute, intent: PaintDiy | PaletteDiy | LayeredEffect | NativeEffect) -> Start:
+    return Start.SCENE if isinstance(intent, LayeredEffect) and intent.scene else route.start
 
 
 def _start_code(m: Model, route: EffectRoute, intent: PaintDiy | PaletteDiy | LayeredEffect | NativeEffect) -> int:
     """The route's fixed code, else the one selector a lamp runs every uploaded layered scene through, else its own."""
+    if isinstance(intent, LayeredEffect) and intent.scene:
+        return intent.code
     if route.fixed_code is not None:
         return route.fixed_code
     selectors = m.scenes.type_selectors if m.scenes is not None and isinstance(intent, LayeredEffect) else {}
@@ -872,7 +883,7 @@ def _swap_parts(m: Model) -> bytes:
 def _kelvin(m: Model, segments: tuple[int, ...], kelvin: int) -> bytes:
     value, preview = m.commands.kelvin(kelvin)
     mask = m.commands.mask(kelvin_segments(m, segments), m.segments)
-    return m.commands.writers.static_colour(KELVIN_DIRECT_RGB, value, preview, mask)
+    return m.commands.writers.static_colour(m.commands.kelvin_direct_rgb, value, preview, mask)
 
 
 def _scene(m: Model, key: str, speed_option: int | None = None, body: bytes | None = None) -> list[bytes]:

@@ -31,6 +31,7 @@ from custom_components.ha_govee_led_ble.effects.content import (
 from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
 from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import (
+    Control,
     IdentityValue,
     Model,
     Read,
@@ -347,7 +348,23 @@ H6076_COMBINED_STATUS = (
     "master used standalone status queries on protocol 2/1; the reachable reference screen requests domains A5 and A3 "
     "together. Base records are parsed only if present, and hardware responses remain unverified"
 )
+H7020_KELVIN = "The reference writes black direct RGB alongside the Kelvin companion and permits 2000..9000 K."
+H7020_STOCK_GEOMETRY = (
+    "The reference uploads catalogue layers without fitting them to the configured strings. "
+    "Master refuses an unqualified count and refits layers at the qualified count."
+)
+H7020_SAVED_SPIN = "The reference starts saved Spin through scene 508; master starts it through the DIY slot."
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
+    ("H7020", "pact", "color_temp.", "differs", H7020_KELVIN),
+    ("H7020", "pact", "geometry.strings1.color_temp.", "differs", H7020_KELVIN),
+    ("H7020", "pact", "geometry.strings2.color_temp.", "differs", H7020_KELVIN),
+    ("H7020", "pact", "geometry.strings1.scene.nebula", "differs", H7020_STOCK_GEOMETRY),
+    ("H7020", "pact", "scene.dreamland", "extra", H7020_STOCK_GEOMETRY),
+    ("H7020", "pact", "scene.nebula", "extra", H7020_STOCK_GEOMETRY),
+    ("H7020", "pact", "scene.twilight", "extra", H7020_STOCK_GEOMETRY),
+    ("H7020", "pact", "effect.advanced.template:native-diy:17", "differs", H7020_SAVED_SPIN),
+    ("H7020", "pact", "geometry.strings1.effect.advanced.template:native-diy:17", "differs", H7020_SAVED_SPIN),
+    ("H7020", "pact", "geometry.strings2.effect.advanced.template:native-diy:17", "differs", H7020_SAVED_SPIN),
     ("H600A", "unidentified", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
     ("H601C", "unidentified", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
     ("H6020", "unidentified", "color_temp.below_min", "differs", H6020_LIVE_KELVIN_RANGE),
@@ -578,7 +595,14 @@ def _ungraded(name: str) -> str | None:
 
 
 def _geometry_target(model: Model, name: str, args: dict[str, Any]) -> tuple[Model, str]:
-    """Resolve `geometry.ic<N>.<inner>` records against the model's installed light count."""
+    """Resolve geometry records against their installed light count or configured strings."""
+    geometry = args.get("geometry", {})
+    if name.startswith("geometry.strings") and "strings" in geometry:
+        if model.geometry.configured_strings is None or Control.CONFIGURED_STRINGS not in model.controls:
+            raise ValueError(f"{model.sku} has no configured strings")
+        return resolve(replace(model, rules=()), None, None, configured_strings=geometry["strings"]), name.split(
+            ".", 2
+        )[2]
     if name.startswith("geometry.ic") and "ic_count" in args.get("geometry", {}):
         if not isinstance(model.geometry.sections, SectionLayout):
             raise ValueError(f"{model.sku} has no section layout")
@@ -639,7 +663,11 @@ def _inputs(sku: str, label: str) -> dict[str, Any]:
 def _missing_required(sku: str, label: str) -> list[IdentityValue]:
     """The values setup waits for that the identity lacks (protocol ID and light count come from the record itself)."""
     inputs = _inputs(sku, label)
-    needs = required(MODELS[sku]) - {IdentityValue.PROTOCOL_ID, IdentityValue.PHYSICAL_IC_COUNT}
+    needs = required(MODELS[sku]) - {
+        IdentityValue.PROTOCOL_ID,
+        IdentityValue.PHYSICAL_IC_COUNT,
+        IdentityValue.CONFIGURED_STRINGS,
+    }
     return [value for value in sorted(needs) if inputs[value.value] is None]
 
 
@@ -689,8 +717,8 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
     family, _, rest = name.partition(".")
     kind = rest.split(".")[0]
     match family, kind:
-        case "boolean", "gradual":
-            register = Register.GRADUAL
+        case "boolean", "gradual" | "power_off_memory":
+            register = Register.GRADUAL if kind == "gradual" else Register.POWER_ON_BEHAVIOUR
             return Query(register.read) if rest.endswith(".query") else SetRegister(register, int(args["on"]))
         case "boolean", _:
             if rest.endswith(".query"):
@@ -698,6 +726,8 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
             return PartPower(args["control"].removesuffix("_enabled"), args["on"])
         case "power_on_behaviour", "query":
             return Query(Read.POWER_ON_BEHAVIOUR)
+        case "installation", "configured_strings":
+            return SetRegister(Register.CONFIGURED_STRINGS, args["count"])
         case "power", _:
             return Power(args["on"])
         case "brightness", _:

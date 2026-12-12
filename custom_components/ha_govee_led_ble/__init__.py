@@ -232,6 +232,8 @@ def _cleanup_legacy_entities(hass: HomeAssistant, entry: ConfigEntry, model: Mod
     widest = any_identity(model)
     unused = tuple(f"_{control.value}" for control in Control if control not in widest.controls)
     live = {f"_{part.key}_enabled" for part in widest.parts}  # a part's switch, whose old name it keeps
+    if Control.POWER_ON_BEHAVIOUR in widest.controls and widest.commands.boolean_power_on:
+        live.add("_power_off_memory")
     retired = tuple(suffix for suffix in (*_LEGACY_SUFFIXES, *_PART_SUFFIXES, *unused) if suffix not in live)
     registry = er.async_get(hass)
     for row in er.async_entries_for_config_entry(registry, entry.entry_id):

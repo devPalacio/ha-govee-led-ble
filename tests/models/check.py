@@ -443,6 +443,20 @@ def _paired_colour_confirmation(model: Model) -> list[str]:
     ]
 
 
+def _section_source(model: Model) -> list[str]:
+    if model.geometry.configured_strings is None:
+        return (
+            ["segments from installed lights need the installed light count as a required connect read"]
+            if IdentityValue.PHYSICAL_IC_COUNT not in required(model)
+            else []
+        )
+    return (
+        ["segments from configured strings need the configured strings as a required connect read"]
+        if IdentityValue.CONFIGURED_STRINGS not in required(model)
+        else []
+    )
+
+
 def _settings(model: Model) -> list[str]:
     errors: list[str] = []
     bar_colour_errors = _bar_colour_settings(model)
@@ -495,8 +509,8 @@ def _settings(model: Model) -> list[str]:
     errors.extend(bar_colour_errors)
     if Read.SEGMENTS in model.status.reads and (model.status.segment_group_size or 0) < 1:
         errors.append("segment pages need a positive group size")
-    if isinstance(model.geometry.sections, SectionLayout) and IdentityValue.PHYSICAL_IC_COUNT not in required(model):
-        errors.append("segments from installed lights need the installed light count as a required connect read")
+    if isinstance(model.geometry.sections, SectionLayout):
+        errors.extend(_section_source(model))
     if model.dreamview is not None and model.dreamview.max_members < 1:
         errors.append("DreamView needs a positive member limit")
     # Axes are checked under every rule outcome: a rule may give a capability and the axis it needs together.

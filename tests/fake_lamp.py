@@ -141,7 +141,9 @@ def lamp_for(sku: str) -> Speaks:
     hardware = b"3.02.01" if video else b"3.08.01" if protocol_id == (3, 1) else b"1.00.05"
     sections = model.geometry.sections
     lights = (
-        model.lights or sections.max_sections * sections.per_section if isinstance(sections, SectionLayout) else None
+        model.lights or sections.max_sections * sections.per_section
+        if isinstance(sections, SectionLayout) and model.geometry.configured_strings is None
+        else None
     )
     resolved = resolve(
         model,
@@ -183,6 +185,7 @@ class Lamp:
             else speaks.model.segments
         )
         self.segments: list[tuple[int, tuple[int, ...]]] = [(100, WHITE)] * count
+        self.configured_strings = layout.maximum if (layout := speaks.model.geometry.configured_strings) else None
         self.versions = {Domain.firmware: speaks.firmware, Domain.hardware: HARDWARE_PREFIX + speaks.hardware}
         if speaks.wifi is not None:
             self.versions |= {Domain.wifi_firmware: speaks.wifi[0], Domain.wifi_hardware: speaks.wifi[1]}
@@ -218,7 +221,7 @@ class Lamp:
         }
         self.bulk_mode_misses = 0
         self.bulk_omissions: dict[int, int] = {}
-        self.bulk_settings = {0x41: bytes([2, 0])}
+        self.bulk_settings = {0x41: b"\x00" if speaks.model.commands.boolean_power_on else bytes([2, 0])}
         self.report_parts_in_bulk = False
         self.parts = [True] * (
             len(speaks.model.parts) if speaks.part_count is None else speaks.part_count
@@ -264,7 +267,19 @@ class Lamp:
                 self._handle_light_count(client, write.body.body)
                 return
             if _named(write.body.opcode) == "power_on_behaviour":
-                self.bulk_settings[0x41] = bytes([2, int(write.body.body.state)])
+                value = write.body.body
+                self.bulk_settings[0x41] = (
+                    bytes([value.enabled])
+                    if self.speaks.model.commands.boolean_power_on
+                    else bytes([2, int(value.state)])
+                )
+            elif _named(write.body.opcode) == "configured_strings":
+                if not self.ignore_writes:
+                    self.configured_strings = write.body.body.count
+                    layout = self.speaks.model.geometry.configured_strings
+                    assert layout is not None
+                    count = write.body.body.count * layout.per_string
+                    self.segments = (self.segments + [(100, WHITE)] * count)[:count]
             else:
                 self._apply(write.body, data)
             if _named(write.body.opcode) == "swap" and not self.swap_ack:
@@ -458,6 +473,8 @@ class Lamp:
             return frame(QUERY_PREFIX, domain, self.current_limit)
         if domain == Domain.power_on_behaviour:
             return frame(QUERY_PREFIX, domain, self.bulk_settings[0x41])
+        if domain == Domain.configured_strings and self.configured_strings is not None:
+            return frame(QUERY_PREFIX, domain, self.configured_strings)
         if domain == _DISPLAY_SETTING:
             payload = AUTO_GAINS + self.white_balance if group == WHITE_BALANCE else self.blank_screen
             return frame(QUERY_PREFIX, domain, group, len(payload), payload)

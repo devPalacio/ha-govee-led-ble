@@ -121,9 +121,10 @@ and you extend it with what you learn. It stays outside the repository.
   all part flags under the device lock, refuses unknown masks and confirms every flag afterwards.
   A relative swap writer exposes the `swap_light_bars` service; it is sent once, invalidates the remembered appearance
   and refreshes it even when the acknowledgement is missing.
-- **Geometry and recipes:** `Model.geometry` holds `Geometry(sections, lights, fit_layered)`, where `sections` is a
-  fixed count or a `SectionLayout` derived from the lamp's reported lights, `lights` is the nominal physical light
-  count, and `fit_layered` fits authored layered uploads to the resolved light count. Light-dependent music modes and
+- **Geometry and recipes:** `Model.geometry` holds `Geometry(sections, lights, fit_layered, configured_strings)`, where
+  `sections` is a fixed count or a `SectionLayout` resolved from the installed light count or configured strings times
+  lights per string. `lights` is the nominal physical light count, and `fit_layered` fits authored layered uploads to
+  the resolved light count. Light-dependent music modes and
   layered presets declare a closed `Recipe` (`Music(recipe=Recipe.RGBIC)`, `layered_recipe=Recipe.RGBIC`) rather than
   pre-building factory values; `resolve()` builds them for the resolved light count alongside any fixed `music.modes`.
 - **Music variations:** `Music.rgbic.scaled_piano` selects the count-dependent piano key and speed behaviour, and

@@ -4,19 +4,21 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from dataclasses import replace as _replace
 from enum import IntEnum, StrEnum
+from functools import partial
 from types import MappingProxyType
 from typing import Literal, NamedTuple
 
 from ..protocol.advertisement import ProtocolId as _ProtocolId
 from ..protocol.converters import (
+    KELVIN_DIRECT_RGB,
+    brightness_percent,
+    segment_mask_lsb,
+)
+from ..protocol.converters import (
     BrightnessRegister as _BrightnessRegister,
 )
 from ..protocol.converters import (
     KelvinRange as _KelvinRange,
-)
-from ..protocol.converters import (
-    brightness_percent,
-    segment_mask_lsb,
 )
 from ..protocol.transport import Transfer as _Transfer
 from ..protocol.writers import (
@@ -57,9 +59,17 @@ from .authoring import (
 )
 from .catalogue import Scene, scenes
 from .catalogue import SceneType as _SceneType
-from .geometry import Geometry, Recipe, SectionLayout
+from .geometry import ConfiguredStrings, Geometry, Recipe, SectionLayout
 from .layered_presets import DEFAULT_BLANK_LAYER as _DEFAULT_BLANK_LAYER
-from .layered_presets import LayeredPreset
+from .layered_presets import (
+    LayeredAreaSpec,
+    LayeredBrightnessBlock,
+    LayeredDistributionSpec,
+    LayeredLayerSpec,
+    LayeredMovementSpec,
+    LayeredPreset,
+    LayeredSelectionSpec,
+)
 from .layered_presets import rgbic_layered_presets as _rgbic_layered_presets
 from .music import (
     BLUE,
@@ -106,6 +116,7 @@ DEFAULT_BLANK_LAYER = _DEFAULT_BLANK_LAYER
 WHOLE_COLOUR = whole_colour.static_colour
 EARLY_COMMANDS = early_commands
 MUSIC_SELECTOR_0F = standard_commands.music_selector_0f
+MUSIC_SELECTOR_DYNAMIC_RHYTHM = partial(standard_commands.music_selector, dynamic_rhythm=True)
 COLOUR_MODE_1 = standard_queries.colour_mode_1
 COLOUR_SEGMENTS = standard_queries.colour_segments
 EARLY_GRADUAL_QUERY = standard_queries.gradual_early
@@ -178,6 +189,7 @@ class EffectRoute:
     default_code: int | None = field(default=None, kw_only=True)
     fixed_code: int | None = field(default=None, kw_only=True)
     destination_range: tuple[int, int] | None = field(default=None, kw_only=True)
+    layered_ack_prefix: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -504,6 +516,7 @@ class StandardCommands:
     mask: Callable[[Iterable[int], int], int] = segment_mask_lsb
     writers: Writers = Writers()
     boolean_power_on: bool = False
+    kelvin_direct_rgb: Rgb = KELVIN_DIRECT_RGB
 
 
 # What a part's light can take: its colour and Kelvin are its own segments'; its brightness is its own segments'
@@ -862,10 +875,10 @@ def resolve(
     seen = Seen(parse(firmware), parse(hardware), protocol, advertised, parse(wifi_firmware), parse(wifi_hardware))
     resolved = _given(model, [rule.outcome(seen) for rule in model.rules])
     sections = resolved.geometry.sections
-    if (layout := resolved.geometry.configured_strings) is not None and configured_strings is not None:
-        if not 1 <= configured_strings <= layout.maximum:
+    if (strings := resolved.geometry.configured_strings) is not None and configured_strings is not None:
+        if not 1 <= configured_strings <= strings.maximum:
             raise ValueError(f"{model.sku} cannot configure {configured_strings} strings")
-        lights = configured_strings * layout.per_string
+        lights = configured_strings * strings.per_string
     if isinstance(sections, SectionLayout) and lights is not None:
         layout = replace(sections, max_lights=resolved.light_capacity)
         resolved = replace(resolved, geometry=replace(resolved.geometry, sections=layout, lights=lights))
@@ -892,6 +905,7 @@ __all__ = [
     "LAYERED_ROUTE",
     "MUSIC_PALETTE",
     "MUSIC_SELECTOR_0F",
+    "MUSIC_SELECTOR_DYNAMIC_RHYTHM",
     "NATIVE_BODIES",
     "NATIVE_BODY_SUBTYPE",
     "NO_COLOUR",
@@ -922,6 +936,7 @@ __all__ = [
     "Capability",
     "Case",
     "Clock",
+    "ConfiguredStrings",
     "ConnectRead",
     "Control",
     "ControlSpec",
@@ -933,6 +948,13 @@ __all__ = [
     "IdentityValue",
     "InlineVideoState",
     "KelvinRange",
+    "LayeredAreaSpec",
+    "LayeredBrightnessBlock",
+    "LayeredDistributionSpec",
+    "LayeredLayerSpec",
+    "LayeredMovementSpec",
+    "LayeredPreset",
+    "LayeredSelectionSpec",
     "Model",
     "Music",
     "MusicMode",

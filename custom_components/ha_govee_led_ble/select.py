@@ -25,9 +25,9 @@ async def async_setup_entry(
         if (
             spec := next(
                 (
-                    spec
+                    candidate
                     for model in models
-                    if control in model.controls and isinstance(spec := model.control_spec(control), SelectSpec)
+                    if control in model.controls and isinstance(candidate := model.control_spec(control), SelectSpec)
                 ),
                 None,
             )

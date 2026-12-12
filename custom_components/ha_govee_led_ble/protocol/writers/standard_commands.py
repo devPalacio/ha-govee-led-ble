@@ -16,11 +16,11 @@ _VIDEO_TAIL = 10  # zero bytes after a video selector, up to the checksum
 _FLAG_PADDING = 16  # validated zero bytes after the register value, up to the checksum
 
 
-def _frame(opcode: Any, body_type: Any) -> tuple[Any, Any]:
+def _frame(opcode: Any, body_type: Any, *params: int) -> tuple[Any, Any]:
     root = Cmd()
     root.header = bytes((COMMAND_PREFIX,))
     root.opcode = opcode
-    root.body = child(body_type, root)
+    root.body = child(body_type, root, *params)
     return root, root.body
 
 
@@ -71,7 +71,7 @@ def current_limit(value: int) -> bytes:
 
 
 def configured_strings(count: int) -> bytes:
-    root, body = _frame(Cmd.CommandOp.configured_strings, Cmd.ConfiguredStringsCmd)
+    root, body = _frame(Cmd.CommandOp.configured_strings, Cmd.ConfiguredStringsCmd, 9)
     body.count, body.padding = count, bytes(_FLAG_PADDING)
     return serialize_frame(root)
 
@@ -105,12 +105,14 @@ def scene_selector(code: int) -> bytes:
     return serialize_frame(root)
 
 
-def music_selector(mode_id: int, sensitivity: int, *, calm: bool = False, colour: Rgb | None = None) -> bytes:
+def music_selector(
+    mode_id: int, sensitivity: int, *, calm: bool = False, colour: Rgb | None = None, dynamic_rhythm: bool = False
+) -> bytes:
     root, body = _multi(Cmd.MultiSub.music, Selectors.MusicSelector)
     body.mode_id = Selectors.MusicMode(mode_id)
     body.sensitivity = sensitivity
     if body.has_inline_style:
-        body.style = int(calm)
+        body.style = int(not calm) if dynamic_rhythm and body.mode_id == Selectors.MusicMode.rhythm else int(calm)
         body.has_fixed_colour = int(colour is not None)
         if colour is not None:
             body.rgb = rgb_node(body, colour)
