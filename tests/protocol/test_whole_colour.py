@@ -20,6 +20,15 @@ def test_whole_device_colour_preserves_rgb_and_kelvin_fields() -> None:
         whole_colour.static_colour((255, 0, 0), 0, (0, 0, 0), 3)
 
 
+def test_a_companion_kelvin_write_repeats_the_companion_in_the_direct_field() -> None:
+    kelvin, companion = KelvinRange(2000, 9000)(2700)
+    packet = whole_colour.companion_static_colour(KELVIN_DIRECT_RGB, kelvin, companion, 1)
+    assert packet == whole_colour.static_colour(companion, kelvin, companion, 1)
+    assert whole_colour.companion_static_colour((18, 52, 86), 0, (0, 0, 0), 1) == whole_colour.static_colour(
+        (18, 52, 86), 0, (0, 0, 0), 1
+    )
+
+
 def test_a_kelvin_companion_reads_back_as_its_kelvin_within_the_range() -> None:
     kelvin_range = KelvinRange(2000, 6500)
     canonical_kelvin, canonical_companion = kelvin_range(2000)

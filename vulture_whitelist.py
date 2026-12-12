@@ -85,6 +85,7 @@ _.static_sub  # protocol/writers/standard_commands.py
 _.reserved  # protocol/writers/standard_commands.py inline video selector
 _.rgb_preview
 _.is_temperature  # protocol/writers/early_whole_colour.py; generated colour serializer
+_.colour_flag  # protocol/writers/whole_music.py; generated music serializer
 _.unknown_tail
 _.style
 _.dynamic
@@ -140,6 +141,8 @@ segment_mask_pair  # paired colour writer selection, used by test-only models un
 legacy_music  # paired music selector, used by test-only models until migration
 WholeColourLayout.FLAGGED  # standalone reply layout selected by test-only models
 WholeColourLayout.SIGNED_KELVIN  # standalone reply layout selected by test-only models
+companion_static_colour  # whole colour writer selection for models awaiting migration
+single_music_selector  # whole music writer selection for models awaiting migration
 
 # --- Kaitai generated classes and fake clients expose these through their generated/runtime protocols ---
 _._dirty
