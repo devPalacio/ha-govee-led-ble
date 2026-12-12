@@ -51,7 +51,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     frames,
 )
 from custom_components.ha_govee_led_ble.studio import projection
-from tests.lamps import HRGBIC
+from tests.lamps import HRGBIC, PAIRED_MUSIC
 from tests.lamps import HVIDEO as VIDEO_MODEL
 from tests.models.check import check
 
@@ -337,6 +337,54 @@ def test_music_target_defaults_can_be_overridden_by_whole_light_or_automatic() -
     missing_colour = compile_content(MODEL, {"kind": "music", "mode": "rhythm", "sensitivity": 50}).intent
     result = complete(missing_colour, lambda _key: None, lambda _intent: saved)
     assert isinstance(result, MusicIntent) and result.colour is None and result.colour_target is None
+
+
+def test_music_targets_are_mode_and_identity_specific() -> None:
+    model = replace(
+        PAIRED_MUSIC,
+        music=Music(modes=(MusicMode("rhythm", 3, colour_targets={"left": 1}), MusicMode("other", 1))),
+    )
+    base = {"kind": "music", "mode": "rhythm", "sensitivity": 30, "colour": [1, 2, 3]}
+    for content in (
+        {**base, "colour_target": "right"},
+        {**base, "mode": "other", "colour_target": "left"},
+        {**base, "colour": None, "colour_target": "left"},
+    ):
+        with pytest.raises(EffectError):
+            compile_content(model, content)
+    intent = replace(compile_content(model, {**base, "colour_target": "left"}).intent, power_on=False)
+    other_identity = replace(model, music=Music(modes=(MusicMode("rhythm", 3),)))
+    with pytest.raises(ValueError, match="no colour target"):
+        frames(other_identity, intent)
+    with pytest.raises(ValueError, match="fixed colour"):
+        frames(model, MusicIntent("rhythm", colour_target="left", power_on=False))
+
+
+def test_music_target_projection_only_lists_declared_modes() -> None:
+    targeted = projection.catalogue(PAIRED_MUSIC)["music"]["settings"]["rhythm"]
+    assert targeted["colour_targets"] == [{"id": "left", "label": "Left"}, {"id": "right", "label": "Right"}]
+    without_targets = replace(PAIRED_MUSIC, music=Music(modes=(MusicMode("rhythm", 3),)))
+    assert "colour_targets" not in projection.catalogue(without_targets)["music"]["settings"]["rhythm"]
+
+
+def test_music_target_compilation_cannot_mix_identity_capabilities() -> None:
+    targeted = MusicMode("rhythm", 3, colour_targets={"left": 1})
+    styled = MusicMode("rhythm", 3, supports_calm=True)
+    rule = Rule(
+        "target by identity",
+        cases=(Case((When("2.00.00"),), {"music.modes": (targeted,)}),),
+        otherwise={"music.modes": (styled,)},
+    )
+    model = replace(PAIRED_MUSIC, music=Music(modes=(styled,)), rules=(rule,))
+    content = {"kind": "music", "mode": "rhythm", "sensitivity": 30, "colour": [1, 2, 3], "colour_target": "left"}
+    with pytest.raises(EffectError):
+        compile_content(model, {**content, "calm": True})
+    intent = replace(compile_content(model, content).intent, power_on=False)
+    old = resolve(model, "1.00.00", "1.00.00", None)
+    new = resolve(model, "2.00.00", "1.00.00", None)
+    assert frames(new, intent)[0][7] == 1
+    with pytest.raises(ValueError, match="no colour target"):
+        frames(old, intent)
 
 
 @pytest.mark.parametrize(

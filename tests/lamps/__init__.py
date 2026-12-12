@@ -70,7 +70,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     WhiteBalanceGains,
     Writers,
 )
-from custom_components.ha_govee_led_ble.protocol.writers import native_bodies
+from custom_components.ha_govee_led_ble.protocol.writers import native_bodies, paired_colour
 
 _GENERATED = Path(__file__).parent / "generated"
 _PACKAGE = "custom_components.ha_govee_led_ble.protocol.generated"
@@ -210,6 +210,17 @@ HPAGES = Model(
             otherwise={"scenes.scene_formats": frozenset({0})},
         ),
     ),
+)
+
+PAIRED_MUSIC = replace(
+    HPAGES,
+    sku="HPAIR",
+    capabilities=frozenset({Capability.MUSIC}),
+    music=Music(modes=(MusicMode("rhythm", 3, colour_targets={"left": 1, "right": 16}),)),
+    commands=replace(HPAGES.commands, writers=replace(HPAGES.commands.writers, music_selector=paired_colour.music)),
+    status=replace(HPAGES.status, connect=(), polled=()),
+    confirm={Capability.MUSIC: ACK},
+    rules=(),
 )
 
 _VIDEO_PROTOCOLS = frozenset({ProtocolId(1, 1), ProtocolId(2, 1), ProtocolId(3, 1), ProtocolId(4, 1)})

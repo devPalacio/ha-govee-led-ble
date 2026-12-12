@@ -200,6 +200,8 @@ class Lamp:
         self.marker_action: list[Literal["normal", "stall", "drop"]] = []
         self.handshake: list[HandshakeAction] = []
         self.disconnect_gate: asyncio.Event | None = None
+        self.write_started: asyncio.Event | None = None
+        self.write_gate: asyncio.Event | None = None
         self.camera: dict[int, int] = dict.fromkeys(_CAMERA_REGISTERS, 0) | {Domain.camera_status: HEALTHY}
         self.white_balance = AUTO_GAINS
         self.blank_screen = bytes([0, 2, 10, 0, 120, 0])  # off, same tone, 10 s and 120 s
@@ -538,6 +540,10 @@ class FakeClient(MockBleakClient):  # type: ignore[misc]
     async def write_gatt_char(self, _uuid, data, response=False) -> None:
         if error := self.lamp.fail.get("write"):
             raise error
+        if self.lamp.write_started is not None:
+            self.lamp.write_started.set()
+        if self.lamp.write_gate is not None:
+            await self.lamp.write_gate.wait()
         raw = bytes(data)
         self.raw_written.append(raw)
         version = self.lamp.encryption

@@ -84,7 +84,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     settings,
 )
 from tests.fake_lamp import bulk_frames
-from tests.lamps import PARTS
+from tests.lamps import HPAGES, PAIRED_MUSIC, PARTS
 from tests.models.check import _bar_colour_settings, _recipes, _settings, check
 
 MODELS = list(registry.MODELS.values())
@@ -600,6 +600,29 @@ def test_paired_colour_requires_matching_writer_and_mask_for_mode_confirmation()
         replace(H617A, confirm={**H617A.confirm, Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE}),
     ):
         assert confirmation_error in _settings(model)
+
+
+def test_music_target_declarations_require_a_compatible_writer_and_mask() -> None:
+    paired = replace(
+        PAIRED_MUSIC,
+        status=replace(HPAGES.status, segment_group_size=3),
+        geometry=replace(PAIRED_MUSIC.geometry, fit_layered=False),
+        effects={},
+        scenes=None,
+        paint=None,
+        palette=None,
+        layered_recipe=None,
+    )
+    assert paired.music is not None
+    mode = paired.music.modes[0]
+    error = "music rhythm colour target"
+    assert check(paired) == []
+    wrong_writer = replace(paired, commands=HPAGES.commands)
+    wrong_mask = replace(paired, music=Music(modes=(replace(mode, colour_targets={"left": 2}),)))
+    for model in (wrong_writer, wrong_mask):
+        assert any(error in found and "cannot be written" in found for found in check(model))
+    with pytest.raises(ValueError, match="distinct positive masks"):
+        replace(mode, colour_targets={"left": 1, "right": 1})
 
 
 @pytest.mark.parametrize("capability", [Capability.SEGMENT_RGB, Capability.SEGMENT_COLOUR_TEMP])
