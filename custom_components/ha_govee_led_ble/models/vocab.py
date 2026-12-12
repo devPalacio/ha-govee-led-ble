@@ -1,26 +1,21 @@
 """Shared vocabulary for model files. Data shapes only; a typo fails at import."""
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import KW_ONLY, dataclass, field
-from dataclasses import replace as _replace
+from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import IntEnum, StrEnum
 from functools import partial
 from types import MappingProxyType
 from typing import Literal, NamedTuple
 
-from ..protocol.advertisement import ProtocolId as _ProtocolId
+from ..protocol.advertisement import ProtocolId
 from ..protocol.converters import (
     KELVIN_DIRECT_RGB,
+    BrightnessRegister,
+    KelvinRange,
     brightness_percent,
     segment_mask_lsb,
 )
-from ..protocol.converters import (
-    BrightnessRegister as _BrightnessRegister,
-)
-from ..protocol.converters import (
-    KelvinRange as _KelvinRange,
-)
-from ..protocol.transport import Transfer as _Transfer
+from ..protocol.transport import Transfer
 from ..protocol.writers import (
     early_commands,
     native_bodies,
@@ -31,37 +26,20 @@ from ..protocol.writers import (
 )
 from ..protocol.writers import light_count as _light_count
 from .authoring import (
-    PHYSICAL_IC_PAINT as _PHYSICAL_IC_PAINT,
+    PHYSICAL_IC_PAINT,
+    STANDARD_PAINT,
+    STANDARD_PALETTE,
+    WHOLE_LIGHT_PALETTE,
+    PaintSpec,
+    PaletteFamily,
+    PaletteSpec,
+    PaletteSubstyle,
+    palette_families,
 )
-from .authoring import (
-    STANDARD_PAINT as _STANDARD_PAINT,
-)
-from .authoring import (
-    STANDARD_PALETTE as _STANDARD_PALETTE,
-)
-from .authoring import (
-    WHOLE_LIGHT_PALETTE as _WHOLE_LIGHT_PALETTE,
-)
-from .authoring import (
-    PaintSpec as _PaintSpec,
-)
-from .authoring import (
-    PaletteFamily as _PaletteFamily,
-)
-from .authoring import (
-    PaletteSpec as _PaletteSpec,
-)
-from .authoring import (
-    PaletteSubstyle as _PaletteSubstyle,
-)
-from .authoring import (
-    palette_families as _palette_families,
-)
-from .catalogue import Scene, scenes
-from .catalogue import SceneType as _SceneType
+from .catalogue import Scene, SceneType, scenes
 from .geometry import ConfiguredStrings, Geometry, Recipe, SectionLayout
-from .layered_presets import DEFAULT_BLANK_LAYER as _DEFAULT_BLANK_LAYER
 from .layered_presets import (
+    DEFAULT_BLANK_LAYER,
     LayeredAreaSpec,
     LayeredBrightnessBlock,
     LayeredDistributionSpec,
@@ -69,8 +47,8 @@ from .layered_presets import (
     LayeredMovementSpec,
     LayeredPreset,
     LayeredSelectionSpec,
+    rgbic_layered_presets,
 )
-from .layered_presets import rgbic_layered_presets as _rgbic_layered_presets
 from .music import (
     BLUE,
     CYAN,
@@ -112,7 +90,6 @@ from .versions import Version, parse
 
 NATIVE_BODIES = native_bodies
 NATIVE_BODY_SUBTYPE = native_bodies.SUBTYPE
-DEFAULT_BLANK_LAYER = _DEFAULT_BLANK_LAYER
 WHOLE_COLOUR = whole_colour.static_colour
 EARLY_COMMANDS = early_commands
 MUSIC_SELECTOR_0F = standard_commands.music_selector_0f
@@ -121,22 +98,6 @@ COLOUR_MODE_1 = standard_queries.colour_mode_1
 COLOUR_SEGMENTS = standard_queries.colour_segments
 EARLY_GRADUAL_QUERY = standard_queries.gradual_early
 POWER_ON_QUERY_2 = standard_queries.power_on_behaviour_2
-BrightnessRegister = _BrightnessRegister
-KelvinRange = _KelvinRange
-PaintSpec = _PaintSpec
-PaletteFamily = _PaletteFamily
-PaletteSpec = _PaletteSpec
-PaletteSubstyle = _PaletteSubstyle
-PHYSICAL_IC_PAINT = _PHYSICAL_IC_PAINT
-ProtocolId = _ProtocolId
-STANDARD_PAINT = _STANDARD_PAINT
-STANDARD_PALETTE = _STANDARD_PALETTE
-WHOLE_LIGHT_PALETTE = _WHOLE_LIGHT_PALETTE
-SceneType = _SceneType
-Transfer = _Transfer
-palette_families = _palette_families
-replace = _replace
-rgbic_layered_presets = _rgbic_layered_presets
 
 
 @dataclass(frozen=True)
@@ -183,7 +144,7 @@ class Start(StrEnum):
 class EffectRoute:
     """How a lamp takes one kind of uploaded effect: the transfer its body travels in, and what starts it."""
 
-    transfer: _Transfer
+    transfer: Transfer
     start: Start
     speed_max: int = field(default=100, kw_only=True)
     default_code: int | None = field(default=None, kw_only=True)
@@ -197,7 +158,7 @@ class NativeFamily:
     """How one native effect family's body travels, for the lamp's own scenes and for content authored for it."""
 
     body: EffectKind  # the body's format
-    transfer: _Transfer
+    transfer: Transfer
     subtype: int  # the upload subtype the body travels under
 
 
@@ -510,7 +471,7 @@ class Writers:
 class StandardCommands:
     """Command axis: the standard "33" frame and its selectors."""
 
-    kelvin: _KelvinRange
+    kelvin: KelvinRange
     brightness: Callable[[int], int] = brightness_percent  # a percentage to what the frame carries
     brightness_reply: Callable[[int], int] = brightness_percent  # what a reply carries to a percentage
     mask: Callable[[Iterable[int], int], int] = segment_mask_lsb
@@ -604,7 +565,7 @@ class Scenes:
     selector_codes: frozenset[int] = frozenset()  # built-in scenes it runs by their selector alone, uploading nothing
     uploads: bool = True  # it takes scene uploads, which every other scene needs
     # Lamps that run uploaded scenes of a type through one selector, whichever scene it is.
-    type_selectors: Mapping[_SceneType, int] = field(default_factory=dict)
+    type_selectors: Mapping[SceneType, int] = field(default_factory=dict)
 
     @property
     def by_name(self) -> Mapping[str, Scene]:
@@ -757,7 +718,7 @@ class Model:
         )
 
     @property
-    def transfers(self) -> frozenset[_Transfer]:
+    def transfers(self) -> frozenset[Transfer]:
         """The transfers its uploads may travel in."""
         effects = {route.transfer for route in self.effects.values()}
         return frozenset({Transfer.A3, *effects, *(family.transfer for family in self.native_families.values())})
