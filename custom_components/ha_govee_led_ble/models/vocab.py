@@ -380,19 +380,6 @@ CONTROL_SPECS: Mapping[Control, ControlSpec] = MappingProxyType(
 CAMERA_CONTROLS = frozenset({Control.STRIP_DIRECTION, Control.CAMERA_POSITION, Control.GRADIENT, Control.CAMERA_STATUS})
 
 
-def _register_values() -> Mapping[Register, frozenset[int]]:
-    values: dict[Register, set[int]] = {}
-    for spec in CONTROL_SPECS.values():
-        if isinstance(spec, SwitchSpec):
-            values.setdefault(spec.register, set()).update((0, 1))
-        elif isinstance(spec, SelectSpec):
-            values.setdefault(spec.register, set()).update(wire for _, wire in spec.options)
-    return MappingProxyType({register: frozenset(allowed) for register, allowed in values.items()})
-
-
-REGISTER_VALUES: Mapping[Register, frozenset[int]] = _register_values()
-
-
 # In the reference's order: settings, then the members' connections and brightness.
 DREAMVIEW_READS = (
     Read.DREAMVIEW_SATURATION,
@@ -747,12 +734,14 @@ class Model:
         return CONTROL_SPECS[control]
 
     def register_values(self, register: Register) -> frozenset[int]:
-        if register is Register.POWER_ON_BEHAVIOUR and self.commands.boolean_power_on:
-            return frozenset({0, 1})
-        if register is Register.CONFIGURED_STRINGS:
-            layout = self.geometry.configured_strings
-            return frozenset(count for _, count in layout.options) if layout is not None else frozenset()
-        return REGISTER_VALUES[register]
+        if register is Register.CONFIGURED_STRINGS and self.geometry.configured_strings is None:
+            return frozenset()
+        values: set[int] = set()
+        for control in CONTROL_SPECS:
+            spec = self.control_spec(control)
+            if isinstance(spec, SwitchSpec | SelectSpec) and spec.register is register:
+                values.update((0, 1) if isinstance(spec, SwitchSpec) else (wire for _, wire in spec.options))
+        return frozenset(values)
 
     @property
     def light_capacity(self) -> int | None:

@@ -107,7 +107,8 @@ and you extend it with what you learn. It stays outside the repository.
   non-goal records inside bulk streams opaque). `doc:` describes wire framing, never model rules. Unknown bytes stay
   opaque (`unknown_*`), with no invented validation. Never edit `protocol/generated/`.
 - **Controls and registers:** a configuration or diagnostic control is declared in `Model.controls` from the closed
-  `Control` vocabulary (`CONTROL_SPECS` binds each `Control` to its `Register` or `Read`, options and defaults;
+  `Control` vocabulary (`Model.control_spec` resolves each control's register/read, options and defaults from `CONTROL_SPECS`;
+  register write limits derive from those same resolved specs;
   `CAMERA_CONTROLS` is shorthand for a camera lamp's four controls). `power_on_behaviour` reads via `status.bulk` on
   combined-read lamps and via standalone `0xaa 0x41` (`Queries.power_on_behaviour`, selector 0 or 2) on standalone
   lamps. `Control.LIGHT_COUNT` exposes cuttable-strip calibration (`Writers.light_count`, `Writers.light_count_cancel`)
