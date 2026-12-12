@@ -17,6 +17,18 @@ is edited.
 | `manifest.json` | Its Bluetooth name matchers. The discovery test in [`tests/models/test_models.py`](../tests/models/test_models.py) prints the exact lines. |
 | `README.md` | Its row in the device table, added by hand when the model ships. |
 
+**Producing `scenes.json`.** Never copy it from `master`. Fetch the model's own catalogue, one SKU per run, after `make protocol`:
+
+```sh
+uv run --no-sync python -m tools.scene_catalogue --sku H6076
+```
+
+This is the only network call the tool makes (the vendor's per-SKU catalogue download). It writes `models/<sku>/scenes.json` and
+keeps the raw response in `.build/scene_responses/<SKU>.json`, which git ignores. `--replay` rebuilds the file from that saved
+response without the network, so audits can rerun it. The tool refuses a non-200 response, duplicate scene identities, scene types
+the loader lacks and speed metadata that does not fit the scene body. Review the diff and ask the operator before the first live run
+for a SKU. A catalogue proves scene identity only, not transport, activation or readback.
+
 There is no Studio file: its screens follow from the mapping ([architecture §5.1](rebuild/architecture.md#51-what-studio-knows-about-a-lamp)).
 
 Anything else is a **shared change**. The [layer guide](rebuild/architecture.md#2-layers) says where it belongs.
