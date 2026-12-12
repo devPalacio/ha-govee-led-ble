@@ -95,7 +95,7 @@ types:
             'standard_commands::command_op::power': standard_commands::power_cmd
             'standard_commands::command_op::brightness': early_commands::brightness_register
             'standard_commands::command_op::multi': multi
-            'standard_commands::command_op::display_setting': video_settings::display_setting
+            'standard_commands::command_op::display_setting': display_setting
             'standard_commands::command_op::relative_brightness': video_settings::relative_brightness
             'standard_commands::command_op::strip_direction': camera_controls::control_value
             'standard_commands::command_op::camera_position': camera_controls::control_value
@@ -107,6 +107,26 @@ types:
             'standard_commands::command_op::dreamview_sample': dreamview::sample
             'standard_commands::command_op::dreamview_sound': dreamview::sound
             'standard_commands::command_op::dreamview_module': dreamview::module_state
+  display_setting:
+    seq:
+      - id: setting
+        type: u1
+        enum: video_settings::display_setting_id
+        valid:
+          any-of:
+            - video_settings::display_setting_id::white_balance
+            - video_settings::display_setting_id::blank_screen
+      - id: len
+        type: u1
+      - id: payload
+        size: len
+        type:
+          switch-on: setting
+          cases:
+            'video_settings::display_setting_id::white_balance': video_settings::white_balance
+            'video_settings::display_setting_id::blank_screen': video_settings::blank_screen
+      - id: unknown_tail
+        size-eos: true
   multi:
     seq:
       - id: sub

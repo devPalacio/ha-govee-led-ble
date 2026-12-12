@@ -67,6 +67,7 @@ from custom_components.ha_govee_led_ble.protocol.writers import (
     power_on,
     standard_commands,
     standard_queries,
+    video_settings,
 )
 from custom_components.ha_govee_led_ble.runtime import status
 from custom_components.ha_govee_led_ble.runtime.intents import (
@@ -272,6 +273,11 @@ def test_schema_refuses_unlisted_queries_commands_uploads_and_replies(model: Mod
     for read in set(Read) - readable:
         with pytest.raises(RefusedFrameError):
             guard(model.schema, [_query(read)])
+
+    if not any(VideoSetting.BLACK_BORDER in resolved.video_settings for resolved in resolved_all):
+        for enabled in (False, True):
+            with pytest.raises(RefusedFrameError):
+                guard(model.schema, [video_settings.black_border(enabled)])
 
     # Segment queries past the model's page count must be refused.
     for query_fn in {m.status.queries.segments for m in resolved_all if Read.SEGMENTS in m.reads}:
