@@ -38,6 +38,7 @@ from ..protocol.transport import Transfer, fragment_a3, fragment_a4
 from ..protocol.writers import (
     bulk_status,
     camera_controls,
+    compact_music,
     dreamview,
     effect_bodies,
     native_bodies,
@@ -125,6 +126,7 @@ class MusicIntent:
     parameters: tuple[tuple[str, Any], ...] = ()
     auto_colour: bool = False
     power_on: bool = True
+    sensitivity_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -664,16 +666,8 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
             return [_query(m, read, group)]
         case Scene(key, speed, body):
             return _scene(m, key, speed, body)
-        case MusicIntent(mode, sensitivity, calm, colour, palette, parameters, _auto_colour, turn_on):
-            mode_code, value, preset, selector_calm, selector_colour = _music(
-                m, mode, sensitivity, calm, colour, palette, dict(parameters)
-            )
-            upload = effect_bodies.music_body(mode_code, preset.palette, preset.settings) if preset else []
-            return [
-                *([standard_commands.power(True)] if turn_on else []),
-                *upload,
-                write.music_selector(mode_code, value, calm=selector_calm, colour=selector_colour),
-            ]
+        case MusicIntent():
+            return _music_frames(m, intent)
         case VideoIntent():
             return [_video(m, intent)]
         case WhiteBalance(position):
@@ -720,6 +714,25 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
         case PaintDiy() | PaletteDiy() | LayeredEffect():
             return _uploaded(m, intent)
     raise ValueError(f"unknown intent {intent!r}")
+
+
+def _music_frames(m: Model, intent: MusicIntent) -> list[bytes]:
+    mode, value, preset, calm, colour = _music(
+        m, intent.mode, intent.sensitivity, intent.calm, intent.colour, intent.palette, dict(intent.parameters)
+    )
+    assert m.music is not None
+    if intent.sensitivity_only:
+        if m.music.body_format != "compact":
+            raise ValueError("this music format has no sensitivity-only selector")
+        return [compact_music.selector(mode, value)]
+    writer = compact_music.music_body if m.music.body_format == "compact" else effect_bodies.music_body
+    upload = writer(mode, preset.palette, preset.settings) if preset else []
+    selector = (
+        compact_music.selector(mode, value)
+        if m.music.body_format == "compact"
+        else m.commands.writers.music_selector(mode, value, calm=calm, colour=colour)
+    )
+    return [*([standard_commands.power(True)] if intent.power_on else []), *upload, selector]
 
 
 def _uploaded(m: Model, intent: PaintDiy | PaletteDiy | LayeredEffect) -> list[bytes]:
@@ -1035,6 +1048,8 @@ def _music(
         raise ValueError("music sensitivity is outside model limits")
     if calm is not None and not mode.supports_calm:
         raise ValueError(f"music mode {slug} has no calm style")
+    if calm is not None and m.music.body_format == "compact":
+        raise ValueError("compact music styles must use mode parameters")
     if colour is not None and "specified" not in mode.colour_modes:
         raise ValueError(f"music mode {slug} has no fixed colour")
     if palette is not None:
@@ -1048,15 +1063,27 @@ def _music(
     }
     changed_palette = palette if palette != (preset.palette if preset is not None else None) else None
     if preset is not None and (calm is not None or changed_palette is not None or changed_parameters):
-        preset = _edited_music_preset(
-            mode.slug,
-            preset,
-            calm,
-            changed_palette,
-            changed_parameters,
-            m.lights,
-            m.music.rgbic.scaled_piano,
-        )
+        if m.music.body_format == "compact":
+            settings = dict(preset.settings)
+            for name, value in changed_parameters.items():
+                spec = mode.parameters[name]
+                if spec.kind == "select":
+                    if len(spec.wire_values) != len(spec.options):
+                        raise ValueError(f"music parameter {name} has no wire values")
+                    settings[name] = spec.wire_values[spec.options.index(value)]
+                else:
+                    settings[name] = int(value) if isinstance(value, bool) else value
+            preset = MusicPreset(changed_palette if changed_palette is not None else preset.palette, settings)
+        else:
+            preset = _edited_music_preset(
+                mode.slug,
+                preset,
+                calm,
+                changed_palette,
+                changed_parameters,
+                m.lights,
+                m.music.rgbic.scaled_piano,
+            )
     # A lamp whose scale stops short of 100 runs a higher request at its top.
     return mode.code, min(sensitivity, m.music.sensitivity_max), preset, calm is True, colour
 

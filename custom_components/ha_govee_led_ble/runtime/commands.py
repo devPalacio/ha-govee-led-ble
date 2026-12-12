@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Hashable, Iterable, Mapping
 from contextlib import asynccontextmanager, suppress
+from dataclasses import replace
 
 from bleak.exc import BleakError
 
@@ -79,7 +80,14 @@ class Commands:
                 waiter.set_result(None)
         self._waiters.clear()
 
-    async def submit(self, intent: Intent, owner: object = None, *, when: Callable[[], bool] | None = None) -> bool:
+    async def submit(
+        self,
+        intent: Intent,
+        owner: object = None,
+        *,
+        when: Callable[[], bool] | None = None,
+        selector_when: Callable[[], bool] | None = None,
+    ) -> bool:
         """Run an intent for its owner, who now owns the light's appearance unless it is a read; whether the lamp
         confirmed every value it asked for."""
         if not isinstance(intent, Query) and owner is None:
@@ -120,9 +128,17 @@ class Commands:
                                     and m.video.inline_zones
                                 ):
                                     raise ValueError("inline video identity changed while connecting; retry")
+                            if (
+                                isinstance(intent, intents.MusicIntent)
+                                and intent.sensitivity_only
+                                and (new or selector_when is None or not selector_when())
+                            ):
+                                intent = replace(intent, sensitivity_only=False)
+                                steps = self._built(m, intent)
+                            elif new:
                                 steps = self._build_steps(m, [step for step, _frames in steps])
-                                if (fresh := self._values(m, intent, steps)) != values:
-                                    values, generations = fresh, self._request(m, fresh)
+                            if new and (fresh := self._values(m, intent, steps)) != values:
+                                values, generations = fresh, self._request(m, fresh)
                             ready = time.monotonic()
                             ok = await self._execute(m, intent, steps, generations, values)
                             current = self.identity.current

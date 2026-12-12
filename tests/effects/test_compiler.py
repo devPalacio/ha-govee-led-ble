@@ -50,7 +50,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     complete,
     frames,
 )
-from custom_components.ha_govee_led_ble.studio import projection
+from custom_components.ha_govee_led_ble.studio import Session, _music_update, projection
 from tests.lamps import HRGBIC
 from tests.lamps import HVIDEO as VIDEO_MODEL
 from tests.models.check import check
@@ -60,6 +60,83 @@ MODEL = resolve(HRGBIC, "1.06.00", "1.00.03", (10, 1))
 FIXED_CODE = 7
 
 ADVANCED = "template:native-diy:501"
+
+
+def test_compact_music_uses_identity_format_and_mode_specific_palette_limits() -> None:
+    mode = MusicMode(
+        "hopping",
+        0x33,
+        MusicPreset(((1, 2, 3), (4, 5, 6)), {"gradient": 0, "companion": 25}),
+        parameters={"gradient": MusicParameterSpec("switch", False)},
+        palette_range=(2, 3),
+    )
+    model = replace(MODEL, sku="HZCOMPACT", rules=(), music=Music(modes=(mode,), body_format="compact"))
+    limits = projection.catalogue(model)["music"]["settings"]["hopping"]["palette"]
+    assert (limits["min"], limits["max"]) == (2, 3)
+    content = {"kind": "music", "mode": "hopping", "sensitivity": 50, "palette": [[1, 2, 3]], "parameters": {}}
+    with pytest.raises(EffectError, match="palette"):
+        compile_content(model, content)
+    content["palette"] = [[1, 2, 3], [4, 5, 6]]
+    content["parameters"] = {"gradient": True}
+    compiled = compile_content(model, content)
+    assert isinstance(compiled.intent, MusicIntent)
+    sent = frames(model, replace(compiled.intent, power_on=False))
+    assert sent[0][4:16] == bytes.fromhex("413302010203040506011900")
+    assert sent[-1][:5] == bytes.fromhex("3305133332")
+    with pytest.raises(ValueError, match="2 to 3"):
+        frames(model, MusicIntent("hopping", palette=((1, 2, 3),), power_on=False))
+
+
+def test_compact_music_select_parameter_uses_its_declared_wire_value() -> None:
+    mode = MusicMode(
+        "directional",
+        0x63,
+        MusicPreset(((1, 2, 3),), {"gradient": 0, "direction": 0}),
+        parameters={"direction": MusicParameterSpec("select", "up", options=("up", "down"), wire_values=(0, 1))},
+    )
+    model = replace(MODEL, sku="HZCOMPACT", rules=(), music=Music(modes=(mode,), body_format="compact"))
+    sent = frames(model, MusicIntent("directional", parameters=(("direction", "down"),), power_on=False))
+    assert sent[0][4:13] == bytes.fromhex("416301010203000100")
+    with pytest.raises(ValueError, match="wire values"):
+        MusicParameterSpec("select", "up", options=("up", "down"), wire_values=(0,))
+
+
+def test_music_body_format_follows_resolved_identity() -> None:
+    compact = Music(
+        body_format="compact",
+        modes=(MusicMode("hopping", 0x33, MusicPreset(((1, 2, 3),), {"gradient": 0, "companion": 25})),),
+    )
+    rule = Rule(
+        "music dialect by identity",
+        cases=(Case((When("2.00.00"),), {"music": compact}),),
+        otherwise={"music": Music(recipe=Recipe.RGBIC)},
+    )
+    model = replace(HRGBIC, rules=(rule,))
+    standard = resolve(model, "1.00.00", "1.00.03")
+    resolved_compact = replace(resolve(model, "2.00.00", "1.00.03"), sku="HZCOMPACT")
+    intent = MusicIntent("hopping", sensitivity=50, power_on=False)
+    assert frames(standard, intent) != frames(resolved_compact, intent)
+    assert frames(resolved_compact, intent)[0][4:13] == bytes.fromhex("413301010203001900")
+
+
+def test_compact_sensitivity_only_requires_the_same_confirmed_body_and_observation() -> None:
+    mode = MusicMode("hopping", 0x33, MusicPreset(((1, 2, 3),), {"gradient": 0, "companion": 25}))
+    model = replace(MODEL, sku="HZCOMPACT", rules=(), music=Music(modes=(mode,), body_format="compact"))
+    prior = MusicIntent("hopping", sensitivity=50, power_on=False)
+    session = Session("test", object(), last_music=prior, last_music_model=model, last_music_observation=7)
+    changed = replace(prior, sensitivity=60)
+    optimized = _music_update(session, model, 7, changed)
+    assert isinstance(optimized, MusicIntent) and optimized.sensitivity_only
+    assert frames(model, optimized)[0][:5] == bytes.fromhex("330513333c")
+    assert len(frames(model, optimized)) == 1
+    assert _music_update(session, model, 8, changed) == changed
+    assert _music_update(session, replace(model), 7, changed) == changed
+    assert _music_update(session, model, 7, replace(changed, palette=((4, 5, 6),))) != optimized
+    assert _music_update(session, model, 7, replace(changed, mode="other")) != optimized
+    session.last_music = None
+    assert _music_update(session, model, 7, changed) == changed
+    with pytest.raises(ValueError, match="sensitivity-only"):
+        frames(MODEL, replace(MusicIntent("hopping"), sensitivity_only=True))
 
 
 @pytest.mark.parametrize("field", ["brightness_algorithm", "unknown_type_high", "unknown_type_low"])

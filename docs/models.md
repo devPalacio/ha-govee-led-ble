@@ -160,6 +160,9 @@ the music body's schema uses:
 MusicMode("piano_keys", 0x34, MusicPreset(MUSIC_PALETTE, {"gradient": 0, "key_count": 15, "speed": 10, ...}))
 ```
 
+`Music.body_format` selects the body and selector dialect for the resolved identity.
+Compact select parameters declare wire values in the same order as their options.
+
 The schema owns the layout and writes the bytes. A field the schema lacks is a schema change first. A scene
 catalogue (`scenes.json`) keeps the reference's own encoded scene bodies as data.
 

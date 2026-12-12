@@ -45,11 +45,19 @@ class Device:
             latch=EncryptionLatch() if latch is None else latch,
         )
         self.commands = Commands(model, self.link, self.identity, self.state, self._bulk)
+        self.observation_revision = 0
         self.on_change: Callable[[], None] = lambda: None  # observed state or identity changed
         self.on_lost: Callable[[], None] = lambda: None  # the lamp or the path to it ended the link
 
-    async def submit(self, intent: Intent, owner: object = None, *, when: Callable[[], bool] | None = None) -> bool:
-        return await self.commands.submit(intent, owner, when=when)
+    async def submit(
+        self,
+        intent: Intent,
+        owner: object = None,
+        *,
+        when: Callable[[], bool] | None = None,
+        selector_when: Callable[[], bool] | None = None,
+    ) -> bool:
+        return await self.commands.submit(intent, owner, when=when, selector_when=selector_when)
 
     def advertisement(self, manufacturer_data: Mapping[int, bytes], name: str = "") -> None:
         found, encrypted = read_advertisement(manufacturer_data)
@@ -84,6 +92,7 @@ class Device:
         await self.link.release()
 
     def _frame(self, frame: bytes) -> None:
+        self.observation_revision += 1
         try:
             model = self.identity.current
         except ProtocolConflictError:
@@ -104,6 +113,7 @@ class Device:
         self.on_change()
 
     def _lost(self) -> None:
+        self.observation_revision += 1
         # Only waits for replies belong to the link; identity and state belong to the lamp and stay.
         self._bulk.reset()
         self.commands.reset()

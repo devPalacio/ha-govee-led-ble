@@ -8,7 +8,7 @@ import asyncio
 import copy
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
@@ -77,6 +77,25 @@ class Session:
     listeners: set[Callable[[dict[str, Any]], None]] = field(default_factory=set)
     expiry: CALLBACK_TYPE | None = None  # pending end of an unwatched session
     prior_retained_music: dict[tuple[str, str], dict[str, Any] | None] = field(default_factory=dict)
+    last_music: intents.MusicIntent | None = None
+    last_music_model: Model | None = None
+    last_music_observation: int | None = None
+
+
+def _music_update(session: Session, model: Model, revision: int, intent: intents.Intent) -> intents.Intent:
+    previous = session.last_music
+    if (
+        isinstance(intent, intents.MusicIntent)
+        and previous is not None
+        and session.last_music_model is model
+        and session.last_music_observation == revision
+        and model.music is not None
+        and model.music.body_format == "compact"
+        and intent.sensitivity != previous.sensitivity
+        and replace(intent, sensitivity=previous.sensitivity) == previous
+    ):
+        return replace(intent, sensitivity_only=True)
+    return intent
 
 
 # A Live session nobody watches for this long (a closed tab) ends and restores the light.
@@ -480,7 +499,31 @@ class Studio:
                     and (first_write or device.commands.owner is session)
                 )
 
-            confirmed = await coordinator.submit(compiled.intent, owner=session, when=current)
+            intent = intents.complete(compiled.intent, device.state.reported, device.commands.saved)
+            model = coordinator.resolved
+            revision = device.observation_revision
+            outgoing = _music_update(session, model, revision, intent)
+            session.last_music = None
+            session.last_music_model = None
+            session.last_music_observation = None
+            confirmed = await coordinator.submit(
+                outgoing,
+                owner=session,
+                when=current,
+                selector_when=lambda: device.observation_revision == revision and current(),
+            )
+            if (
+                confirmed
+                and isinstance(intent, intents.MusicIntent)
+                and model.music is not None
+                and model.music.body_format == "compact"
+                and any(mode.slug == intent.mode and mode.preset is not None for mode in model.music.modes)
+                and coordinator.resolved is model
+                and device.commands.owner is session
+            ):
+                session.last_music = intent
+                session.last_music_model = model
+                session.last_music_observation = device.observation_revision
         except (*DEVICE_FAILURES, EffectError, ValueError, SessionError) as err:
             self._status(
                 session,

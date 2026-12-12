@@ -37,6 +37,15 @@ class MusicParameterSpec:
     maximum: int = 0
     options: tuple[str, ...] = ()
     allow_none: bool = False
+    wire_values: tuple[int, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.wire_values and (
+            self.kind != "select"
+            or len(self.wire_values) != len(self.options)
+            or any(not 0 <= value <= _CHANNEL_MAX for value in self.wire_values)
+        ):
+            raise ValueError("music parameter wire values must match the select options and fit in a byte")
 
 
 @dataclass(frozen=True)
@@ -116,6 +125,7 @@ class Music:
     sensitivity_default: int | None = None  # what a mode starts with when none is asked for; None: the maximum
     rgbic: RgbicMusicOptions = field(default_factory=RgbicMusicOptions)
     recipe_overrides: Mapping[str, MusicModeOverride] = field(default_factory=dict)
+    body_format: Literal["standard", "compact"] = "standard"
 
     @property
     def sensitivity(self) -> int:

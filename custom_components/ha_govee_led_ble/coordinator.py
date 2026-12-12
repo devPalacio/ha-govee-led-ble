@@ -182,10 +182,17 @@ class GoveeCoordinator(DataUpdateCoordinator[None]):
         """The model is experimental, or this device reports a protocol ID the model does not list."""
         return (self._resolved or self.model).experimental
 
-    async def submit(self, intent: Intent, owner: object = None, *, when: Callable[[], bool] | None = None) -> bool:
+    async def submit(
+        self,
+        intent: Intent,
+        owner: object = None,
+        *,
+        when: Callable[[], bool] | None = None,
+        selector_when: Callable[[], bool] | None = None,
+    ) -> bool:
         """Whether the lamp confirmed every value the request asked for."""
         try:
-            return await self.device.submit(intent, owner, when=when)
+            return await self.device.submit(intent, owner, when=when, selector_when=selector_when)
         finally:
             self._sync_resolved()
             self.async_update_listeners()
