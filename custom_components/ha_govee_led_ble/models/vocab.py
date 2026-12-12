@@ -25,7 +25,10 @@ from ..protocol.writers import (
     whole_colour,
 )
 from ..protocol.writers import light_count as _light_count
+from ..protocol.writers.early_whole_colour import static_colour as FLAGGED_WHOLE_COLOUR  # noqa: N812 - model data names the selected callable.
+from ..protocol.writers.whole_colour import companion_static_colour as COMPANION_WHOLE_COLOUR  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.whole_music import music_selector as WHOLE_MUSIC  # noqa: N812 - model data names the selected callable.
+from ..protocol.writers.whole_music import single_music_selector as SINGLE_WHOLE_MUSIC  # noqa: N812 - model data names the selected callable.
 from .authoring import (
     PHYSICAL_IC_PAINT,
     STANDARD_PAINT,
@@ -848,6 +851,7 @@ __all__ = [
     "BLUE",
     "COLOUR_MODE_1",
     "COLOUR_SEGMENTS",
+    "COMPANION_WHOLE_COLOUR",
     "CONTROL_SPECS",
     "CYAN",
     "DEFAULT_BLANK_LAYER",
@@ -856,6 +860,7 @@ __all__ = [
     "DREAMVIEW_READS",
     "EARLY_COMMANDS",
     "EARLY_GRADUAL_QUERY",
+    "FLAGGED_WHOLE_COLOUR",
     "GRAFFITI_MUSIC_MODE",
     "GREEN",
     "INLINE_VIDEO_ZONES",
@@ -872,6 +877,7 @@ __all__ = [
     "POWER_ON_QUERY_2",
     "RED",
     "RGBIC_SLUGS",
+    "SINGLE_WHOLE_MUSIC",
     "SPRAWL_MUSIC_MODE",
     "STANDARD_CONFIRM",
     "STANDARD_EFFECTS",
