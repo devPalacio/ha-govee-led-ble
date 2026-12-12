@@ -109,7 +109,8 @@ types:
       has_inline_style:
         value: >-
           mode_id == music_mode::rhythm or mode_id == music_mode::spectrum or
-          mode_id == music_mode::energetic or mode_id == music_mode::rolling
+          mode_id == music_mode::energetic or mode_id == music_mode::rolling or
+          mode_id == music_mode::dynamic or mode_id == music_mode::soft
   music_0f_selector:
     doc: >
       Music selector carried under sub-command 0x0f. Inline modes carry their
@@ -148,6 +149,8 @@ enums:
     0x00: movie
     0x01: game
   music_mode:
+    0x00: dynamic
+    0x01: soft
     0x05: energetic
     0x03: rhythm
     0x04: spectrum

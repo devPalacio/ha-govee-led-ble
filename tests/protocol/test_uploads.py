@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 
+from custom_components.ha_govee_led_ble.protocol.converters import Rgb
 from custom_components.ha_govee_led_ble.protocol.frame import RefusedFrameError, guard, parse
 from custom_components.ha_govee_led_ble.protocol.transport import (
     Transfer,
@@ -175,6 +176,19 @@ def test_music_selector_0f_encodes_inline_rhythm_and_companion_modes() -> None:
     assert (int(companion.mode_id), companion.sensitivity, companion.has_inline_colour) == (0x50, 99, False)
     decoded = decode(HRGBIC, frame(0xAA, 0x05, 0x0F, 0x50, 99))
     assert isinstance(decoded, Reply) and decoded.fields == {"mode": ("music", 0x50)}
+
+
+@pytest.mark.parametrize(
+    ("mode", "colour", "expected"),
+    [
+        (0x00, None, "3305130063000000000000000000000000000046"),
+        (0x01, (255, 0, 0), "33051301630001ff0000000000000000000000b9"),
+    ],
+)
+def test_music_selector_carries_dynamic_and_soft_styles_inline(mode: int, colour: Rgb | None, expected: str) -> None:
+    assert music_selector(mode, 99, colour=colour).hex() == expected
+    decoded = decode(HRGBIC, frame(0xAA, bytes.fromhex(expected)[1:-1]))
+    assert isinstance(decoded, Reply) and decoded.fields["mode"] == ("music", mode)
 
 
 def test_palette_only_music_body_writes_empty_tail() -> None:
