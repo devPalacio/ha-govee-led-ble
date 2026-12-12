@@ -139,6 +139,8 @@ EARLY_GRADUAL_QUERY  # models/vocab.py; query callable for models and tests
 POWER_ON_QUERY_2  # models/vocab.py; query callable for models and tests
 segment_mask_pair  # paired colour writer selection, used by test-only models until migration
 legacy_music  # paired music selector, used by test-only models until migration
+direct_body  # single_palette_diy, exercised by protocol tests until model migration
+sized_body  # single_palette_diy, exercised by protocol tests until model migration
 WholeColourLayout.FLAGGED  # standalone reply layout selected by test-only models
 WholeColourLayout.SIGNED_KELVIN  # standalone reply layout selected by test-only models
 companion_static_colour  # whole colour writer selection for models awaiting migration

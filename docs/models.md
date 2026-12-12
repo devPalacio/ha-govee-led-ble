@@ -181,6 +181,10 @@ Compact select parameters declare wire values in the same order as their options
 The schema owns the layout and writes the bytes. A field the schema lacks is a schema change first. A scene
 catalogue (`scenes.json`) keeps the reference's own encoded scene bodies as data.
 
+Native `0x58` uploads can carry layers or a single palette effect.
+The single-effect bodies use either a direct variant with named parameters or a length-prefixed variant with conditional direction.
+Sharing the upload subtype does not make these bodies interchangeable; the model's declaration must limit the reachable variants and editor values.
+
 ## Writing rules
 
 - Only one rule sets a facet. Leave that facet at its default in `Model(...)`: omit a set member or mapping key,
