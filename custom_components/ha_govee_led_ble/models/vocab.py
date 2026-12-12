@@ -25,6 +25,7 @@ from ..protocol.writers import (
     whole_colour,
 )
 from ..protocol.writers import light_count as _light_count
+from ..protocol.writers.whole_music import music_selector as WHOLE_MUSIC  # noqa: N812 - model data names the selected callable.
 from .authoring import (
     PHYSICAL_IC_PAINT,
     STANDARD_PAINT,
@@ -886,6 +887,7 @@ __all__ = [
     "VIOLET",
     "WHOLE_COLOUR",
     "WHOLE_LIGHT_PALETTE",
+    "WHOLE_MUSIC",
     "WIFI_VERSION_READS",
     "YELLOW",
     "BrightnessRegister",
