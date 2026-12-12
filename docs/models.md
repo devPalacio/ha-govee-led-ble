@@ -30,10 +30,11 @@ the loader lacks and speed metadata that does not fit the scene body. Review the
 for a SKU. A catalogue proves scene identity only, not transport, activation or readback.
 
 A refresh over an existing file keeps its hand-set `shared_identity` and `music_code` while the entry's downloaded content is
-unchanged. A response that is missing, invalid, empty or unreachable writes nothing and leaves the saved response alone. A
-response that drops scenes the file has is refused until `--allow-removals`. The weekly
-[scene catalogue workflow](../.github/workflows/scene-catalogues.yml) runs the tool once per committed `scenes.json` and opens one
-pull request for review; it fails the run, after opening that pull request, for any SKU it could not refresh.
+unchanged. Where a held entry's content changed upstream, or the download drops scenes the file has, the tool writes nothing and says
+which entries, until a reviewer passes `--allow-override-loss` or `--allow-removals`. A missing, invalid, empty or unreachable
+response also writes nothing and leaves the saved response alone. The weekly
+[scene catalogue workflow](../.github/workflows/scene-catalogues.yml) runs `scripts/refresh-scene-catalogues.sh`: one request per
+committed `scenes.json`. It opens one pull request only when every SKU refreshed; if any failed, it proposes nothing and fails the run.
 
 There is no Studio file: its screens follow from the mapping ([architecture §5.1](rebuild/architecture.md#51-what-studio-knows-about-a-lamp)).
 

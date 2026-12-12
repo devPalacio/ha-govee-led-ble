@@ -34,27 +34,16 @@ jobs:
       - run: make protocol
       - name: Refresh each committed catalogue, one request per SKU
         id: refresh
-        run: |
-          failed=()
-          for path in "$MODELS_DIR"/*/scenes.json; do
-            sku="$(basename "$(dirname "$path")")"
-            uv run --no-sync python -m tools.scene_catalogue --sku "$sku" || failed+=("$sku")
-          done
-          if [[ -n "$(git status --porcelain -- "$MODELS_DIR")" ]]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-          if ((${#failed[@]})); then
-            echo "failed=${failed[*]}" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        run: bash scripts/refresh-scene-catalogues.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: scene-responses
           path: .build/scene_responses
           if-no-files-found: ignore
-      - if: steps.refresh.outputs.changed == 'true'
+      - if: success() && steps.refresh.outputs.changed == 'true'
         env:
           BASE_BRANCH: ${{ github.ref_name }}
-          FAILED: ${{ steps.refresh.outputs.failed }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -75,12 +64,6 @@ jobs:
               --base "$BASE_BRANCH" \
               --head "$DRIFT_BRANCH" \
               --title "chore: refresh scene catalogues" \
-              --body "Govee's per-SKU scene catalogues changed. Review the diff before merging. A download that drops scenes is refused, so removals never arrive here. SKUs that failed this run: ${FAILED:-none}." \
+              --body "Govee's per-SKU scene catalogues changed. Review the diff before merging. A download that drops scenes is refused, so removals never arrive here." \
               --reviewer teh-hippo
           fi
-      - if: steps.refresh.outputs.failed != ''
-        env:
-          FAILED: ${{ steps.refresh.outputs.failed }}
-        run: |
-          echo "::error::No catalogue was written for: $FAILED"
-          exit 1

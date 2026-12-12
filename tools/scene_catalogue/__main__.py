@@ -15,7 +15,13 @@ RAW_DIR = Path(__file__).parents[2] / ".build" / "scene_responses"
 
 
 def run(
-    sku: str, *, replay: bool, allow_removals: bool = False, models_dir: Path = MODELS_DIR, raw_dir: Path = RAW_DIR
+    sku: str,
+    *,
+    replay: bool,
+    allow_removals: bool = False,
+    allow_override_loss: bool = False,
+    models_dir: Path = MODELS_DIR,
+    raw_dir: Path = RAW_DIR,
 ) -> Path:
     if not re.fullmatch(r"[A-Z0-9]{4,8}", sku):
         raise SystemExit(f"{sku!r} is not a SKU")
@@ -28,7 +34,12 @@ def run(
         raise SystemExit(f"{sku}: nothing written: {error!r}") from error
     if out.is_file():
         previous = json.loads(out.read_text(encoding="utf-8"))
-        retain_overrides(catalogue, previous)
+        unsafe = retain_overrides(catalogue, previous)
+        if unsafe and not allow_override_loss:
+            raise SystemExit(
+                f"{sku}: nothing written: {len(unsafe)} hand-set entries changed upstream, first {unsafe[:5]}; "
+                "review them, then pass --allow-override-loss"
+            )
         if (removed := removed_identities(catalogue, previous)) and not allow_removals:
             raise SystemExit(
                 f"{sku}: nothing written: the download drops {len(removed)} scenes, first {removed[:5]}; "
@@ -51,10 +62,18 @@ def main() -> None:
         "--replay", action="store_true", help="rebuild from the saved response in .build/ without the network"
     )
     parser.add_argument(
+        "--allow-override-loss",
+        action="store_true",
+        help="accept a download that changes entries holding hand-set fields",
+    )
+    parser.add_argument(
         "--allow-removals", action="store_true", help="accept a download that drops scenes the file already has"
     )
     args = parser.parse_args()
-    print(f"wrote {run(args.sku, replay=args.replay, allow_removals=args.allow_removals)}")
+    out = run(
+        args.sku, replay=args.replay, allow_removals=args.allow_removals, allow_override_loss=args.allow_override_loss
+    )
+    print(f"wrote {out}")
 
 
 if __name__ == "__main__":

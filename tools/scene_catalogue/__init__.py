@@ -155,18 +155,21 @@ def removed_identities(catalogue: dict[str, Any], previous: dict[str, Any]) -> l
     return sorted({_identity(effect) for effect in previous.get("effects", [])} - kept)
 
 
-def retain_overrides(catalogue: dict[str, Any], previous: dict[str, Any]) -> None:
-    """Hand-set entry fields survive a refresh while the entry's downloaded content is unchanged."""
+def retain_overrides(catalogue: dict[str, Any], previous: dict[str, Any]) -> list[tuple[int, int]]:
+    """Carry hand-set fields onto unchanged entries; return the identities of held entries whose content changed."""
     if previous.get("sku") != catalogue["sku"]:
-        return
-    before = {_identity(effect): effect for effect in previous.get("effects", [])}
-    for effect in catalogue["effects"]:
-        old = before.get(_identity(effect))
-        if old is None:
+        return []
+    now = {_identity(effect): effect for effect in catalogue["effects"]}
+    unsafe = []
+    for old in previous.get("effects", []):
+        held = {key: old[key] for key in OVERRIDE_FIELDS if key in old}
+        if not held or (effect := now.get(_identity(old))) is None:
             continue
-        downloaded = set(old) - OVERRIDE_FIELDS
-        if downloaded == set(effect) and all(old[key] == effect[key] for key in downloaded):
-            effect.update({key: old[key] for key in OVERRIDE_FIELDS if key in old})
+        if {key: value for key, value in old.items() if key not in OVERRIDE_FIELDS} == effect:
+            effect.update(held)
+        else:
+            unsafe.append(_identity(old))
+    return sorted(unsafe)
 
 
 def render(catalogue: dict[str, Any]) -> str:

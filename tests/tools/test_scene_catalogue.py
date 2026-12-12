@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml  # type: ignore[import-untyped]
 
 from custom_components.ha_govee_led_ble.models.catalogue import raw_catalogue, scenes
 from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import Layer, Movement, layered_effect_body
@@ -173,7 +177,6 @@ def test_refresh_keeps_overrides_only_while_the_entry_is_unchanged(
     held = json.loads(out.read_text(encoding="utf-8"))
     held["effects"][0]["shared_identity"] = "native:sunrise"
     held["effects"][1]["music_code"] = 0
-    held["effects"][2]["shared_identity"] = "native:tide"
     out.write_text(render(held), encoding="utf-8")
     changed = _raw()
     changed["data"]["categories"][0]["scenes"][1]["lightEffects"][1]["sceneCode"] = 7
@@ -223,3 +226,90 @@ def test_unreachable_download_writes_nothing(monkeypatch: pytest.MonkeyPatch, tm
     with pytest.raises(SystemExit, match="nothing written"):
         run(SKU, replay=False, models_dir=tmp_path / "models", raw_dir=tmp_path / "raw")
     assert not (tmp_path / "models").exists()
+
+
+def test_refresh_refuses_a_changed_entry_that_holds_overrides(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    out, raw_dir = _written(tmp_path, _raw())
+    held = json.loads(out.read_text(encoding="utf-8"))
+    held["effects"][1]["shared_identity"] = "native:tide"
+    out.write_text(render(held), encoding="utf-8")
+    before = out.read_text(encoding="utf-8")
+    changed = _raw()
+    changed["data"]["categories"][0]["scenes"][1]["lightEffects"][0]["sceneCode"] = 7
+    monkeypatch.setattr("tools.scene_catalogue.__main__.fetch_raw", lambda _sku: changed)
+
+    with pytest.raises(SystemExit, match=r"1 hand-set entries changed upstream, first \[\(2, 21\)\]"):
+        run(SKU, replay=False, models_dir=tmp_path / "models", raw_dir=raw_dir)
+    assert out.read_text(encoding="utf-8") == before and not raw_dir.exists()
+
+    run(SKU, replay=False, allow_override_loss=True, models_dir=tmp_path / "models", raw_dir=raw_dir)
+    assert "shared_identity" not in json.loads(out.read_text(encoding="utf-8"))["effects"][1]
+
+
+SCRIPT = Path(__file__).parents[2] / "scripts" / "refresh-scene-catalogues.sh"
+WORKFLOW = Path(__file__).parents[2] / ".github" / "workflows" / "scene-catalogues.yml"
+
+
+def _run_script(
+    tmp_path: Path, skus: list[str], failing: str = ""
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(SCRIPT, repo / "scripts" / SCRIPT.name)
+    for sku in skus:
+        (repo / "models" / sku.lower()).mkdir(parents=True)
+        (repo / "models" / sku.lower() / "scenes.json").write_text("old\n", encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "uv"
+    fake.write_text(
+        '#!/usr/bin/env bash\nsku="${@: -1}"\necho "$sku" >> "$CALLS"\n[[ "$sku" == "$FAILING" ]] && exit 1\n'
+        'echo new > "$MODELS_DIR/${sku,,}/scenes.json"\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    git = ("git", "-C", str(repo))
+    subprocess.run([*git, "init", "-q"], check=True)  # noqa: S603
+    subprocess.run([*git, "add", "-A"], check=True)  # noqa: S603
+    subprocess.run([*git, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"], check=True)  # noqa: S603
+    output, calls = tmp_path / "output", tmp_path / "calls"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "MODELS_DIR": str(repo / "models"),
+        "GITHUB_OUTPUT": str(output),
+        "CALLS": str(calls),
+        "FAILING": failing,
+    }
+    command = [str(shutil.which("bash")), str(repo / "scripts" / SCRIPT.name)]
+    done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)  # noqa: S603
+    return done, (output.read_text(encoding="utf-8").split() if output.exists() else [])
+
+
+def test_script_asks_once_per_committed_catalogue_and_reports_change(tmp_path: Path) -> None:
+    done, outputs = _run_script(tmp_path, ["H0001", "H0002"])
+
+    assert done.returncode == 0 and outputs == ["changed=true"]
+    assert sorted((tmp_path / "calls").read_text(encoding="utf-8").split()) == ["H0001", "H0002"]
+
+
+def test_script_fails_every_other_sku_still_runs_and_nothing_is_proposed(tmp_path: Path) -> None:
+    done, outputs = _run_script(tmp_path, ["H0001", "H0002"], failing="H0001")
+
+    assert done.returncode == 1 and outputs == ["failed=H0001"]
+    assert "H0002" in (tmp_path / "calls").read_text(encoding="utf-8")
+
+
+def test_script_refuses_when_nothing_is_committed(tmp_path: Path) -> None:
+    done, outputs = _run_script(tmp_path, [])
+
+    assert done.returncode == 1 and outputs == [] and "no committed scenes.json" in done.stderr
+
+
+def test_workflow_proposes_changes_only_after_a_fully_successful_refresh() -> None:
+    steps = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["refresh"]["steps"]
+    refresh = next(step for step in steps if step.get("id") == "refresh")
+    propose = next(step for step in steps if "gh pr create" in step.get("run", ""))
+
+    assert refresh["run"] == "bash scripts/refresh-scene-catalogues.sh" and "continue-on-error" not in refresh
+    assert propose["if"] == "success() && steps.refresh.outputs.changed == 'true'"
