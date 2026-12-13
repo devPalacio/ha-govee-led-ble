@@ -219,10 +219,15 @@ def _palette(content: Mapping[str, Any], model: Model, speed: int, code: int) ->
     pairs = []
     for pair in raw:
         family_code = pair.get("family") if isinstance(pair, Mapping) else None
-        family = families.get(family_code) if isinstance(family_code, int) else None
+        family = families.get(family_code) if type(family_code) is int else None
         variant = pair.get("variant") if isinstance(pair, Mapping) else None
         variants = {style.code for style in family.substyles} if family else set()
-        if family is None or variant not in variants or (combined and not family.supports_multi):
+        if (
+            family is None
+            or type(variant) is not int
+            or variant not in variants
+            or (combined and not family.supports_multi)
+        ):
             raise EffectError(f"effect {family_code}/{variant} is not in the catalogue")
         pairs.append((family.code, int(variant)))
     colours_raw = content.get("palette")

@@ -165,8 +165,14 @@ class PaletteSpec:
 
     def colour_bounds(self, pairs: tuple[tuple[int, int], ...]) -> tuple[int, int]:
         by_code = {family.code: family for family in self.families}
-        if not pairs or any(code not in by_code for code, _ in pairs):
-            raise ValueError("palette needs known effect families")
+        if not pairs or any(
+            type(code) is not int
+            or type(variant) is not int
+            or code not in by_code
+            or all(style.code != variant for style in by_code[code].substyles)
+            for code, variant in pairs
+        ):
+            raise ValueError("palette needs known effect families and variants")
         selected = [by_code[code] for code, _ in pairs]
         return max(f.palette_min for f in selected), min(f.palette_max for f in selected)
 

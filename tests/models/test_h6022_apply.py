@@ -1,11 +1,14 @@
 """Ordinary editor Apply through the registered model, including confirmed activation."""
 
+from dataclasses import replace
+
 import pytest
 
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import EffectError
 from custom_components.ha_govee_led_ble.models.h6022 import MODEL
 from custom_components.ha_govee_led_ble.protocol.transport import uploads
+from custom_components.ha_govee_led_ble.runtime.intents import PaletteDiy, frames
 from tests.studio_client import saved, ws
 
 LAMP_SKU = "H6022"
@@ -52,3 +55,11 @@ def test_gradual_refusals() -> None:
         compile_content(MODEL, content, diy_code=37)
     with pytest.raises(EffectError, match="DIY destination from 1 to 240"):
         compile_content(MODEL, {**content, "palette": [[255, 0, 0], [0, 0, 255]]}, diy_code=0)
+    valid = {**content, "palette": [[255, 0, 0], [0, 0, 255]]}
+    for field in ("family", "variant"):
+        with pytest.raises(EffectError, match="not in the catalogue"):
+            compile_content(MODEL, {**valid, field: False}, diy_code=37)
+    intent = compile_content(MODEL, valid, diy_code=37).intent
+    assert isinstance(intent, PaletteDiy)
+    with pytest.raises(ValueError, match="variants"):
+        frames(MODEL, replace(intent, pairs=((0, 1),)))
