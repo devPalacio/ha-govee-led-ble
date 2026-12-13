@@ -1,13 +1,15 @@
 """Module DreamView commands, query replies and acknowledgements have distinct bodies."""
 
+import asyncio
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 
 from custom_components.ha_govee_led_ble.models.vocab import DreamView, Read
 from custom_components.ha_govee_led_ble.runtime import intents
 from custom_components.ha_govee_led_ble.runtime.status import Ack, Reply, decode, reply_keys
-from tests.fake_lamp import frame
+from tests.fake_lamp import FakeClient, Lamp, frame, lamp_for
 from tests.lamps import HVIDEO
 
 MODEL = replace(HVIDEO, dreamview=DreamView(10, enabled=True, same_brightness=True, module_addressed=True))
@@ -50,6 +52,20 @@ def test_module_setting(read, intent, selector, write, query, result, value):
 def test_switch_report_is_not_query_or_ack():
     assert decode(MODEL, frame(0xEE, 0x60, 1, 2)) == Reply(("report", 0x60), {"dreamview": False})
     assert decode(MODEL, frame(0xEE, 0x60, 9, 1)) == Reply(("report", 0x60))
+
+
+async def test_module_switch_write_changes_switch_only():
+    lamp = Lamp(replace(lamp_for("HVIDEO"), model=MODEL))
+    client = Mock(spec=FakeClient)
+    received: asyncio.Queue[bytes] = asyncio.Queue()
+    client.notify.side_effect = received.put_nowait
+    for request, reply in (
+        (frame(0x33, 0x60, 1, 1, 1), frame(0x33, 0x60, 1, 0)),
+        (frame(0xAA, 0x60, 1, 1), frame(0xAA, 0x60, 1, 1)),
+        (frame(0xAA, 0x60, 4), frame(0xAA, 0x60, 4, 0)),
+    ):
+        lamp.handle(client, request)
+        assert await asyncio.wait_for(received.get(), 1) == reply
 
 
 def test_direct_model_keeps_module_brightness_ack_and_flag_semantics():

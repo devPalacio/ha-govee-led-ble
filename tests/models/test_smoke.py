@@ -4,12 +4,14 @@ import pytest
 from homeassistant.const import STATE_OFF, STATE_ON
 
 from custom_components.ha_govee_led_ble.models.registry import MODELS
-from custom_components.ha_govee_led_ble.models.vocab import Capability
+from custom_components.ha_govee_led_ble.models.vocab import Capability, WhiteBalanceScale
 from tests.conftest import call
 
 
 @pytest.mark.parametrize(("model", "lamp"), [(model, model.sku) for model in MODELS.values()], indirect=["lamp"])
 async def test_every_model_sets_up_controls_and_unloads(hass, setup_entry, model, lamp) -> None:
+    if model.video and model.video.white_balance is WhiteBalanceScale.DIRECT_POSITION:
+        lamp.white_balance_position = bytes([37])  # simulated observed state, not a model default
     entry = await setup_entry(model.sku)
     entity = f"light.govee_{model.sku.lower()}"
     resolved = entry.runtime_data.resolved

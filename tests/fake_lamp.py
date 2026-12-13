@@ -94,6 +94,14 @@ AUTO_GAINS = bytes(3)  # video_settings.ksy white_balance: not manual
 _CAMERA_REGISTERS = (Domain.strip_direction, Domain.camera_position, Domain.gradual, Domain.gradual_early)
 HEALTHY = 1  # camera_controls.ksy camera_status
 SAME_BRIGHTNESS = 0x04  # dreamview.ksy module_setting
+_MODULE_QUERY_DOMAINS = {
+    1: Domain.dreamview,
+    3: Domain.dreamview_brightness,
+    5: Domain.dreamview_members,
+    9: Domain.dreamview_saturation,
+    10: Domain.dreamview_sample,
+    11: Domain.dreamview_sound,
+}
 LIGHT_STATUS = (0x30, 0x01)  # lamp_reports.ksy: the detail report, then its light status kind
 _DREAMVIEW_BODY = {  # the bytes each setting's command and reply share
     Domain.dreamview: 1,
@@ -413,16 +421,16 @@ class Lamp:
                 self.blank_screen = payload
         elif command.opcode == _RELATIVE_BRIGHTNESS:
             self.edges = data[2 : 4 + data[3]]
-        elif int(command.opcode) == Domain.dreamview_brightness:  # a level at one position
-            levels = bytearray(self.dreamview[Domain.dreamview_brightness].ljust(command.body.position + 1, b"\0"))
-            levels[command.body.position] = command.body.level
-            self.dreamview[Domain.dreamview_brightness] = bytes(levels)
-        elif int(command.opcode) == Domain.dreamview_members:  # one member's connection
-            members = bytearray(self.dreamview[Domain.dreamview_members])
-            members[command.body.member] = command.body.connected
-            self.dreamview[Domain.dreamview_members] = bytes(members)
-        elif int(command.opcode) in self.dreamview:  # the rest store their body as the query replies it
-            self.dreamview[int(command.opcode)] = data[2 : 2 + _DREAMVIEW_BODY[int(command.opcode)]]
+        elif int(command.opcode) in self.dreamview:
+            domain, payload = int(command.opcode), data[2:]
+            if (
+                domain == Domain.dreamview_module
+                and self.speaks.model.dreamview
+                and self.speaks.model.dreamview.module_addressed
+                and payload[0] in _MODULE_QUERY_DOMAINS
+            ):
+                domain, payload = _MODULE_QUERY_DOMAINS[payload[0]], payload[1:]
+            self._store_dreamview(domain, payload)
         elif command.opcode == Cmd.CommandOp.power:
             self.power = bool(command.body.is_on)
         elif command.opcode == Cmd.CommandOp.brightness:  # stored as the frame carries it: a percent or a register
@@ -465,6 +473,15 @@ class Lamp:
             else:
                 for n in hit:
                     self.segments[n] = (body.percent, self.segments[n][1])
+
+    def _store_dreamview(self, domain: int, payload: bytes) -> None:
+        if domain in (Domain.dreamview_brightness, Domain.dreamview_members):
+            position, value = (payload[1], payload[0]) if domain == Domain.dreamview_brightness else payload[:2]
+            state = bytearray(self.dreamview[domain].ljust(position + 1, b"\0"))
+            state[position] = value
+            self.dreamview[domain] = bytes(state)
+        else:
+            self.dreamview[domain] = payload[: _DREAMVIEW_BODY[domain]]
 
     def _static_reply(self) -> bytes:
         if self.speaks.whole_colour:
@@ -530,6 +547,13 @@ class Lamp:
             return frame(QUERY_PREFIX, domain, group, len(payload), payload)
         if domain == _RELATIVE_BRIGHTNESS:
             return frame(QUERY_PREFIX, domain, self.edges)
+        if (
+            domain == Domain.dreamview_module
+            and self.speaks.model.dreamview
+            and self.speaks.model.dreamview.module_addressed
+            and group in _MODULE_QUERY_DOMAINS
+        ):
+            return frame(QUERY_PREFIX, domain, group, self.dreamview[_MODULE_QUERY_DOMAINS[group]])
         if domain in self.dreamview:
             return frame(QUERY_PREFIX, domain, self.dreamview[domain])
         if (value := values.get(domain) or self.versions.get(domain)) is None:
