@@ -309,11 +309,13 @@ export function buildScenePreviewRequest(
     return undefined;
   }
   const content = sceneContentAtSpeed(state.content, state.speedIndex);
-  return content.kind === "scene_builtin"
+  const preserveLayers = state.selectedItem && state.speedIndex === null &&
+    state.selectedScene.speed && "minimum" in state.selectedScene.speed;
+  return content.kind === "scene_builtin" && !preserveLayers
     ? { kind: "scene", scene: state.selectedScene, speedIndex: state.speedIndex }
     : {
         kind: "snapshot",
         name: state.name.trim() || state.selectedScene.display_name,
-        content,
+        content: preserveLayers && state.sceneReferences ? { ...content, template: state.sceneReferences.target } : content,
       };
 }

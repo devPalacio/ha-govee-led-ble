@@ -35,6 +35,21 @@ test("scene identity is stable", () => {
   expect(sceneKey(scene)).toBe("builtin:1:2");
 });
 
+test("a saved builtin previews its own unchanged speed, not the lamp default", () => {
+  const content = { kind: "scene_builtin" as const, template: { scene_id: 1, effect_id: 2 }, speed_index: null };
+  const state = {
+    ...initialSceneBrowserState(),
+    catalogue: { schema_version: 1, enabled: true, scenes: [scene], categories: [] },
+    selectedScene: { ...scene, speed: { minimum: 1, maximum: 100, default_index: 70 } },
+    selectedItem: {
+      schema_version: 1, id: "copy", version: 1, updated_at: "", name: "Copy", content,
+      content_hash: "", origin: { kind: "authored", source_id: null }, extensions: {},
+    },
+    content, name: "Copy", speedIndex: null,
+  };
+  expect(buildScenePreviewRequest(state, "custom:copy", true, true)).toEqual({ kind: "snapshot", name: "Copy", content });
+});
+
 test("speed glyphs retain clear accessible labels", () => {
   expect(sceneSpeedOptions(3, 2)).toEqual([
     { value: 0, label: "▸", ariaLabel: "Slow" },
