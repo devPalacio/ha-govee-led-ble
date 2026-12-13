@@ -268,7 +268,7 @@ class Commands:
     def _rebuild_inline_steps(
         self, m: Model, steps: list[tuple[Intent, list[bytes]]], values: Mapping[FieldKey, object]
     ) -> list[tuple[Intent, list[bytes]]]:
-        rebuilt = [(step, list(intents.frames(m, step))) for step, _frames in steps]
+        rebuilt = self._build_steps(m, (step for step, _frames in steps))
         if values != {key: value for step, _frames in rebuilt for key, value in self._fields(m, step).items()}:
             raise ValueError("video setting identity changed while connecting; retry")
         return rebuilt
@@ -387,7 +387,10 @@ class Commands:
     def _build_steps(self, m: Model, every: Iterable[Intent]) -> list[tuple[Intent, list[bytes]]]:
         built: list[tuple[Intent, list[bytes]]] = []
         for step in every:
-            if isinstance(step, intents.PartPower) and m.commands.writers.part_mask is not None:
+            if isinstance(step, intents.EdgeBrightness) and m.video is not None and m.video.preserve_edge_pair:
+                intents.check_retained_edges(m, step)
+                built.append((step, []))
+            elif isinstance(step, intents.PartPower) and m.commands.writers.part_mask is not None:
                 part_mask_bits(m.parts)
                 if Read.PARTS not in m.reads or Read.PARTS in m.status.bulk:
                     raise ValueError("combined part writes need a standalone part read")
@@ -674,6 +677,12 @@ class Commands:
     async def _prepare_step(
         self, m: Model, intent: Intent, frames: list[bytes], values: Mapping[FieldKey, object]
     ) -> tuple[list[bytes], Mapping[FieldKey, object]]:
+        if isinstance(intent, intents.EdgeBrightness) and m.video is not None and m.video.preserve_edge_pair:
+            fresh = await self.read([Query(Read.RELATIVE_BRIGHTNESS)], once=True)
+            retained = fresh.get("retained_edge_pair")
+            if not isinstance(retained, bytes):
+                raise UnansweredError("relative brightness needs a fresh complete edge reply")
+            return intents.retained_edge_frame(m, intent, retained), {**values, "retained_edge_pair": retained}
         if isinstance(intent, intents.SetLowBlueLight) and intent.level is None:
             spec = m.control_spec(Control.LOW_BLUE_LIGHT)
             assert isinstance(spec, LowBlueLightSpec)
@@ -701,14 +710,22 @@ class Commands:
             template_ack = (
                 isinstance(intent, intents.LayeredEffect) and m.effects[EffectKind.LAYERED].layered_ack_prefix
             )
-            return await self._send(
+            dreamview_ack = (
+                isinstance(intent, intents.DREAMVIEW_INTENTS)
+                and m.dreamview is not None
+                and m.dreamview.max_members is None
+            )
+            events = await self._send(
                 frames,
                 m.pacing.reply,
                 ack_each=ack_each,
                 template_ack=template_ack,
-                retire_unanswered=isinstance(intent, intents.PartPower)
-                and m.status.part_dialect is PartDialect.INDEXED,
+                retire_unanswered=dreamview_ack
+                or (isinstance(intent, intents.PartPower) and m.status.part_dialect is PartDialect.INDEXED),
             )
+            if dreamview_ack and not all(isinstance(event, Ack) for event in events):
+                raise UnansweredError("DreamView setting was not acknowledged")
+            return events
         self.state.invalidate_appearance()
         try:
             return await self._send(frames, m.pacing.reply, ack_each=ack_each)
@@ -744,7 +761,14 @@ class Commands:
         sends = [(query, frame) for query in queries for frame in intents.frames(self.identity.current, query)]
         fresh: dict[FieldKey, object] = {}
         for query, frame in sends:
-            required = _combined(self.identity.current, query.read)
+            model = self.identity.current
+            if query.read is Read.RELATIVE_BRIGHTNESS and model.video is not None and model.video.preserve_edge_pair:
+                (event,) = await self._send([frame], model.pacing.read, retire_unanswered=True)
+                if not isinstance(event, Reply):
+                    raise UnansweredError("relative brightness needs a fresh complete edge reply")
+                fresh.update(event.fields)
+                continue
+            required = _combined(model, query.read)
             while (
                 not _answered(
                     event := (await self._send([frame], self.identity.current.pacing.read, required=required))[0]
@@ -788,6 +812,7 @@ class Commands:
                 waiter = self._waiters[key] = asyncio.get_running_loop().create_future()
             asking = frame[0] == BULK_PREFIX
             a1_trailer = frame[0] == A1_PREFIX and waiter is not None
+            upload_ack = key is not None and key[0] == "ack" and key[1] in _UPLOADS
             event = None
             try:
                 if asking:
@@ -817,7 +842,7 @@ class Commands:
                     self._bulk.ask(False)
                 if key is not None and self._waiters.get(key) is waiter:
                     del self._waiters[key]
-                if (a1_trailer or retire_unanswered) and event is None:
+                if (upload_ack or retire_unanswered) and event is None:
                     await self.link.release()  # a late opcode-only reply cannot identify the next attempt
             events.append(event)
             if ack_each and key is not None and key[0] == "ack":
@@ -825,7 +850,7 @@ class Commands:
                     raise RejectedError("the lamp refused the command")
                 if event is None and index < len(frames) - 1:
                     raise UnansweredError("the lamp did not acknowledge the command")
-            if key is not None and key[1] in _UPLOADS and key[0] == "ack":
+            if upload_ack:
                 if event is None:
                     raise UnansweredError("the lamp did not acknowledge the upload")
                 if isinstance(event, Ack) and not event.ok:

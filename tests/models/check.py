@@ -565,7 +565,7 @@ def _settings(model: Model) -> list[str]:
         errors.append("segment pages need a positive group size")
     if isinstance(model.geometry.sections, SectionLayout):
         errors.extend(_section_source(model))
-    if model.dreamview is not None and model.dreamview.max_members < 1:
+    if model.dreamview is not None and model.dreamview.max_members is not None and model.dreamview.max_members < 1:
         errors.append("DreamView needs a positive member limit")
     # Axes are checked under every rule outcome: a rule may give a capability and the axis it needs together.
     resolved = outcomes(model)

@@ -209,12 +209,18 @@ def _decode_query(model: Model, body: Any, factory_geometry: Callable[[], Geomet
             module = model.dreamview is not None and model.dreamview.module_addressed
             if setting == "same_brightness" or module:
                 field = "dreamview" if setting == "switch" else f"dreamview_{setting}"
-                return Reply(key, _dreamview_fields(field, data.body, module=module))
+                fields = _dreamview_fields(field, data.body, module=module)
+                if setting == "brightness" and model.dreamview is not None and model.dreamview.max_members is None:
+                    fields[field, 0] = data.body.level[0]
+                return Reply(key, fields)
             return Reply(key)
         case _ if domain.startswith("dreamview"):
             return Reply((domain, 0), _dreamview_fields(domain, data))
         case "relative_brightness" if model.video is not None:
-            return Reply((domain, 0), {domain: tuple(data.edges[: len(model.video.brightness_zones)])})
+            edge_fields: dict[FieldKey, object] = {domain: tuple(data.edges[: len(model.video.brightness_zones)])}
+            if model.video.preserve_edge_pair:
+                edge_fields["retained_edge_pair"] = data.retained_edge_pair
+            return Reply((domain, 0), edge_fields)
     return Reply((domain, 0))
 
 

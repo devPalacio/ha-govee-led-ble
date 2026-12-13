@@ -424,7 +424,7 @@ class Lamp:
             else:
                 self.blank_screen = payload
         elif command.opcode == _RELATIVE_BRIGHTNESS:
-            self.edges = data[2 : 4 + data[3]]
+            self.edges = data[2 : 4 + data[3]] + getattr(command.body, "retained_edge_pair", b"")
         elif int(command.opcode) in self.dreamview:
             domain, payload = int(command.opcode), data[2:]
             if (

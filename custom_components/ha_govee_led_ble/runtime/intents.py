@@ -244,15 +244,16 @@ type DreamviewIntent = (
     | DreamviewMemberBrightness
     | DreamviewMemberConnection
 )
-DREAMVIEW_INTENTS = (
-    DreamviewSwitch,
-    DreamviewSaturation,
-    DreamviewSample,
-    DreamviewSound,
-    DreamviewSameBrightness,
-    DreamviewMemberBrightness,
-    DreamviewMemberConnection,
-)
+_DREAMVIEW_EVIDENCE: dict[type, Read] = {
+    DreamviewSwitch: Read.DREAMVIEW,
+    DreamviewSaturation: Read.DREAMVIEW_SATURATION,
+    DreamviewSample: Read.DREAMVIEW_SAMPLE,
+    DreamviewSound: Read.DREAMVIEW_SOUND,
+    DreamviewSameBrightness: Read.DREAMVIEW_SAME_BRIGHTNESS,
+    DreamviewMemberBrightness: Read.DREAMVIEW_BRIGHTNESS,
+    DreamviewMemberConnection: Read.DREAMVIEW_MEMBERS,
+}
+DREAMVIEW_INTENTS = tuple(_DREAMVIEW_EVIDENCE)
 
 
 @dataclass(frozen=True)
@@ -570,7 +571,7 @@ def also_changed(m: Model, intent: Intent, mode: object) -> list[Read]:
     dark = isinstance(intent, SegmentColour) and all(rgb == (0, 0, 0) for _segments, rgb in intent.groups)
     if isinstance(intent, SegmentColour | SegmentColourTemp | SegmentBrightness) and not dark:
         found.append(Read.POWER)
-    if isinstance(intent, DreamviewMemberBrightness):
+    if isinstance(intent, DreamviewMemberBrightness) and evidence(m, intent) != Read.DREAMVIEW_BRIGHTNESS:
         found.append(Read.DREAMVIEW_BRIGHTNESS)  # the positions are read back, not guessed
     if isinstance(intent, DreamviewMemberConnection):
         found.append(Read.DREAMVIEW_MEMBERS)
@@ -583,8 +584,12 @@ def also_changed(m: Model, intent: Intent, mode: object) -> list[Read]:
 
 def evidence(m: Model, intent: Intent) -> Evidence | None:
     """What confirms an intent. A video setting is confirmed by the lamp accepting it, as the reference does."""
+    if isinstance(intent, DREAMVIEW_INTENTS) and m.dreamview is not None and m.dreamview.max_members is None:
+        return _DREAMVIEW_EVIDENCE[type(intent)]
     if isinstance(intent, SetRegister):
         return intent.register.read
+    if isinstance(intent, EdgeBrightness) and m.video is not None and m.video.preserve_edge_pair:
+        return Read.RELATIVE_BRIGHTNESS
     if isinstance(intent, HdrContrast):
         return Read.HDR_CONTRAST
     if isinstance(intent, BlackBorder):
@@ -704,6 +709,8 @@ def setting_fields(m: Model, intent: Intent) -> dict[FieldKey, object]:
             return {Read.HDR_CONTRAST.value: position}
         case BlackBorder(enabled):
             return {Read.BLACK_BORDER.value: enabled}
+        case DreamviewMemberBrightness(0, level) if m.dreamview is not None and m.dreamview.max_members is None:
+            return {("dreamview_brightness", 0): level}
         case DreamviewSwitch(enabled):
             return {Read.DREAMVIEW.value: enabled}
         case DreamviewSaturation(percent):
@@ -802,6 +809,20 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
     raise ValueError(f"unknown intent {intent!r}")
 
 
+def check_retained_edges(m: Model, intent: EdgeBrightness) -> None:
+    _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
+    assert m.video is not None
+    if len(intent.levels) != len(m.video.brightness_zones) or any(
+        type(level) is not int or not 1 <= level <= PERCENT_MAX for level in intent.levels
+    ):
+        raise ValueError("relative brightness needs one percentage per edge")
+
+
+def retained_edge_frame(m: Model, intent: EdgeBrightness, retained: bytes) -> list[bytes]:
+    check_retained_edges(m, intent)
+    return guard(m.schema, [video_settings.relative_brightness(intent.levels, retained)], m.transfers)
+
+
 def _video_setting(m: Model, intent: VideoSettingIntent) -> bytes:
     match intent:
         case WhiteBalance(position):
@@ -820,6 +841,8 @@ def _video_setting(m: Model, intent: VideoSettingIntent) -> bytes:
             _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
             if len(levels) != len(m.video.brightness_zones):
                 raise ValueError(f"relative brightness needs a level for each of {', '.join(m.video.brightness_zones)}")
+            if m.video.preserve_edge_pair:
+                raise ValueError("relative brightness requires a fresh edge reply")
             return video_settings.relative_brightness(levels)
         case BlankScreen(enabled, policy):
             _require(m, VideoSetting.BLANK_SCREEN)
@@ -1069,10 +1092,15 @@ def _dreamview(m: Model, intent: Intent) -> bytes:
             return dreamview.same_brightness(enabled)
         case DreamviewMemberBrightness(position, level):
             _percent(level, "brightness")
-            if not 0 <= position <= m.dreamview.max_members:
+            if m.dreamview.max_members is None:
+                if position != 0:
+                    raise ValueError("no evidenced DreamView member at this position")
+            elif not 0 <= position <= m.dreamview.max_members:
                 raise ValueError(f"position must be 0 for the lamp or 1 to {m.dreamview.max_members} for a member")
             return (dreamview_module.member_brightness if module else dreamview.member_brightness)(position, level)
         case DreamviewMemberConnection(member, connected):
+            if m.dreamview.max_members is None:
+                raise ValueError("no evidenced DreamView member at this index")
             if not 0 <= member < m.dreamview.max_members:
                 raise ValueError(f"member must be from 0 to {m.dreamview.max_members - 1}")
             return (dreamview_module.member_connection if module else dreamview.member_connection)(member, connected)

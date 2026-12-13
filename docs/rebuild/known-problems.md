@@ -61,6 +61,8 @@ Migration from master is deferred and no model carries any of it: see [migration
 - **DreamView uses existing groups.** Home Assistant can change settings, switch DreamView on or off, and connect
   or disconnect existing members. It cannot build, clear or delete a group: adding a member needs a command version
   only the cloud supplies. Remove member lamps from Home Assistant to avoid competing for their connections.
+  H66A0 reports ten raw connection slots but not a member roster or effective capacity. Its individual member
+  brightness and connection writes are unavailable, even after reading the slots; group brightness remains usable.
 - **Turning sound effects off is accepted on a lamp without that feature.** Off is already its behaviour.
 - **A version 1 handshake step is not retried within a connection.** The reference retries a step up to three
   times, 300 ms apart; we fail the connection and rely on reconnecting.

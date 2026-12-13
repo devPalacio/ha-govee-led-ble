@@ -136,7 +136,10 @@ and you extend it with what you learn. It stays outside the repository.
   module `60`. Use `dreamview_module::command`, `::query` and `::reply` in the corresponding model schema branches.
   The switch query includes group `01`; it does not switch the group on. A write acknowledgement matches its
   selector, not a member or transaction, so late acknowledgements for the same selector are indistinguishable.
-  Direct-command lamps keep their existing schema and dialect.
+  An unanswered write that requires acknowledgement retires its subscription before a retry.
+  With no evidenced group capacity or member roster, set `max_members=None`: only group settings and brightness
+  position zero are writable. Each requires a matching acknowledgement and fresh readback; connection status bytes
+  are not evidence of a member's identity or presence. Direct-command lamps keep their existing schema and dialect.
 - **Blank-screen timers:** select `Video.blank_screen_timer_choices` only where the reachable editor offers those
   delays. This limits explicit profile authoring, not observed values or restoration.
 - **White balance calibration:** `Model.calibrate_white_balance` exposes a one-shot configuration button.
@@ -156,6 +159,8 @@ and you extend it with what you learn. It stays outside the repository.
   Direct writes require matching post-write query evidence, not queued or unsolicited replies.
   Omitted profile and restore values remain unchanged; Live changes a direct position only when its original observed position is known and no request remains pending or unconfirmed,
   so Cancel restores that value rather than fabricated gains.
+- **Relative brightness:** when `Video.preserve_edge_pair` is set, the four edge levels share `ae/01` with two other bytes.
+  Read the pair before each write and confirm all six bytes with a new query. Never substitute cached values or zeros.
 - **Picture/capture video:** `Video.layout` selects the finite picture-first six-byte selector, retaining the
   existing Movie/Game and full-screen choices.
   `PICTURE_CAPTURE` preserves raw reported capture values; `PICTURE_CAPTURE_NORMALISED` treats only 9 as All and
@@ -234,7 +239,7 @@ and you extend it with what you learn. It stays outside the repository.
   Fixed-count normal RGBIC templates use `rgbic_normal_layered_presets(lights)` and the existing layered language;
   their presets retain the normal scene activation code rather than a palette DIY start.
   `layered_recipe=Recipe.GROUPED_METEORS` offers fresh Meteor, Shower, Bloom and Stack templates with grouped colours.
-  Their direction selects the seed at the resolved light count. Saved expanded layers bypass grouped expansion.
+  Each preset selects its own fixed-direction seed at the resolved light count. Saved expanded layers bypass grouped expansion.
 - **Music variations:** `Music.rgbic.scaled_piano` selects the count-dependent piano key and speed behaviour, and
   `scaled_day_and_night` selects its count, speed and speed limit. Add `positional_day_and_night` when the segment
   picker sets wire speed (clamped to the speed range), the speed picker enables fade only at one, and the gradient

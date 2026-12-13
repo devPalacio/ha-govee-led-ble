@@ -4,7 +4,8 @@ meta:
   endian: le
 doc: |
   Body of an acknowledgement after its protocol byte. Ordinary 0x33 command
-  replies and A3 subtype 02/04 uploads report status at absolute byte 2; A3
+  replies and A3 subtype 02/04 uploads report status at absolute byte 2;
+  models declaring a separate subtype 02 template status use byte 3 for authored layers. A3
   subtype 41 music and 58 native-layer uploads report status at absolute byte 3.
   Zero means success. Ordinary positive replies have direct-device evidence; A3
   and negative replies, suffixes, timing and other identities lack device
@@ -12,7 +13,7 @@ doc: |
   upload prefix byte is not a transaction ID; one report shows it repeating the
   music mode, which remains unconfirmed, so the field keeps a neutral name. A
   delayed same-subtype acknowledgement during a later attempt is
-  indistinguishable. An acknowledgement never establishes applied device state,
+  indistinguishable, so an unanswered upload retires its subscription. An acknowledgement never establishes applied device state,
   and an attempted upload is not replayed after an uncertain result. Structural
   reuse by other SKUs is not qualification.
 types:
@@ -39,3 +40,6 @@ types:
         value: protocol == 0xa3
       is_success:
         value: status == 0
+      template_success:
+        value: unknown_tail[0] == 0
+        if: is_upload and opcode == 2

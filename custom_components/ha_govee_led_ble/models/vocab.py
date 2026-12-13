@@ -765,6 +765,7 @@ class Video:
     blank_screen: BlankScreenPolicy | None = None  # the policy sent when a profile names none
     sound_effects: bool = False
     registers: frozenset[VideoSetting] = frozenset()  # white balance, relative brightness, blank screen
+    preserve_edge_pair: bool = False
     inline_zones: bool = False  # four brightness values travel in the mode selector, not 0xae
     three_submodes: bool = False  # the resolved inline layout offers value 2 as well as 0 and 1
     layout: VideoLayout = VideoLayout.STANDARD
@@ -799,7 +800,7 @@ class Video:
 class DreamView:
     """DreamView sync-group leadership: member capacity and identity-gated capabilities."""
 
-    max_members: int
+    max_members: int | None  # None when no member roster or capacity is available
     enabled: bool = False  # leads a DreamView group of member lamps
     same_brightness: bool = False
     module_addressed: bool = False

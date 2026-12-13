@@ -78,10 +78,10 @@ def black_border(enabled: bool) -> bytes:
     return serialize_frame(root)
 
 
-def relative_brightness(edges: Sequence[int]) -> bytes:
+def relative_brightness(edges: Sequence[int], retained: bytes = b"") -> bytes:
     root, body = _frame(Video.CommandOp.relative_brightness, Video.RelativeBrightness)
     body.selector = bytes((_EDGES,))
     body.num_edges = len(edges)
     body.edges = list(edges)
-    body.unknown_tail = bytes(_BODY_SIZE - _RELATIVE_HEAD - len(edges))
+    body.unknown_tail = retained + bytes(_BODY_SIZE - _RELATIVE_HEAD - len(edges) - len(retained))
     return serialize_frame(root)
