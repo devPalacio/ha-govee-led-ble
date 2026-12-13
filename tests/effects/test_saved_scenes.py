@@ -1,14 +1,22 @@
 """Built-in scenes saved in Effect Studio by an earlier release run as the scene itself, at their saved speed."""
 
+from dataclasses import replace
+
 import pytest
 
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import EffectError
 from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content, scene_layer_content
 from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content, encode, layer_from_content
+from custom_components.ha_govee_led_ble.effects.templates import layered_template
 from custom_components.ha_govee_led_ble.models.catalogue import Scene as CatalogueScene
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType
-from custom_components.ha_govee_led_ble.models.vocab import DEFAULT_BLANK_LAYER, Model, resolve
+from custom_components.ha_govee_led_ble.models.vocab import (
+    DEFAULT_BLANK_LAYER,
+    Model,
+    resolve,
+    rgbic_normal_layered_presets,
+)
 from custom_components.ha_govee_led_ble.protocol.frame import parse
 from custom_components.ha_govee_led_ble.protocol.transport import uploads
 from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import EffectBodies, layered_effect_body
@@ -59,6 +67,28 @@ def test_preset_and_scene_layers_share_one_content_shape() -> None:
     )
 
     assert scene_layer_content(body) == expected
+
+
+@pytest.mark.parametrize("lights", [50, 100])
+def test_normal_layered_presets_compile_and_start_their_scene(lights: int) -> None:
+    model = replace(
+        CURRENT_RGBIC_MODEL,
+        geometry=replace(CURRENT_RGBIC_MODEL.geometry, lights=lights),
+        layered_recipe=None,
+        layered_presets=rgbic_normal_layered_presets(lights),
+    )
+
+    for preset in model.layered_presets:
+        compiled = compile_content(model, layered_template(model, preset.preset_id))
+        written = frames(model, compiled.intent)
+        assert all(len(frame) == 20 for frame in written)
+        assert written[-1][:5] == bytes((0x33, 0x05, 0x04, 0xD2, 0x07))
+
+    by_id = {preset.preset_id: preset for preset in model.layered_presets}
+    assert all(layer.palette == by_id[31].layers[0].palette for layer in by_id[31].layers)
+    assert [layer.priority for layer in by_id[30].layers[-2:]] == [0, 0]
+    assert [layer.area.start_tenths for layer in by_id[26].layers] == [9, 5, 2]
+    assert all(layer.selection.param_2 == lights // 5 for layer in by_id[25].layers)
 
 
 @pytest.mark.parametrize(

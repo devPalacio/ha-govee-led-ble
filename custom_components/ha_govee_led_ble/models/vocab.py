@@ -82,6 +82,7 @@ from .music import (
     RgbicMusicOptions,
     rgbic_music,
 )
+from .normal_layered_presets import rgbic_normal_layered_presets
 from .rules import (
     Case,
     IdentityValue,
@@ -1027,6 +1028,7 @@ __all__ = [
     "resolve",
     "rgbic_layered_presets",
     "rgbic_music",
+    "rgbic_normal_layered_presets",
     "scenes",
     "segment_mask_lsb",
     "segment_mask_pair",
