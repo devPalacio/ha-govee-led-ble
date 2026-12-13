@@ -1,0 +1,53 @@
+"""H6022 whole-lamp declaration under migration."""
+
+from ..vocab import (
+    COLOUR_MODE_1,
+    MUSIC_PALETTE,
+    STATE_READS,
+    VERSION_READS,
+    Capability,
+    Geometry,
+    KelvinRange,
+    Model,
+    Music,
+    MusicMode,
+    MusicPreset,
+    ProtocolId,
+    Queries,
+    StandardCommands,
+    StandardStatus,
+)
+
+
+def _preset(slug: str, code: int, **settings: int) -> MusicMode:
+    return MusicMode(slug, code, MusicPreset(MUSIC_PALETTE, settings), colour_modes=(), default_colour_mode=None)
+
+
+MODEL = Model(
+    sku="H6022",
+    protocol_ids=frozenset({ProtocolId(1, 1), ProtocolId(2, 1), ProtocolId(2, 2)}),
+    capabilities=frozenset(
+        {Capability.POWER, Capability.BRIGHTNESS, Capability.RGB, Capability.COLOUR_TEMP, Capability.MUSIC}
+    ),
+    geometry=Geometry(sections=1),
+    commands=StandardCommands(kelvin=KelvinRange(2700, 6500)),
+    music=Music(
+        body_format="compact",
+        modes=(
+            _preset("energetic", 0x39, style=1),
+            _preset("rhythm", 0x38, style=1),
+            _preset("spectrum", 0x54, gradient=1),
+            _preset("rolling", 0x63, gradient=1, direction=0),
+            _preset("separation", 0x55, gradient=1),
+            _preset("hopping", 0x33, gradient=0, companion=25),
+            _preset("fountain", 0x64, gradient=1, direction=0),
+            _preset("meteor", 0x65, direction=0),
+        ),
+    ),
+    status=StandardStatus(
+        connect=(*VERSION_READS, *STATE_READS),
+        queries=Queries(colour_mode=COLOUR_MODE_1),
+    ),
+    experimental=True,
+    confirmation_issue=622,
+)
