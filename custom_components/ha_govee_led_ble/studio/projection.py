@@ -271,130 +271,110 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
     if video is None:
         raise ValueError("video settings need a video specification")
     defaults = video.authoring_defaults
+
+    def scalar(
+        label: str, *fields: dict[str, Any], partial: bool = False, policy: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        return {
+            "id": setting.value,
+            "label": label,
+            "kind": "scalar",
+            "fields": list(fields),
+            "blank_screen_policy": policy,
+            **({"partial": True} if partial else {}),
+        }
+
     if setting is VideoSetting.CAPTURE_REGION:
+        default: str | bool
+        choices: tuple[tuple[str | bool, str], ...]
+        label = "Capture region"
         if modes := video.capture_modes:
-            return {
-                "id": setting.value,
-                "label": "Picture style" if video.layout is VideoLayout.FOUR_STYLE else "Capture region",
-                "kind": "scalar",
-                "fields": [
-                    {
-                        "key": "capture_mode",
-                        "label": "Picture style" if video.layout is VideoLayout.FOUR_STYLE else "Capture mode",
-                        "section": "general",
-                        "control": {
-                            "kind": "select",
-                            "default": next(iter(modes)),
-                            "options": [{"value": value, "label": value.title()} for value in modes],
-                        },
-                    }
-                ],
-                "blank_screen_policy": None,
-                **({"partial": True} if video.layout is VideoLayout.FOUR_STYLE else {}),
-            }
-        return {
-            "id": setting.value,
-            "label": "Capture region",
-            "kind": "scalar",
-            "fields": [
-                {
-                    "key": "full_screen",
-                    "label": "Capture area",
-                    "section": "general",
-                    "control": {
-                        "kind": "select",
-                        "default": defaults.whole_screen,
-                        "options": [
-                            {"value": True, "label": "Full screen"},
-                            {"value": False, "label": "Part screen"},
-                        ],
-                    },
-                }
-            ],
-            "blank_screen_policy": None,
-            **({"partial": True} if video.fresh_mode else {}),
-        }
+            partial = video.layout is VideoLayout.FOUR_STYLE
+            field_label = "Capture mode"
+            if partial:
+                label = field_label = "Picture style"
+            key, default = "capture_mode", next(iter(modes))
+            choices = tuple((value, value.title()) for value in modes)
+        else:
+            field_label = "Capture area"
+            key, default, partial = "full_screen", defaults.whole_screen, video.fresh_mode
+            choices = ((True, "Full screen"), (False, "Part screen"))
+        return scalar(
+            label,
+            {
+                "key": key,
+                "label": field_label,
+                "section": "general",
+                "control": {
+                    "kind": "select",
+                    "default": default,
+                    "options": [{"value": value, "label": name} for value, name in choices],
+                },
+            },
+            partial=partial,
+        )
     if setting is VideoSetting.SOUND_EFFECTS:
-        return {
-            "id": setting.value,
-            "label": "Sound effects",
-            "kind": "scalar",
-            "fields": [
-                {
-                    "key": "sound_effects",
-                    "label": "Sound effects",
-                    "section": "general",
-                    "control": {"kind": "switch", "default": defaults.sound_effects},
+        return scalar(
+            "Sound effects",
+            {
+                "key": "sound_effects",
+                "label": "Sound effects",
+                "section": "general",
+                "control": {"kind": "switch", "default": defaults.sound_effects},
+            },
+            {
+                "key": "sound_effects_softness",
+                "label": "Softness",
+                "section": "general",
+                "when_true": "sound_effects",
+                "control": {
+                    "kind": "number",
+                    "default": defaults.softness,
+                    "min": 0 if video.inline_zones else 1,
+                    "max": _DEFAULT_PERCENT - 1 if video.inline_zones else _DEFAULT_PERCENT,
                 },
-                {
-                    "key": "sound_effects_softness",
-                    "label": "Softness",
-                    "section": "general",
-                    "when_true": "sound_effects",
-                    "control": {
-                        "kind": "number",
-                        "default": defaults.softness,
-                        "min": 0 if video.inline_zones else 1,
-                        "max": _DEFAULT_PERCENT - 1 if video.inline_zones else _DEFAULT_PERCENT,
-                    },
-                },
-            ],
-            "blank_screen_policy": None,
-            **({"partial": True} if video.fresh_mode else {}),
-        }
+            },
+            partial=video.fresh_mode,
+        )
     if setting is VideoSetting.HDR_CONTRAST:
-        return {
-            "id": setting.value,
-            "label": "HDR contrast",
-            "kind": "scalar",
-            "fields": [
-                {
-                    "key": setting.value,
-                    "label": "HDR contrast",
-                    "section": "image",
-                    "control": {
-                        "kind": "number",
-                        "min": HDR_POSITIONS.start,
-                        "max": HDR_POSITIONS[-1],
-                        "default": HDR_POSITIONS.start,
-                    },
-                }
-            ],
-            "blank_screen_policy": None,
-            "partial": True,
-        }
+        return scalar(
+            "HDR contrast",
+            {
+                "key": setting.value,
+                "label": "HDR contrast",
+                "section": "image",
+                "control": {
+                    "kind": "number",
+                    "min": HDR_POSITIONS.start,
+                    "max": HDR_POSITIONS[-1],
+                    "default": HDR_POSITIONS.start,
+                },
+            },
+            partial=True,
+        )
     if setting is VideoSetting.BLACK_BORDER:
-        return {
-            "id": setting.value,
-            "label": "Black bar elimination",
-            "kind": "scalar",
-            "fields": [
-                {
-                    "key": "black_border",
-                    "label": "Black bar elimination",
-                    "section": "image",
-                    "control": {"kind": "switch", "default": False},
-                }
-            ],
-            "blank_screen_policy": None,
-        }
+        return scalar(
+            "Black bar elimination",
+            {
+                "key": "black_border",
+                "label": "Black bar elimination",
+                "section": "image",
+                "control": {"kind": "switch", "default": False},
+            },
+        )
     if setting is VideoSetting.BLANK_SCREEN:
         policy = video.blank_screen
         if policy is None:
             raise ValueError("blank screen needs a default policy")
-        return {
-            "id": setting.value,
-            "label": "Blank screen",
-            "kind": "scalar",
-            "fields": [
-                {
-                    "key": "blank_screen",
-                    "label": "Blank screen",
-                    "section": "general",
-                    "control": {"kind": "switch", "default": False},
-                }
-            ],
-            "blank_screen_policy": {
+        return scalar(
+            "Blank screen",
+            {
+                "key": "blank_screen",
+                "label": "Blank screen",
+                "section": "general",
+                "control": {"kind": "switch", "default": False},
+            },
+            policy={
                 "default_detection": policy.detection,
                 "default_low_brightness_seconds": policy.low_brightness_seconds,
                 "default_same_tone_seconds": policy.same_tone_seconds,
@@ -406,51 +386,41 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
                     else {}
                 ),
             },
-        }
+        )
     if setting is VideoSetting.SATURATION:
-        return {
-            "id": setting.value,
-            "label": "Saturation",
-            "kind": "scalar",
-            "fields": [
-                {
-                    "key": "saturation",
-                    "label": "Saturation",
-                    "section": "image",
-                    "control": {
-                        "kind": "number",
-                        "default": defaults.saturation,
-                        "min": 1 if video.fresh_mode else 0,
-                        "max": _DEFAULT_PERCENT,
-                    },
-                }
-            ],
-            "blank_screen_policy": None,
-            **({"partial": True} if video.fresh_mode else {}),
-        }
+        return scalar(
+            "Saturation",
+            {
+                "key": "saturation",
+                "label": "Saturation",
+                "section": "image",
+                "control": {
+                    "kind": "number",
+                    "default": defaults.saturation,
+                    "min": 1 if video.fresh_mode else 0,
+                    "max": _DEFAULT_PERCENT,
+                },
+            },
+            partial=video.fresh_mode,
+        )
     if setting is VideoSetting.WHITE_BALANCE:
         positions = video.white_balance_positions
         direct = video.white_balance is WhiteBalanceScale.DIRECT_POSITION
-        return {
-            "id": setting.value,
-            "label": "White balance",
-            "kind": "scalar",
-            "fields": [
-                {
-                    "key": "white_balance_position",
-                    "label": "White balance",
-                    "section": "image",
-                    "control": {
-                        "kind": "number",
-                        "default": None if direct else max(1, (len(positions) + 1) // 2),
-                        "min": positions.start,
-                        "max": max(1, positions.stop - 1),
-                        **({} if direct else {"endpoints": ["Cool", "Warm"]}),
-                    },
-                }
-            ],
-            "blank_screen_policy": None,
-        }
+        return scalar(
+            "White balance",
+            {
+                "key": "white_balance_position",
+                "label": "White balance",
+                "section": "image",
+                "control": {
+                    "kind": "number",
+                    "default": None if direct else max(1, (len(positions) + 1) // 2),
+                    "min": positions.start,
+                    "max": max(1, positions.stop - 1),
+                    **({} if direct else {"endpoints": ["Cool", "Warm"]}),
+                },
+            },
+        )
     return {
         "id": setting.value,
         "label": "Relative brightness",

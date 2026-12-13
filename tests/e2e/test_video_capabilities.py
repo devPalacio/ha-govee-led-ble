@@ -17,7 +17,7 @@ from pytest_homeassistant.components.diagnostics import get_diagnostics_for_conf
 from custom_components.ha_govee_led_ble.const import CONF_CONNECTION_MODE, CONNECTION_MODE_HOLD, DOMAIN
 from custom_components.ha_govee_led_ble.effects.templates import video_template
 from custom_components.ha_govee_led_ble.models.registry import MODELS
-from custom_components.ha_govee_led_ble.models.vocab import outcomes
+from custom_components.ha_govee_led_ble.models.vocab import Video, VideoLayout, VideoMode, outcomes
 from custom_components.ha_govee_led_ble.protocol.transport import (
     A1_PREFIX,
     A3_PREFIX,
@@ -25,6 +25,7 @@ from custom_components.ha_govee_led_ble.protocol.transport import (
     QUERY_PREFIX,
     REPORT_PREFIX,
 )
+from custom_components.ha_govee_led_ble.studio.projection import catalogue
 from tests.conftest import call, govee_entry, setup_loaded
 from tests.fake_lamp import HEALTHY, Domain, Lamp, Speaks, frame
 from tests.lamps import BORDER_VIDEO, DIRECT_VIDEO
@@ -68,6 +69,57 @@ MOVIE_FRAMES = ("3305000100320032", "33ae010464646464", "33a90a0600020a007800")
 
 def _lamps(*speaks: Speaks) -> pytest.MarkDecorator:
     return pytest.mark.parametrize("lamp", speaks, indirect=True, ids=lambda s: s.firmware.decode())
+
+
+@pytest.mark.parametrize(
+    ("layout", "inline", "label", "names", "partial"),
+    [
+        (VideoLayout.STANDARD, True, "Capture mode", ("Smooth", "Vivid", "Solid"), {}),
+        (VideoLayout.FOUR_STYLE, False, "Picture style", ("Solid", "Vivid", "Smooth", "Delicate"), {"partial": True}),
+    ],
+)
+def test_selectable_video_catalogue(layout, inline, label, names, partial) -> None:
+    video = Video(modes=(VideoMode("movie", 0),), layout=layout, inline_zones=inline, three_submodes=inline)
+    model = replace(MODEL, video=video)
+    assert catalogue(model)["video"] == {
+        "modes": [{"id": "movie", "label": "Movie"}],
+        "settings": [
+            {
+                "id": "capture_region",
+                "label": "Capture region" if inline else "Picture style",
+                "kind": "scalar",
+                "fields": [
+                    {
+                        "key": "capture_mode",
+                        "label": label,
+                        "section": "general",
+                        "control": {
+                            "kind": "select",
+                            "default": names[0].lower(),
+                            "options": [{"value": name.lower(), "label": name} for name in names],
+                        },
+                    }
+                ],
+                "blank_screen_policy": None,
+                **partial,
+            },
+            {
+                "id": "saturation",
+                "label": "Saturation",
+                "kind": "scalar",
+                "fields": [
+                    {
+                        "key": "saturation",
+                        "label": "Saturation",
+                        "section": "image",
+                        "control": {"kind": "number", "default": 50, "min": 1, "max": 100},
+                    }
+                ],
+                "blank_screen_policy": None,
+                "partial": True,
+            },
+        ],
+    }
 
 
 @_lamps(UPLOADS, NO_UPLOADS)
