@@ -7,6 +7,7 @@ Delete this directory once the rebuild has been compared.
 
 On `rebuild`, run `uv run --no-sync pytest tests/models/test_baseline.py -q` after generating the protocol code
 with `make protocol`. The test replays the committed `baseline.json`; it does not run the capture.
+[`expectations.py`](expectations.py) keeps the reviewed differences, ungraded records and unresolved identities separate from the captured master bytes.
 
 ## Regenerate and compare
 

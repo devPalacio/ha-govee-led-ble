@@ -30,7 +30,7 @@ tools. Honour holds until released; escalate only [changes that need approval](m
    replay every identity master recorded for it (`tools/rebuild_baseline/baseline.json` stores expectations under
    `full[sku]["declared"]` and per-identity deltas under `revisions[label]["changed" | "removed"]`). Each difference
    is checked against the reference code reached for that identity: a new-code mistake is fixed; where the reference disagrees with master, follow
-   the reference and record the difference in `KNOWN_FAILURES` (or, with approval, `UNGRADED`) with a reason in plain
+   the reference and record the difference in [`KNOWN_FAILURES`](../tools/rebuild_baseline/expectations.py) (or, with approval, `UNGRADED`) with a reason in plain
    words, never in `docs/rebuild/known-problems.md` (which tracks only `rebuild`'s own gaps and hardware deviations).
    Never add an entry to make a test pass without that check. When the reference contradicts an already-migrated
    sibling model, report the contradiction in Findings without editing the sibling unasked.
