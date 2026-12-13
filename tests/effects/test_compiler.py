@@ -197,6 +197,12 @@ def test_counted_palette_mode_without_preset_starts_with_just_the_selector() -> 
             MusicPreset(((1, 2, 3),), {"background": (4, 5, 6)}),
             parameters={"background": MusicParameterSpec("colour", (4, 5, 6), allow_none=True)},
         ),
+        MusicMode(
+            "styled",
+            5,
+            MusicPreset(((1, 2, 3),), {"background": 0, "brightness": 15}),
+            parameters={"background": MusicParameterSpec("colour", (0, 0, 0))},
+        ),
     ],
 )
 def test_counted_palette_selector_rejects_unwritable_settings(mode: MusicMode) -> None:

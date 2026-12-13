@@ -146,16 +146,28 @@ class Music:
                 raise ValueError(f"counted-palette music selector {mode.slug} supports only mode and sensitivity")
             if mode.preset is None and (mode.parameters or mode.palette_range != (1, MUSIC_PALETTE_MAX)):
                 raise ValueError(f"counted-palette music mode {mode.slug} needs a preset for body settings")
+            if mode.preset is None:
+                continue
+            for name, value in mode.preset.settings.items():
+                channels = value if isinstance(value, tuple) else (value,)
+                if (isinstance(value, tuple) and len(value) != _RGB_CHANNELS) or not all(
+                    isinstance(channel, int) and 0 <= channel <= _CHANNEL_MAX for channel in channels
+                ):
+                    raise ValueError(f"counted-palette music preset field {name} must be a byte or RGB colour")
             for name, spec in mode.parameters.items():
                 if (
-                    mode.preset is None
-                    or name not in mode.preset.settings
+                    name not in mode.preset.settings
                     or spec.allow_none
                     or (spec.kind == "number" and not 0 <= spec.minimum <= spec.maximum <= _CHANNEL_MAX)
                     or (spec.kind == "select" and not spec.wire_values)
                 ):
                     raise ValueError(f"counted-palette music parameter {name} needs a writable preset field")
                 check_music_parameters(mode.slug, mode.parameters, {name: spec.default})
+                default = (
+                    spec.wire_values[spec.options.index(str(spec.default))] if spec.kind == "select" else spec.default
+                )
+                if mode.preset.settings[name] != default:
+                    raise ValueError(f"counted-palette music parameter {name} must match its preset default")
 
     @property
     def has_sensitivity_selector(self) -> bool:
