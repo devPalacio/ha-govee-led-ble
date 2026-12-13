@@ -208,7 +208,7 @@ def test_h6046_admits_structural_graffiti_uploads() -> None:
     assert guard(model.schema, sent) == sent
     assert status.reply_keys(model, sent) == [None] * (len(sent) - 1) + [("ack", 0xA3, 0x07)]
     with pytest.raises(RefusedFrameError):
-        guard(registry.MODELS["H617A"].schema, sent)
+        guard(HPAGES.schema, sent)
 
 
 @pytest.mark.parametrize("index", [-1, 3, True])
@@ -334,6 +334,25 @@ def test_models_found() -> None:
     assert MODELS
 
 
+def test_rgbic_music_recipe_preserves_declared_selector_codes() -> None:
+    model = replace(
+        HRGBIC,
+        music=Music(
+            recipe=Recipe.RGBIC,
+            modes=(
+                MusicMode("energetic", 0x10),
+                MusicMode("rhythm", 0x11),
+                MusicMode("spectrum", 0x12),
+                MusicMode("rolling", 0x13),
+            ),
+        ),
+    )
+    resolved = resolve(model, "1.03.01", "1.00.03", ProtocolId(10, 1))
+    assert resolved.music is not None
+    assert [mode.code for mode in resolved.music.modes[:4]] == [0x10, 0x11, 0x12, 0x13]
+    assert next(mode for mode in resolved.music.modes if mode.slug == "piano_keys").preset is not None
+
+
 def test_h619a_authored_layers_use_their_own_default_destination() -> None:
     model = registry.MODELS["H619A"]
     content = {"kind": "layered", "layers": [preset_layer_content(DEFAULT_BLANK_LAYER)]}
@@ -398,17 +417,16 @@ def test_discovery_matchers_name_exactly_the_registered_models() -> None:
     )
     assert not missing, f"add to manifest.json bluetooth:\n{missing}"
     assert sorted(listed) == sorted(expected), "manifest.json matches a model that is not registered"
-    # A name each matcher accepts: "H617A_*" takes a bare suffix, the other forms an underscore-led one.
+    # A name each matcher accepts: "<SKU>_*" takes a bare suffix, the other forms an underscore-led one.
     names = [name.replace("*", "1A2B" if name.endswith("_*") else "_1A2B") for name in listed]
     assert {registry.model_from_ble_name(name) for name in names} == {model.sku for model in MODELS}
 
 
 def test_ble_names_only_match_the_named_prefix_forms() -> None:
-    assert registry.model_from_ble_name("Kitchen_H617A_Lamp") is None
-    with patch.dict(registry.MODELS, {"H617A": registry.MODELS["H617A"]}):
-        assert registry.model_from_ble_name("ihoment_H617A_1234") == "H617A"
-    with patch.dict(registry.MODELS, {"HRGBIC": registry.MODELS["H617A"]}):
-        assert registry.model_from_ble_name("ihoment_HRGBIC_AABB") == "HRGBIC"
+    for model in (*MODELS, HRGBIC):
+        sku = model.sku
+        assert registry.model_from_ble_name(f"Kitchen_{sku}_Lamp") is None
+        assert registry.model_from_ble_name(f"ihoment_{sku}_1234") == sku
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.sku)
@@ -739,16 +757,13 @@ def _query(read: Read) -> bytes:
     return standard_queries.query(read.value)
 
 
-H617A = registry.MODELS["H617A"]
-
-
 def test_music_palette_edit_keeps_unedited_companion_settings() -> None:
     custom = MusicMode(
         "piano_keys",
         0x34,
         MusicPreset(MUSIC_PALETTE, {"gradient": 0, "key_count": 9, "speed": 35, "off_minimum": 1, "off_maximum": 10}),
     )
-    model = replace(H617A, geometry=replace(H617A.geometry, lights=30), music=Music(modes=(custom,)))
+    model = replace(HRGBIC, geometry=replace(HRGBIC.geometry, lights=30), music=Music(modes=(custom,)))
 
     sent = frames(model, MusicIntent(custom.slug, palette=tuple(reversed(MUSIC_PALETTE))))
 
@@ -756,12 +771,12 @@ def test_music_palette_edit_keeps_unedited_companion_settings() -> None:
 
 
 def test_experimental_model_requires_a_confirmation_issue() -> None:
-    assert "confirmation issue" in " ".join(check(replace(H617A, experimental=True, confirmation_issue=None)))
-    assert "only an experimental model" in " ".join(check(replace(H617A, experimental=False, confirmation_issue=443)))
+    assert "confirmation issue" in " ".join(check(replace(HRGBIC, experimental=True, confirmation_issue=None)))
+    assert "only an experimental model" in " ".join(check(replace(HRGBIC, experimental=False, confirmation_issue=443)))
 
 
 def test_a_read_needed_only_where_its_capability_is_given_is_checked_per_identity() -> None:
-    status = H617A.status
+    status = HRGBIC.status
     unread = replace(
         status,
         connect=tuple(step for step in status.connect if step.read is not Read.BRIGHTNESS),
@@ -769,8 +784,8 @@ def test_a_read_needed_only_where_its_capability_is_given_is_checked_per_identit
     )
     on_1_3 = (When(protocol_ids=frozenset({ProtocolId(1, 3)})),)
     model = replace(
-        H617A,
-        capabilities=H617A.capabilities - {Capability.BRIGHTNESS},
+        HRGBIC,
+        capabilities=HRGBIC.capabilities - {Capability.BRIGHTNESS},
         protocol_ids=frozenset({ProtocolId(1, 1), ProtocolId(1, 3)}),
         rules=(
             Rule(
@@ -791,8 +806,8 @@ def test_a_read_needed_only_where_its_capability_is_given_is_checked_per_identit
 
 def test_a_segment_level_written_but_never_read_is_flagged() -> None:
     colour_only = replace(
-        H617A,
-        status=replace(H617A.status, queries=replace(H617A.status.queries, segments=COLOUR_SEGMENTS)),
+        HRGBIC,
+        status=replace(HRGBIC.status, queries=replace(HRGBIC.status.queries, segments=COLOUR_SEGMENTS)),
     )
     assert any("carry colour only" in error for error in check(colour_only))
 
@@ -808,7 +823,7 @@ def test_a_rule_copying_two_checks_is_flagged() -> None:
         otherwise={"scenes.scene_formats": frozenset({0}), "geometry.lights": 30},
     )
 
-    assert any("copies two checks" in error for error in check(replace(H617A, rules=(welded,))))
+    assert any("copies two checks" in error for error in check(replace(HRGBIC, rules=(welded,))))
 
 
 @pytest.mark.parametrize(
@@ -837,8 +852,8 @@ def test_a_rule_copying_two_checks_is_flagged() -> None:
     ],
 )
 def test_identity_is_read_required_and_first_on_every_connection(change, error: str) -> None:
-    connect, polled = change(H617A.status.connect, H617A.status.polled)
-    model = replace(H617A, status=replace(H617A.status, connect=connect, polled=polled))
+    connect, polled = change(HRGBIC.status.connect, HRGBIC.status.polled)
+    model = replace(HRGBIC, status=replace(HRGBIC.status, connect=connect, polled=polled))
     assert any(error in found for found in check(model))
 
 
@@ -855,8 +870,8 @@ def test_identity_is_read_required_and_first_on_every_connection(change, error: 
     ],
 )
 def test_connection_reply_interval(step: ConnectRead, error: str | None) -> None:
-    connect = tuple(step if original.read is step.read else original for original in H617A.status.connect)
-    errors = check(replace(H617A, status=replace(H617A.status, connect=connect)))
+    connect = tuple(step if original.read is step.read else original for original in HRGBIC.status.connect)
+    errors = check(replace(HRGBIC, status=replace(HRGBIC.status, connect=connect)))
     if error is None:
         assert not errors
     else:
@@ -865,25 +880,25 @@ def test_connection_reply_interval(step: ConnectRead, error: str | None) -> None
 
 def test_exposed_registers_do_not_belong_in_connect_reads() -> None:
     model = replace(
-        H617A,
+        HRGBIC,
         controls=frozenset({Control.GRADUAL}),
-        status=replace(H617A.status, connect=(*H617A.status.connect, ConnectRead(Read.GRADUAL))),
+        status=replace(HRGBIC.status, connect=(*HRGBIC.status.connect, ConnectRead(Read.GRADUAL))),
     )
     assert any("setting_reads" in found for found in check(model))
 
 
 def test_duplicate_register_binding_and_mismatched_gradual_opcodes_are_flagged() -> None:
-    duplicate = replace(H617A, controls=frozenset({Control.GRADUAL, Control.GRADIENT}))
+    duplicate = replace(HRGBIC, controls=frozenset({Control.GRADUAL, Control.GRADIENT}))
     assert any("both bind register gradual" in found for found in check(duplicate))
     mismatched = replace(
-        H617A,
+        HRGBIC,
         controls=frozenset({Control.GRADUAL}),
-        status=replace(H617A.status, queries=replace(H617A.status.queries, gradual=EARLY_GRADUAL_QUERY)),
+        status=replace(HRGBIC.status, queries=replace(HRGBIC.status.queries, gradual=EARLY_GRADUAL_QUERY)),
     )
     assert any(
         "gradual write opcode 0xa3 does not match gradual query opcode 0x14" in found for found in check(mismatched)
     )
-    missing_layout = replace(H617A, controls=frozenset({Control.LIGHT_COUNT}))
+    missing_layout = replace(HRGBIC, controls=frozenset({Control.LIGHT_COUNT}))
     assert any("light count control needs a section layout" in found for found in check(missing_layout))
 
 
@@ -960,9 +975,9 @@ def test_configured_strings_resolves_the_layout_without_a_physical_count(section
 )
 def test_fixed_sections_read_installed_count_only_for_physical_consumers(consumer) -> None:
     model = replace(
-        H617A,
+        HRGBIC,
         layered_presets=(),
-        status=replace(H617A.status, connect=(*H617A.status.connect, ConnectRead(Read.PHYSICAL_IC_COUNT))),
+        status=replace(HRGBIC.status, connect=(*HRGBIC.status.connect, ConnectRead(Read.PHYSICAL_IC_COUNT))),
         **({"geometry": Geometry(14, lights=50), "paint": None, "music": None, "layered_recipe": None} | consumer),
     )
     unused = "status.connect reads the installed light count, which no rule or setup uses"
@@ -976,9 +991,9 @@ def test_dead_scene_formats_authoring_and_multi_segment_mode_colour_are_flagged(
     assert bulb.scenes is not None
     bad_formats = replace(bulb, scenes=replace(bulb.scenes, scene_formats=frozenset({0, 1})))
     assert any("scene_formats" in found for found in check(bad_formats))
-    unused_paint = replace(bulb, paint=H617A.paint)
+    unused_paint = replace(bulb, paint=HRGBIC.paint)
     assert any("paint specification has no painted effect route" in found for found in check(unused_paint))
-    bad_mode_colour = replace(H617A, status=replace(H617A.status, mode_colour=True))
+    bad_mode_colour = replace(HRGBIC, status=replace(HRGBIC.status, mode_colour=True))
     assert any("one-segment lamp" in found for found in check(bad_mode_colour))
     unread_mode_colour = replace(
         bulb,
@@ -990,14 +1005,14 @@ def test_dead_scene_formats_authoring_and_multi_segment_mode_colour_are_flagged(
 
 def test_paired_colour_rejects_bulk_mode_layout() -> None:
     legacy = replace(
-        H617A,
-        geometry=replace(H617A.geometry, sections=2),
-        status=replace(H617A.status, mode_pair_colour=True, bulk=frozenset({Read.SEGMENTS})),
+        HRGBIC,
+        geometry=replace(HRGBIC.geometry, sections=2),
+        status=replace(HRGBIC.status, mode_pair_colour=True, bulk=frozenset({Read.SEGMENTS})),
     )
     modern = replace(
-        H617A,
+        HRGBIC,
         status=replace(
-            H617A.status,
+            HRGBIC.status,
             kelvin_bars=(tuple(range(1, 8)), tuple(range(8, 16))),
             bulk=frozenset({Read.SEGMENTS}),
         ),
@@ -1008,17 +1023,17 @@ def test_paired_colour_rejects_bulk_mode_layout() -> None:
 
 def test_paired_colour_requires_matching_writer_and_mask_for_mode_confirmation() -> None:
     paired = replace(
-        H617A,
+        HRGBIC,
         sku="HPAIR",
-        geometry=replace(H617A.geometry, sections=2),
+        geometry=replace(HRGBIC.geometry, sections=2),
         commands=replace(
-            H617A.commands,
+            HRGBIC.commands,
             mask=segment_mask_pair,
-            writers=replace(H617A.commands.writers, static_colour=paired_colour.static_colour),
+            writers=replace(HRGBIC.commands.writers, static_colour=paired_colour.static_colour),
         ),
-        status=replace(H617A.status, mode_pair_colour=True),
+        status=replace(HRGBIC.status, mode_pair_colour=True),
         confirm={
-            **H617A.confirm,
+            **HRGBIC.confirm,
             Capability.SEGMENT_RGB: Read.COLOUR_MODE,
             Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE,
         },
@@ -1028,12 +1043,12 @@ def test_paired_colour_requires_matching_writer_and_mask_for_mode_confirmation()
     assert _bar_colour_settings(paired) == []
     assert confirmation_error not in _settings(paired)
 
-    wrong_mask = replace(paired, commands=replace(paired.commands, mask=H617A.commands.mask))
+    wrong_mask = replace(paired, commands=replace(paired.commands, mask=HRGBIC.commands.mask))
     wrong_writer = replace(
         paired,
         commands=replace(
             paired.commands,
-            writers=replace(paired.commands.writers, static_colour=H617A.commands.writers.static_colour),
+            writers=replace(paired.commands.writers, static_colour=HRGBIC.commands.writers.static_colour),
         ),
     )
     for model, error in (
@@ -1043,13 +1058,13 @@ def test_paired_colour_requires_matching_writer_and_mask_for_mode_confirmation()
         errors = _settings(model)
         assert error in errors
         assert confirmation_error in errors
-        assert error in check(replace(model, sku=H617A.sku))
+        assert error in check(replace(model, sku=HRGBIC.sku))
 
     for model in (
         replace(paired, geometry=replace(paired.geometry, sections=3)),
         replace(paired, status=replace(paired.status, bulk=frozenset({Read.SEGMENTS}))),
         replace(paired, confirm={**paired.confirm, Capability.SEGMENT_COLOUR_TEMP: ACK}),
-        replace(H617A, confirm={**H617A.confirm, Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE}),
+        replace(HRGBIC, confirm={**HRGBIC.confirm, Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE}),
     ):
         assert confirmation_error in _settings(model)
 
@@ -1084,11 +1099,11 @@ def test_paired_colour_requires_mode_confirmation(
     capability: Capability, evidence: Evidence | None, segment_pages: bool
 ) -> None:
     confirm = {
-        **H617A.confirm,
+        **HRGBIC.confirm,
         Capability.SEGMENT_RGB: Read.COLOUR_MODE,
         Capability.SEGMENT_COLOUR_TEMP: Read.COLOUR_MODE,
     }
-    status = replace(H617A.status, mode_pair_colour=True)
+    status = replace(HRGBIC.status, mode_pair_colour=True)
     if not segment_pages:
         status = replace(
             status,
@@ -1096,12 +1111,12 @@ def test_paired_colour_requires_mode_confirmation(
             polled=tuple(step for step in status.polled if step.read != Read.SEGMENTS),
         )
     paired = replace(
-        H617A,
-        geometry=replace(H617A.geometry, sections=2),
+        HRGBIC,
+        geometry=replace(HRGBIC.geometry, sections=2),
         commands=replace(
-            H617A.commands,
+            HRGBIC.commands,
             mask=segment_mask_pair,
-            writers=replace(H617A.commands.writers, static_colour=paired_colour.static_colour),
+            writers=replace(HRGBIC.commands.writers, static_colour=paired_colour.static_colour),
         ),
         status=status,
         confirm=confirm,
@@ -1120,13 +1135,13 @@ def test_paired_colour_requires_mode_confirmation(
 
 def test_unpaired_colour_without_segment_pages_can_confirm_by_ack() -> None:
     model = replace(
-        H617A,
+        HRGBIC,
         status=replace(
-            H617A.status,
-            connect=tuple(step for step in H617A.status.connect if step.read != Read.SEGMENTS),
-            polled=tuple(step for step in H617A.status.polled if step.read != Read.SEGMENTS),
+            HRGBIC.status,
+            connect=tuple(step for step in HRGBIC.status.connect if step.read != Read.SEGMENTS),
+            polled=tuple(step for step in HRGBIC.status.polled if step.read != Read.SEGMENTS),
         ),
-        confirm={**H617A.confirm, Capability.SEGMENT_RGB: ACK, Capability.SEGMENT_COLOUR_TEMP: ACK},
+        confirm={**HRGBIC.confirm, Capability.SEGMENT_RGB: ACK, Capability.SEGMENT_COLOUR_TEMP: ACK},
     )
     assert check(model) == []
 
@@ -1137,20 +1152,20 @@ def test_inherited_music_sensitivity_follows_a_resolved_limit() -> None:
         cases=(Case((When("2.00.00"),), {"music.sensitivity_max": 80}),),
         otherwise={"music.sensitivity_max": 99},
     )
-    model = replace(H617A, rules=(*H617A.rules, rule))
+    model = replace(HRGBIC, rules=(*HRGBIC.rules, rule))
     assert check(model) == []
     assert music_template(resolve(model, "2.00.00", "1.00.03", (10, 1)), "spectrum")["sensitivity"] == 80
 
 
 def test_copied_standard_music_mode_is_flagged() -> None:
     copied = (MusicMode("energetic", 0x05, colour_modes=(), default_colour_mode=None),)
-    model = replace(H617A, music=Music(modes=copied))
+    model = replace(HRGBIC, music=Music(modes=copied))
     assert any("STANDARD_MUSIC_MODES" in error for error in check(model))
 
 
 def test_recipe_selector_overrides_keep_standard_modes_and_reject_duplicate_declarations() -> None:
     piano = next(mode for mode in rgbic_music(15).modes if mode.slug == "piano_keys")
-    recipe = replace(H617A, music=Music(recipe=Recipe.RGBIC, modes=STANDARD_MUSIC_MODES))
+    recipe = replace(HRGBIC, music=Music(recipe=Recipe.RGBIC, modes=STANDARD_MUSIC_MODES))
     assert recipe.music is not None
     assert check(recipe) == []
     resolved = resolve(recipe, "1.06.00", "1.00.03", (10, 1))
@@ -1185,7 +1200,7 @@ def test_recipe_selector_overrides_keep_standard_modes_and_reject_duplicate_decl
 def test_recipe_checker_accepts_identity_selected_standard_codes_with_scaled_companions() -> None:
     standard = tuple(replace(mode, code=0x10 + index) for index, mode in enumerate(STANDARD_MUSIC_MODES))
     model = replace(
-        H617A,
+        HRGBIC,
         music=Music(
             recipe=Recipe.RGBIC,
             modes=standard,
@@ -1409,20 +1424,20 @@ def test_palette_admission_rules_resolve_every_identity_and_order_without_inheri
 
 
 def test_geometry_and_recipe_invariants_are_flagged() -> None:
-    no_lights = replace(H617A, geometry=Geometry(sections=15, lights=None, fit_layered=True))
+    no_lights = replace(HRGBIC, geometry=Geometry(sections=15, lights=None, fit_layered=True))
     errors = check(no_lights)
     assert any("fit_layered needs a positive light count" in e for e in errors)
     assert any("music recipe needs a positive light count" in e for e in errors)
     assert any("layered recipe needs a positive light count" in e for e in errors)
 
-    no_layout_lights = replace(H617A, geometry=Geometry(sections=SectionLayout(per_section=2, max_sections=10)))
+    no_layout_lights = replace(HRGBIC, geometry=Geometry(sections=SectionLayout(per_section=2, max_sections=10)))
     assert any("section layout needs a positive nominal light count" in e for e in check(no_layout_lights))
 
-    zero_layout = replace(H617A, geometry=Geometry(SectionLayout(per_section=0, max_sections=10), lights=15))
+    zero_layout = replace(HRGBIC, geometry=Geometry(SectionLayout(per_section=0, max_sections=10), lights=15))
     assert "section layout needs positive per_section and max_sections" in check(zero_layout)
 
     colliding = replace(
-        H617A,
+        HRGBIC,
         music=Music(
             modes=(MusicMode("separation", 0x99, colour_modes=(), default_colour_mode=None),),
             recipe=Recipe.RGBIC,
@@ -1430,7 +1445,7 @@ def test_geometry_and_recipe_invariants_are_flagged() -> None:
     )
     assert any("may override their selector code only" in e for e in check(colliding))
 
-    both_layered = replace(H617A, layered_recipe=Recipe.RGBIC, layered_presets=rgbic_layered_presets(15))
+    both_layered = replace(HRGBIC, layered_recipe=Recipe.RGBIC, layered_presets=rgbic_layered_presets(15))
     assert any("layered_recipe and layered_presets cannot both be set" in e for e in check(both_layered))
 
 

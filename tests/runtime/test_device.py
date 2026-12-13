@@ -488,7 +488,7 @@ async def test_the_baseline_takes_its_geometry_from_the_lamps_identity(hass, lam
     [
         (Power(True), "power", True, 0),
         (Brightness(40), "brightness", 40, 0),
-        (SegmentColourTemp((1, 2), 3000), ("colour", 2), 3000, 1),  # a lit section may switch the lamp on
+        (SegmentColourTemp((1, 2), 3001), ("colour", 2), 3000, 1),  # normalised Kelvin; a lit section may switch on
     ],
     ids=["power", "brightness", "segment-kelvin"],
 )

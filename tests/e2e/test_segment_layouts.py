@@ -12,6 +12,7 @@ from custom_components.ha_govee_led_ble.protocol.converters import BrightnessReg
 from tests.conftest import call, setup_loaded
 from tests.fake_lamp import WHITE, Domain, Lamp, Speaks
 from tests.lamps import HPAGES as MODEL
+from tests.lamps import STANDARD_CONFIRM, Capability, Read
 
 ENTITY = "light.govee_hpages"
 NAME = "ihoment_HPAGES_EEFF"
@@ -27,6 +28,11 @@ SCALED_MODEL = replace(
     MODEL, commands=replace(MODEL.commands, brightness=_REGISTER.to_wire, brightness_reply=_REGISTER.from_wire)
 )
 SCALED_LAMP = replace(THREE_PER_PAGE, model=SCALED_MODEL)
+KELVIN_MODEL = replace(
+    MODEL,
+    confirm={**STANDARD_CONFIRM, Capability.COLOUR_TEMP: Read.SEGMENTS},
+)
+KELVIN_LAMP = replace(THREE_PER_PAGE, model=KELVIN_MODEL)
 LAMPS = pytest.mark.parametrize(
     "lamp",
     [
@@ -68,6 +74,20 @@ async def test_segment_colour_and_brightness_are_confirmed(hass, setup_entry, la
 
     state = await call(hass, ENTITY, "set_segment_brightness", domain=DOMAIN, segments=["2"], brightness=30)
     assert lamp.segments[1][0] == 30
+    assert "unconfirmed_state_fields" not in state.attributes
+
+
+@pytest.mark.parametrize("lamp", [KELVIN_LAMP], indirect=True)
+async def test_kelvin_write_is_confirmed_by_segment_readback(hass, setup_entry, lamp) -> None:
+    lamp.power = True
+    with patch.dict(MODELS, {KELVIN_MODEL.sku: KELVIN_MODEL}):
+        await setup_loaded(setup_entry, KELVIN_MODEL)
+
+        state = await call(hass, ENTITY, color_temp_kelvin=2500)
+
+    assert _pages_read(lamp) == {Domain.segments}
+    expected = KELVIN_MODEL.commands.kelvin(2500)[1]
+    assert [colour for _level, colour in lamp.segments] == [expected] * len(lamp.segments)
     assert "unconfirmed_state_fields" not in state.attributes
 
 
