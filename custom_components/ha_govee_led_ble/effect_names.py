@@ -208,25 +208,52 @@ def entries(
 def _unique(projected: list[Entry], use_prefix: bool) -> list[Entry]:
     """Qualify display labels that still collide, adding the source identity after the first round."""
     round_ = 0
+    deferred: list[Entry] = []
     while True:
         counts = Counter(normalise(entry.display_label) for entry in projected)
         if all(count == 1 for count in counts.values()):
-            return projected
-        identity = round_ > 0
-        projected = [
-            _relabel(entry, use_prefix, identity, round_) if counts[normalise(entry.display_label)] > 1 else entry
-            for entry in projected
-        ]
+            break
+        next_round = []
+        seen: set[tuple[str, str]] = set()
+        stuck: set[tuple[str, str]] = set()
+        transitions: list[tuple[str, str] | None] = []
+        for entry in projected:
+            current = normalise(entry.display_label)
+            transition = None
+            updated = entry
+            if counts[current] > 1:
+                updated = _relabel(entry, use_prefix, round_)
+                transition = (current, normalise(updated.display_label))
+                if round_ > 1 and transition in seen:
+                    stuck.add(transition)
+                seen.add(transition)
+            next_round.append(updated)
+            transitions.append(transition)
+        deferred.extend(entry for entry, key in zip(projected, transitions, strict=True) if key in stuck)
+        projected = [entry for entry, key in zip(next_round, transitions, strict=True) if key not in stuck]
         round_ += 1
+    occupied = {normalise(entry.display_label) for entry in projected}
+    collisions = sorted(deferred, key=lambda e: (e.category, e.source, e.value, e.base_label))
+    allocated = projected
+    for entry in collisions:
+        for suffix in range(2, len(occupied) + 3):
+            label = f"{entry.display_label} [{suffix}]"
+            key = normalise(label)
+            if key not in occupied:
+                occupied.add(key)
+                allocated.append(replace(entry, display_label=label, aliases=entry.aliases | {key}))
+                break
+    return allocated
 
 
-def _relabel(entry: Entry, use_prefix: bool, identity: bool, round_: int) -> Entry:
+def _relabel(entry: Entry, use_prefix: bool, round_: int) -> Entry:
     tag = _LABELS[entry.category]
     kind = "Saved" if entry.source == "saved" else "Built-in"
     identity_label = entry.value[:_SAVED_ID_CHARS] if entry.source == "saved" else f"{entry.source}:{entry.value}"
-    source = f"{kind}, {identity_label}" if identity else kind
+    source = f"{kind}, {identity_label}" if round_ else kind
     label = f"{tag}: {entry.base_label} [{source}]" if use_prefix else f"{entry.base_label} [{tag}, {source}]"
-    label += f" [{round_}]" if round_ > 1 else ""
+    if round_ > 1:
+        label += f" [{round_}]"
     return replace(entry, display_label=label, aliases=entry.aliases | {normalise(label)})
 
 
