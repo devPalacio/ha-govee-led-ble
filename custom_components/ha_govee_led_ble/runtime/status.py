@@ -8,6 +8,7 @@ from kaitaistruct import KaitaiStructError
 
 from ..models.vocab import (
     INLINE_VIDEO_ZONES,
+    SINGLE_WHOLE_MUSIC,
     BlankScreenPolicy,
     Geometry,
     InlineVideoState,
@@ -44,6 +45,7 @@ from ..protocol.writers.standard_commands import CaptureRegion
 type FieldKey = str | tuple[str, int]
 type ReplyKey = tuple[Any, ...]
 REPORT = "report"  # the first part of a ReplyKey for what the lamp sends unasked
+_SINGLE_MUSIC_SELECTOR = 0x03
 
 
 @dataclass(frozen=True)
@@ -54,10 +56,17 @@ class Ack:
 
 
 @dataclass(frozen=True)
+class SingleMusicObservation:
+    sensitivity: int
+    colour: tuple[int, int, int] | None
+
+
+@dataclass(frozen=True)
 class Reply:
     key: ReplyKey
     fields: Mapping[FieldKey, object] = field(default_factory=dict)
     identity: Mapping[str, str] = field(default_factory=dict)  # keyed by the identity read
+    single_music: SingleMusicObservation | None = None  # snapshot detail, never a confirmation field
 
 
 def decode(
@@ -288,6 +297,12 @@ def _colour_mode_reply(model: Model, data: Any) -> Reply | None:
         fields.update(_pair_colour(model, data))
     if model.status.kelvin_bars:
         fields.update(_bar_kelvin(model, data))
+    if (
+        model.commands.writers.music_selector is SINGLE_WHOLE_MUSIC
+        and getattr(data, "selector", None) == _SINGLE_MUSIC_SELECTOR
+    ):
+        detail = SingleMusicObservation(body.sensitivity, _rgb(body.rgb) if body.colour_flag else None)
+        return Reply(("colour_mode", 0), fields, single_music=detail)
     return Reply(("colour_mode", 0), fields)
 
 

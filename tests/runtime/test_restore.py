@@ -15,6 +15,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     restore,
 )
 from custom_components.ha_govee_led_ble.runtime.state import DeviceState
+from custom_components.ha_govee_led_ble.runtime.status import SingleMusicObservation
 from tests.lamps import HVIDEO as VIDEO_MODEL
 from tests.lamps import NATIVE as CEILING_MODEL
 
@@ -100,3 +101,26 @@ def test_video_settings_go_back_before_the_snapshot_when_video_is_no_longer_runn
         VideoIntent(model.video.modes[0].slug, saturation=70),
         MusicIntent("rhythm", power_on=False),
     ]
+
+
+def test_single_music_detail_belongs_to_one_mode_observation_and_resolved_identity() -> None:
+    model = resolve(CEILING_MODEL, "1.00.41", "1.04.03")
+    state = DeviceState(lambda: model, retained_palette=False)
+    observed = SingleMusicObservation(37, RED)
+    mode = {"mode": ("music", 0)}
+    state.observe(mode, observed)
+    state.observe({"brightness": 60})
+
+    def current_detail() -> SingleMusicObservation | None:
+        return state.single_music
+
+    assert current_detail() == observed
+    state.request(mode)
+    assert current_detail() is None
+    state.observe(mode, observed)
+    assert current_detail() == observed
+    state.observe(mode)
+    assert current_detail() is None
+    state.observe(mode, observed)
+    model = resolve(CEILING_MODEL, "1.00.42", "1.04.03")
+    assert current_detail() is None
