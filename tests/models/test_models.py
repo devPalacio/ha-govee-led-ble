@@ -108,7 +108,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
 )
 from tests.fake_lamp import bulk_frames, frame
 from tests.lamps import HPAGES, HVIDEO, INDEXED_PARTS, PAIRED_MUSIC, PARTS
-from tests.models.check import _bar_colour_settings, _recipes, _settings, check
+from tests.models.check import _bar_colour_settings, _recipes, _settings, _templates, check
 from tests.models.check import parts as check_parts
 
 MODELS = list(registry.MODELS.values())
@@ -231,6 +231,43 @@ def test_picture_capture_layout_rejects_incompatible_axes(changes, error) -> Non
     assert HVIDEO.video is not None
     model = replace(HVIDEO, video=replace(HVIDEO.video, layout=VideoLayout.PICTURE_CAPTURE, **changes))
     assert error in _settings(model)
+
+
+@pytest.mark.parametrize(
+    ("layout", "inline"),
+    [
+        (VideoLayout.PICTURE_CAPTURE, False),
+        (VideoLayout.PICTURE_CAPTURE_NORMALISED, False),
+        (VideoLayout.STANDARD, True),
+    ],
+)
+@pytest.mark.parametrize("mode", ["movie", "game"])
+@pytest.mark.parametrize("fields", [{}, {"saturation": 43}])
+def test_fresh_video_templates_admit_partial_requests_without_physical_frames(layout, inline, mode, fields) -> None:
+    assert HVIDEO.video is not None
+    model = replace(HVIDEO, video=replace(HVIDEO.video, layout=layout, inline_zones=inline))
+    content = {"kind": "video", "mode": mode, **fields}
+    with patch("tests.models.check._authored", return_value={"partial": content}):
+        assert _templates(model) == []
+    with pytest.raises(ValueError, match="requires a fresh mode reply"):
+        frames(model, compile_content(model, content).intent)
+
+
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [
+        ({"brightness": 43}, "has no video setting brightness"),
+        ({"saturation": 0}, "saturation must be an integer from"),
+        ({"sound_effects": True}, "does not support video sound_effects"),
+        ({"black_border": True}, "does not support video black_border"),
+    ],
+)
+def test_fresh_video_templates_refuse_invalid_fields_and_unsupported_settings(fields, error) -> None:
+    assert HVIDEO.video is not None
+    model = replace(HVIDEO, video=replace(HVIDEO.video, layout=VideoLayout.PICTURE_CAPTURE))
+    content = {"kind": "video", "mode": "movie", **fields}
+    with patch("tests.models.check._authored", return_value={"invalid": content}):
+        assert any(error in alarm for alarm in _templates(model))
 
 
 @pytest.mark.parametrize(("mode", "accepted"), [(0, True), (1, True), (0x30, False), (0x31, False)])

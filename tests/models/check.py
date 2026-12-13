@@ -290,7 +290,12 @@ def _templates(model: Model) -> list[str]:
             compiled = compile_content(model, content, diy_code=code)
             cap = intents.capability(compiled.intent) or intents.effect_kind(compiled.intent)
             if cap is None or isinstance(cap, EffectKind) or cap in model.capabilities:
-                for step in intents.steps(model, compiled.intent, lambda _key: None):
+                steps = (
+                    intents.check_video(model, compiled.intent)
+                    if isinstance(compiled.intent, intents.VideoIntent) and model.video and model.video.fresh_mode
+                    else intents.steps(model, compiled.intent, lambda _key: None)
+                )
+                for step in steps:
                     intents.frames(model, step)
         except (EffectError, KeyError, TypeError, ValueError) as error:
             errors.append(f"template {template_id} does not compile: {error}")
