@@ -161,6 +161,8 @@ and you extend it with what you learn. It stays outside the repository.
   so Cancel restores that value rather than fabricated gains.
 - **Relative brightness:** when `Video.preserve_edge_pair` is set, the four edge levels share `ae/01` with two other bytes.
   Read the pair before each write and confirm all six bytes with a new query. Never substitute cached values or zeros.
+  An unanswered or incomplete pre-write read stops the command before that write or any later profile settings.
+  Ordinary edge registers write directly and use acknowledgement rather than a confirmation query.
 - **Picture/capture video:** `Video.layout` selects the finite picture-first six-byte selector, retaining the
   existing Movie/Game and full-screen choices.
   `PICTURE_CAPTURE` preserves raw reported capture values; `PICTURE_CAPTURE_NORMALISED` treats only 9 as All and

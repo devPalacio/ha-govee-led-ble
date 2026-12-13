@@ -956,6 +956,10 @@ class Model:
         return (*settings, *segments, *gradual)
 
     @property
+    def edge_evidence(self) -> Evidence:
+        return Read.RELATIVE_BRIGHTNESS if self.video is not None and self.video.preserve_edge_pair else ACK
+
+    @property
     def video_settings(self) -> frozenset[VideoSetting]:
         if self.video is None:
             return frozenset()

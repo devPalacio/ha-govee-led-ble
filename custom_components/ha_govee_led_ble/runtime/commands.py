@@ -387,10 +387,7 @@ class Commands:
     def _build_steps(self, m: Model, every: Iterable[Intent]) -> list[tuple[Intent, list[bytes]]]:
         built: list[tuple[Intent, list[bytes]]] = []
         for step in every:
-            if isinstance(step, intents.EdgeBrightness) and m.video is not None and m.video.preserve_edge_pair:
-                intents.check_retained_edges(m, step)
-                built.append((step, []))
-            elif isinstance(step, intents.PartPower) and m.commands.writers.part_mask is not None:
+            if isinstance(step, intents.PartPower) and m.commands.writers.part_mask is not None:
                 part_mask_bits(m.parts)
                 if Read.PARTS not in m.reads or Read.PARTS in m.status.bulk:
                     raise ValueError("combined part writes need a standalone part read")
@@ -398,7 +395,7 @@ class Commands:
                 intents.frames(m, intents.PartPower(step.key, step.on, bit if step.on else 0))
                 built.append((step, []))
             else:
-                built.append((step, list(intents.frames(m, step))))
+                built.append((step, intents.frames(m, step, defer_edges=True)))
         return built
 
     async def refresh(self) -> None:
@@ -677,12 +674,10 @@ class Commands:
     async def _prepare_step(
         self, m: Model, intent: Intent, frames: list[bytes], values: Mapping[FieldKey, object]
     ) -> tuple[list[bytes], Mapping[FieldKey, object]]:
-        if isinstance(intent, intents.EdgeBrightness) and m.video is not None and m.video.preserve_edge_pair:
-            fresh = await self.read([Query(Read.RELATIVE_BRIGHTNESS)], once=True)
-            retained = fresh.get("retained_edge_pair")
-            if not isinstance(retained, bytes):
-                raise UnansweredError("relative brightness needs a fresh complete edge reply")
-            return intents.retained_edge_frame(m, intent, retained), {**values, "retained_edge_pair": retained}
+        if isinstance(intent, intents.EdgeBrightness) and not frames:
+            (query,) = intents.frames(m, Query(Read.RELATIVE_BRIGHTNESS))
+            _, retained = await self._read_retained_edges(m, query)
+            return intent.frames(m, retained), {**values, "retained_edge_pair": retained}
         if isinstance(intent, intents.SetLowBlueLight) and intent.level is None:
             spec = m.control_spec(Control.LOW_BLUE_LIGHT)
             assert isinstance(spec, LowBlueLightSpec)
@@ -762,11 +757,9 @@ class Commands:
         fresh: dict[FieldKey, object] = {}
         for query, frame in sends:
             model = self.identity.current
-            if query.read is Read.RELATIVE_BRIGHTNESS and model.video is not None and model.video.preserve_edge_pair:
-                (event,) = await self._send([frame], model.pacing.read, retire_unanswered=True)
-                if not isinstance(event, Reply):
-                    raise UnansweredError("relative brightness needs a fresh complete edge reply")
-                fresh.update(event.fields)
+            if query.read is model.edge_evidence:
+                reply, _pair = await self._read_retained_edges(model, frame)
+                fresh.update(reply.fields)
                 continue
             required = _combined(model, query.read)
             while (
@@ -783,6 +776,12 @@ class Commands:
             if isinstance(event, Reply):
                 fresh.update(event.fields)
         return fresh
+
+    async def _read_retained_edges(self, m: Model, query: bytes) -> tuple[Reply, bytes]:
+        (reply,) = await self._send([query], m.pacing.read, retire_unanswered=True)
+        if isinstance(reply, Reply) and isinstance(pair := reply.fields.get("retained_edge_pair"), bytes):
+            return reply, pair
+        raise UnansweredError("relative brightness needs a fresh complete edge reply")
 
     async def _cancel_light_count(self, m: Model) -> None:
         with suppress(BleakError, TimeoutError, RejectedError, UnansweredError):

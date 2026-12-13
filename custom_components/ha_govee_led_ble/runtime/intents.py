@@ -174,6 +174,20 @@ class WhiteBalance:
 class EdgeBrightness:
     levels: tuple[int, ...]  # in the model's edge order
 
+    def frames(self, m: Model, retained: bytes | None = None) -> list[bytes]:
+        """A shared register is valid to plan, but cannot be encoded until its pair is read."""
+        _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
+        assert m.video is not None
+        if m.video.inline_zones:
+            raise ValueError("inline video brightness requires a fresh mode reply")
+        if len(self.levels) != len(m.video.brightness_zones):
+            raise ValueError(f"relative brightness needs a level for each of {', '.join(m.video.brightness_zones)}")
+        if m.edge_evidence is Read.RELATIVE_BRIGHTNESS and retained is None:
+            if any(type(level) is not int or not 1 <= level <= PERCENT_MAX for level in self.levels):
+                raise ValueError("relative brightness needs one percentage per edge")
+            return []
+        return guard(m.schema, [video_settings.relative_brightness(self.levels, retained or b"")], m.transfers)
+
 
 @dataclass(frozen=True)
 class BlankScreen:
@@ -588,8 +602,8 @@ def evidence(m: Model, intent: Intent) -> Evidence | None:
         return _DREAMVIEW_EVIDENCE[type(intent)]
     if isinstance(intent, SetRegister):
         return intent.register.read
-    if isinstance(intent, EdgeBrightness) and m.video is not None and m.video.preserve_edge_pair:
-        return Read.RELATIVE_BRIGHTNESS
+    if isinstance(intent, EdgeBrightness):
+        return m.edge_evidence
     if isinstance(intent, HdrContrast):
         return Read.HDR_CONTRAST
     if isinstance(intent, BlackBorder):
@@ -606,9 +620,7 @@ def evidence(m: Model, intent: Intent) -> Evidence | None:
         return ACK
     if isinstance(intent, PartPower) and Read.PARTS in m.reads:
         return Read.PARTS  # the lamp's fresh part flags, not a bare acknowledgement
-    if isinstance(
-        intent, (PartPower, SwapParts, WhiteBalance, EdgeBrightness, BlankScreen, SetLowBlueLight, *DREAMVIEW_INTENTS)
-    ):
+    if isinstance(intent, (PartPower, SwapParts, WhiteBalance, BlankScreen, SetLowBlueLight, *DREAMVIEW_INTENTS)):
         return ACK
     if isinstance(intent, PutBack):  # the mode reply shows the effect left
         return Read.COLOUR_MODE if Read.COLOUR_MODE in m.reads else None
@@ -733,7 +745,7 @@ def low_blue_light_frame(m: Model, enabled: bool, level: int) -> bytes:
     return guard(m.schema, [standard_commands.set_low_blue_light(enabled, level)], m.transfers)[0]
 
 
-def frames(m: Model, intent: Intent) -> list[bytes]:
+def frames(m: Model, intent: Intent, *, defer_edges: bool = False) -> list[bytes]:
     """Build an intent's frames for a model with its rules applied, refusing anything its schema rejects."""
     cap = capability(intent)
     if cap is not None and cap not in m.capabilities:
@@ -741,6 +753,11 @@ def frames(m: Model, intent: Intent) -> list[bytes]:
     kind = effect_kind(intent)
     if kind is not None and kind not in m.effects:
         raise ValueError(f"{m.sku} with this identity takes no {kind.replace('_', ' ')} effects")
+    if isinstance(intent, EdgeBrightness):
+        built = intent.frames(m)
+        if not built and not defer_edges:
+            raise ValueError("relative brightness requires a fresh edge reply")
+        return built
     return guard(m.schema, _build(m, intent), m.transfers)
 
 
@@ -779,7 +796,7 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
             return _music_frames(m, intent)
         case VideoIntent():
             return [_video(m, intent)]
-        case WhiteBalance() | EdgeBrightness() | BlankScreen() | BlackBorder() | HdrContrast():
+        case WhiteBalance() | BlankScreen() | BlackBorder() | HdrContrast():
             return [_video_setting(m, intent)]
         case SetRegister(register, value):
             if register not in m.registers:
@@ -809,20 +826,6 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
     raise ValueError(f"unknown intent {intent!r}")
 
 
-def check_retained_edges(m: Model, intent: EdgeBrightness) -> None:
-    _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
-    assert m.video is not None
-    if len(intent.levels) != len(m.video.brightness_zones) or any(
-        type(level) is not int or not 1 <= level <= PERCENT_MAX for level in intent.levels
-    ):
-        raise ValueError("relative brightness needs one percentage per edge")
-
-
-def retained_edge_frame(m: Model, intent: EdgeBrightness, retained: bytes) -> list[bytes]:
-    check_retained_edges(m, intent)
-    return guard(m.schema, [video_settings.relative_brightness(intent.levels, retained)], m.transfers)
-
-
 def _video_setting(m: Model, intent: VideoSettingIntent) -> bytes:
     match intent:
         case WhiteBalance(position):
@@ -834,16 +837,6 @@ def _video_setting(m: Model, intent: VideoSettingIntent) -> bytes:
             if isinstance(m.video.white_balance, WhiteBalanceScale):
                 return video_settings.white_balance_position(position)
             return video_settings.white_balance(*m.video.white_balance[position - 1])
-        case EdgeBrightness(levels):
-            assert m.video is not None
-            if m.video.inline_zones:
-                raise ValueError("inline video brightness requires a fresh mode reply")
-            _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
-            if len(levels) != len(m.video.brightness_zones):
-                raise ValueError(f"relative brightness needs a level for each of {', '.join(m.video.brightness_zones)}")
-            if m.video.preserve_edge_pair:
-                raise ValueError("relative brightness requires a fresh edge reply")
-            return video_settings.relative_brightness(levels)
         case BlankScreen(enabled, policy):
             _require(m, VideoSetting.BLANK_SCREEN)
             policy = policy or _blank_policy(m)

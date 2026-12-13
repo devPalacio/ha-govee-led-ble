@@ -60,8 +60,7 @@ class DeviceState:
 
     def requires_fresh_position(self, key: object) -> bool:
         if key == Read.RELATIVE_BRIGHTNESS:
-            video = self._model().video
-            return video is not None and video.preserve_edge_pair
+            return self._model().edge_evidence == key
         return key == Read.HDR_CONTRAST or (
             key == Read.WHITE_BALANCE
             and (video := self._model().video) is not None
