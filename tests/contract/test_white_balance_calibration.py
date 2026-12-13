@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity import Entity
 
 from custom_components.ha_govee_led_ble import button, sensor
 from custom_components.ha_govee_led_ble.models.vocab import Control
@@ -21,10 +22,12 @@ async def test_calibration_entities_keep_unknown_and_do_not_infer_completion(has
     coordinator = Mock(model=model, resolved=model, address=ADDRESS, available=True, last_update_success=True)
     coordinator.submit = AsyncMock(side_effect=CalibrationUncertainError())
     entry = Mock(runtime_data=coordinator)
-    entities = []
+    entities: list[Entity] = []
     await button.async_setup_entry(hass, entry, entities.extend)
     await sensor.async_setup_entry(hass, entry, entities.extend)
     action, diagnostic = entities
+    assert isinstance(action, button.GoveeWhiteBalanceCalibration)
+    assert isinstance(diagnostic, sensor.GoveeDiagnosticSensor)
     with pytest.raises(HomeAssistantError) as error:
         await action.async_press()
     assert error.value.translation_key == "calibration_uncertain"
@@ -33,6 +36,6 @@ async def test_calibration_entities_keep_unknown_and_do_not_infer_completion(has
         coordinator.device.state.field.return_value.observed = observed
         assert diagnostic.native_value == value
     coordinator.resolved = replace(model, calibrate_white_balance=False)
-    assert diagnostic.available and not action.available
+    assert (diagnostic.available, action.available) == (True, False)
     coordinator.resolved = replace(model, controls=frozenset())
-    assert action.available and not diagnostic.available
+    assert (diagnostic.available, action.available) == (False, True)

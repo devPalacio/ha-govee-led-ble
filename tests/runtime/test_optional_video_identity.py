@@ -74,7 +74,7 @@ async def test_queued_calibrations_each_wait_for_a_separate_completion(hass, lam
     device = Device(hass, ADDRESS, CALIBRATION)
     lamp.versions.update({Domain.wifi_firmware: b"1.00.21", Domain.wifi_hardware: b"6.01.00"})
     await device.refresh()
-    writes = asyncio.Queue()
+    writes: asyncio.Queue[bytes] = asyncio.Queue()
     write = device.link.write
 
     async def record(packet):

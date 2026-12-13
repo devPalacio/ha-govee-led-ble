@@ -134,6 +134,12 @@ _registered
 tz
 
 # --- Model data read through generic projection ---
+_.async_press  # Home Assistant button callback
+_.PICTURE_CAPTURE  # exercised by the unnormalised picture-layout test model
+_.SOLID  # PictureStyle members are iterated by the Studio projection
+_.VIVID
+_.SMOOTH
+_.DELICATE
 _.colour_modes
 _.default_colour_mode
 STANDARD_MUSIC_MODES
