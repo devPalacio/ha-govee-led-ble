@@ -9,6 +9,7 @@ from kaitaistruct import KaitaiStructError
 from ..models.vocab import (
     INLINE_VIDEO_ZONES,
     SINGLE_WHOLE_MUSIC,
+    WHOLE_MUSIC,
     BlankScreenPolicy,
     Geometry,
     InlineVideoState,
@@ -40,6 +41,7 @@ from ..protocol.transport import (
     xor_checksum,
 )
 from ..protocol.writers.standard_commands import CaptureRegion
+from ..protocol.writers.standard_commands import music_selector as standard_music_selector
 
 # "power", "brightness", "mode", ("colour", n), ("level", n) with n from 1, and ("part", n) by the part's number.
 type FieldKey = str | tuple[str, int]
@@ -47,6 +49,19 @@ type ReplyKey = tuple[Any, ...]
 REPORT = "report"  # the first part of a ReplyKey for what the lamp sends unasked
 _SINGLE_MUSIC_SELECTOR = 0x03
 _VERSION_TRIM = "".join(map(chr, range(0x21)))
+_STYLED_WRITERS = {0x0E: WHOLE_MUSIC, 0x13: standard_music_selector}
+
+
+def needs_inline_music(model: Model, code: object) -> bool:
+    """Whole-light music whose observed settings, not a saved template, must seed Cancel."""
+    writer = model.commands.writers.music_selector
+    return writer is SINGLE_WHOLE_MUSIC or (
+        model.status.inline_music_snapshot
+        and writer in _STYLED_WRITERS.values()
+        and model.music is not None
+        and not model.music.has_sensitivity_selector
+        and any(mode.code == code and mode.slug in {"dynamic", "soft", "bloom", "shiny"} for mode in model.music.modes)
+    )
 
 
 @dataclass(frozen=True)
@@ -57,7 +72,7 @@ class Ack:
 
 
 @dataclass(frozen=True)
-class SingleMusicObservation:
+class InlineMusicObservation:
     sensitivity: int
     colour: tuple[int, int, int] | None
 
@@ -67,7 +82,7 @@ class Reply:
     key: ReplyKey
     fields: Mapping[FieldKey, object] = field(default_factory=dict)
     identity: Mapping[str, str] = field(default_factory=dict)  # keyed by the identity read
-    single_music: SingleMusicObservation | None = None  # snapshot detail, never a confirmation field
+    inline_music: InlineMusicObservation | None = None  # snapshot detail, never a confirmation field
 
 
 def decode(
@@ -305,8 +320,20 @@ def _colour_mode_reply(model: Model, data: Any) -> Reply | None:
         model.commands.writers.music_selector is SINGLE_WHOLE_MUSIC
         and getattr(data, "selector", None) == _SINGLE_MUSIC_SELECTOR
     ):
-        detail = SingleMusicObservation(body.sensitivity, _rgb(body.rgb) if body.colour_flag else None)
-        return Reply(("colour_mode", 0), fields, single_music=detail)
+        detail = InlineMusicObservation(body.sensitivity, _rgb(body.rgb) if body.colour_flag else None)
+        return Reply(("colour_mode", 0), fields, inline_music=detail)
+    if (
+        isinstance(selector := getattr(data, "selector", None), int)
+        and _STYLED_WRITERS.get(selector) is model.commands.writers.music_selector
+        and fields["mode"] in (("music", 0), ("music", 1))
+        and needs_inline_music(model, body.mode_id)
+        and getattr(body, "has_fixed_colour", None) is not None
+        and not getattr(body, "style", 0)
+        and model.music is not None
+        and body.sensitivity <= model.music.sensitivity_max
+    ):
+        detail = InlineMusicObservation(body.sensitivity, _rgb(body.rgb) if body.has_fixed_colour else None)
+        return Reply(("colour_mode", 0), fields, inline_music=detail)
     return Reply(("colour_mode", 0), fields)
 
 

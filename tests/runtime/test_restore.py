@@ -1,6 +1,9 @@
 """What leaving an effect writes back follows what this identity can be told."""
 
-from custom_components.ha_govee_led_ble.models.vocab import Model, resolve
+from dataclasses import replace
+
+from custom_components.ha_govee_led_ble.models.vocab import Capability, Model, Music, MusicMode, Writers, resolve
+from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import (
     Colour,
     ColourTemp,
@@ -15,7 +18,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     restore,
 )
 from custom_components.ha_govee_led_ble.runtime.state import DeviceState
-from custom_components.ha_govee_led_ble.runtime.status import SingleMusicObservation
+from custom_components.ha_govee_led_ble.runtime.status import InlineMusicObservation
 from tests.lamps import HVIDEO as VIDEO_MODEL
 from tests.lamps import NATIVE as CEILING_MODEL
 
@@ -103,16 +106,16 @@ def test_video_settings_go_back_before_the_snapshot_when_video_is_no_longer_runn
     ]
 
 
-def test_single_music_detail_belongs_to_one_mode_observation_and_resolved_identity() -> None:
+def test_inline_music_detail_belongs_to_one_mode_observation_and_resolved_identity() -> None:
     model = resolve(CEILING_MODEL, "1.00.41", "1.04.03")
     state = DeviceState(lambda: model, retained_palette=False)
-    observed = SingleMusicObservation(37, RED)
+    observed = InlineMusicObservation(37, RED)
     mode = {"mode": ("music", 0)}
     state.observe(mode, observed)
     state.observe({"brightness": 60})
 
-    def current_detail() -> SingleMusicObservation | None:
-        return state.single_music
+    def current_detail() -> InlineMusicObservation | None:
+        return state.inline_music
 
     assert current_detail() == observed
     state.request(mode)
@@ -124,3 +127,22 @@ def test_single_music_detail_belongs_to_one_mode_observation_and_resolved_identi
     state.observe(mode, observed)
     model = resolve(CEILING_MODEL, "1.00.42", "1.04.03")
     assert current_detail() is None
+
+
+def test_styled_music_snapshot_requires_inline_settings(hass) -> None:
+    model = replace(
+        CEILING_MODEL,
+        rules=(),
+        capabilities=CEILING_MODEL.capabilities | {Capability.MUSIC},
+        commands=replace(CEILING_MODEL.commands, writers=Writers()),
+        status=replace(CEILING_MODEL.status, inline_music_snapshot=True),
+        music=Music(modes=(MusicMode("dynamic", 0), MusicMode("soft", 1))),
+    )
+    device = Device(hass, "AA:BB:CC:DD:EE:FF", model)
+    mode = {"mode": ("music", 1)}
+    device.state.observe(mode, InlineMusicObservation(37, None))
+    snapshot = device.snapshot()
+    assert snapshot is not None
+    assert snapshot.effect == MusicIntent("soft", sensitivity=37, auto_colour=True)
+    device.state.observe(mode)
+    assert device.snapshot() is None

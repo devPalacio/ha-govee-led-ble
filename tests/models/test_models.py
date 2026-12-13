@@ -89,6 +89,7 @@ from custom_components.ha_govee_led_ble.protocol.writers import (
     video_settings,
 )
 from custom_components.ha_govee_led_ble.runtime import status
+from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import (
     DISPLAY_SETTING,
     DREAMVIEW_MODULE,
@@ -312,6 +313,14 @@ def test_h6179_music_replies_accept_noncanonical_report_values(sensitivity: int,
     reply = status.decode(model, raw + bytes([xor_checksum(raw)]))
     assert isinstance(reply, status.Reply)
     assert reply.fields["mode"] == ("music", 0)
+
+
+def test_h6179_styled_report_keeps_its_mode_only_snapshot(hass) -> None:
+    device = Device(hass, "AA:BB:CC:DD:EE:FF", registry.MODELS["H6179"])
+    raw = bytes.fromhex("aa 05 0e 01 25 01 12 34 56").ljust(19, b"\x00")
+    device._frame(raw + bytes([xor_checksum(raw)]))
+    snapshot = device.snapshot()
+    assert snapshot is not None and snapshot.effect == MusicIntent("soft")
 
 
 @pytest.mark.parametrize("body", [b"", b"\x01", bytes(range(256))])

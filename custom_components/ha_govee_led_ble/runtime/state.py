@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from ..models.vocab import Capability, Model, Read, WhiteBalanceScale
 from ..protocol.converters import KelvinRange
-from .status import FieldKey, SingleMusicObservation
+from .status import FieldKey, InlineMusicObservation
 
 
 @dataclass
@@ -25,7 +25,7 @@ class DeviceState:
         self.retained_palette = retained_palette
         self.fields: dict[FieldKey, Field] = {}
         self.remembered: dict[FieldKey, object] = {}  # what the lamp reported before Home Assistant restarted
-        self._single_music: tuple[Model, SingleMusicObservation] | None = None
+        self._inline_music: tuple[Model, InlineMusicObservation] | None = None
         self.scene: str | None = None  # the scene last asked for, which a selector several scenes share cannot name
         self._baseline: dict[FieldKey, object] = {}
 
@@ -135,22 +135,22 @@ class DeviceState:
         return requested == observed
 
     @property
-    def has_single_music_observation(self) -> bool:
-        return self._single_music is not None
+    def has_inline_music_observation(self) -> bool:
+        return self._inline_music is not None
 
     @property
-    def single_music(self) -> SingleMusicObservation | None:
+    def inline_music(self) -> InlineMusicObservation | None:
         mode = self.field("mode")
-        if self._single_music is None or self._single_music[0] is not self._model() or mode.stale or not mode.confirmed:
+        if self._inline_music is None or self._inline_music[0] is not self._model() or mode.stale or not mode.confirmed:
             return None
-        return self._single_music[1]
+        return self._inline_music[1]
 
     def observe(
-        self, values: Mapping[FieldKey, object], single_music: SingleMusicObservation | None = None
+        self, values: Mapping[FieldKey, object], inline_music: InlineMusicObservation | None = None
     ) -> set[FieldKey]:
         """Record what the device reports; returns the keys whose observed value changed."""
         if "mode" in values:
-            self._single_music = (self._model(), single_music) if single_music is not None else None
+            self._inline_music = (self._model(), inline_music) if inline_music is not None else None
         changed = {key for key, value in values.items() if key in self.fields and self.fields[key].observed != value}
         for key, value in values.items():
             item = self.field(key)

@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from homeassistant.core import HomeAssistant
 
-from ..models.vocab import SINGLE_WHOLE_MUSIC, Model, Read, WhiteBalanceScale
+from ..models.vocab import Model, Read, WhiteBalanceScale
 from ..protocol.advertisement import read_advertisement
 from ..protocol.transport import BulkAssembly
 from . import intents, status
@@ -89,10 +89,14 @@ class Device:
             return state.reported(key)
 
         effect = intents.resumed(m, mode, state.scene, reported)
-        if state.has_single_music_observation and state.single_music is None:
+        if state.has_inline_music_observation and state.inline_music is None:
             effect = None  # The observed selector belonged to an earlier identity or request.
-        elif isinstance(effect, intents.MusicIntent) and m.commands.writers.music_selector is SINGLE_WHOLE_MUSIC:
-            observed = state.single_music
+        elif (
+            isinstance(effect, intents.MusicIntent)
+            and isinstance(mode, tuple)
+            and status.needs_inline_music(m, mode[1])
+        ):
+            observed = state.inline_music
             effect = (
                 None
                 if observed is None
@@ -131,7 +135,7 @@ class Device:
             self.identity.update(event.identity)
             if event.key[0] in ("segments", "colour_segments") and model.status.kelvin_bars:
                 event = replace(event, fields=self.state.overlay_bar_kelvin(event.fields))
-            changed = self.state.observe(event.fields, event.single_music)
+            changed = self.state.observe(event.fields, event.inline_music)
             if event.key[0] == REPORT:
                 _LOGGER.debug("%s: reported %s unasked: %s", self.link.address, frame.hex(), event.fields)
             if event.key[0] == REPORT and "power" in changed:

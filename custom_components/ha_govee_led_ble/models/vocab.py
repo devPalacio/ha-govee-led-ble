@@ -610,6 +610,7 @@ class StandardStatus:
     retained_palette: bool = False  # segment writes publish no pages; during effects, pages report static colours
     mode_colour: bool = False  # the mode reply carries a one-segment lamp's static colour, which Cancel puts back
     mode_colour_layout: WholeColourLayout | None = None  # standalone replies whose tag does not determine the layout
+    inline_music_snapshot: bool = False  # styled whole-light replies carry the settings needed for Cancel
     mode_pair_colour: bool = False  # the mode reply carries one static colour for each of two lights
     kelvin_bars: tuple[tuple[int, ...], ...] = ()  # the sections each of two mode-reply Kelvin values covers
     part_dialect: PartDialect | None = None
