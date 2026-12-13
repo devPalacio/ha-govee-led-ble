@@ -55,6 +55,14 @@ MODEL = Model(
     palette=PaletteSpec(
         families=(
             PaletteFamily(5, "breath", "Breath", (PaletteSubstyle(0, "default", "Default"),), supports_multi=False),
+            PaletteFamily(
+                0,
+                "gradual",
+                "Gradual",
+                (PaletteSubstyle(0, "default", "Default"),),
+                supports_multi=False,
+                palette_min=2,
+            ),
         )
     ),
     scenes=Scenes("h6022", operations=frozenset({0, 1, 2, 3, 5}), native_upload=MATRIX_SCENE),

@@ -1,16 +1,25 @@
 """Ordinary editor Apply through the registered model, including confirmed activation."""
 
+import pytest
+
+from custom_components.ha_govee_led_ble.effects.compiler import compile_content
+from custom_components.ha_govee_led_ble.effects.content import EffectError
+from custom_components.ha_govee_led_ble.models.h6022 import MODEL
 from custom_components.ha_govee_led_ble.protocol.transport import uploads
 from tests.studio_client import saved, ws
 
 LAMP_SKU = "H6022"
 
 
-async def test_apply_breath_to_selected_destination(hass, setup_entry, lamp, hass_ws_client) -> None:
+@pytest.mark.parametrize(
+    ("family", "palette", "body"),
+    [(5, [[255, 0, 0]], "04 05 00 32 03 ff0000"), (0, [[255, 0, 0], [0, 0, 255]], "04 00 00 32 06 ff0000 0000ff")],
+)
+async def test_apply_to_selected_destination(hass, setup_entry, lamp, hass_ws_client, family, palette, body) -> None:
     entry = await setup_entry(LAMP_SKU)
     client = await hass_ws_client(hass)
-    content = {"kind": "palette", "family": 5, "variant": 0, "speed": 50, "palette": [[255, 0, 0]]}
-    item = await saved(client, "Red breath", content)
+    content = {"kind": "palette", "family": family, "variant": 0, "speed": 50, "palette": palette}
+    item = await saved(client, "Test palette", content)
     mark = len(lamp.written)
     result = await ws(
         client,
@@ -32,6 +41,14 @@ async def test_apply_breath_to_selected_destination(hass, setup_entry, lamp, has
     assert (deployment["phase"], deployment["diy_code"]) == ("confirmed", 37)
     sent = lamp.written[mark:]
     ((end, envelope),) = uploads(sent)
-    assert envelope[2:] == bytes.fromhex("04 05 00 32 03 ff 00 00").ljust(len(envelope) - 2, b"\0")
+    assert envelope[2:] == bytes.fromhex(body).ljust(len(envelope) - 2, b"\0")
     assert sent[end + 1].startswith(bytes.fromhex("33 05 0a 25 00"))
     assert lamp.mode == bytes.fromhex("0a 25 00")
+
+
+def test_gradual_refusals() -> None:
+    content = {"kind": "palette", "family": 0, "variant": 0, "speed": 50, "palette": [[255, 0, 0]]}
+    with pytest.raises(EffectError, match="2 to 8"):
+        compile_content(MODEL, content, diy_code=37)
+    with pytest.raises(EffectError, match="DIY destination from 1 to 240"):
+        compile_content(MODEL, {**content, "palette": [[255, 0, 0], [0, 0, 255]]}, diy_code=0)

@@ -689,6 +689,7 @@ H6159_MUSIC_NAME = (
 )
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H6022", "unidentified", "rgb.", "differs", "Whole-lamp RGB uses selector 0x0d, not a 15-section mask."),
+    ("H6022", "unidentified", "effect.single-layer.template:single:0:0", "refused", DIY_DESTINATION_FROM_ONE),
     *(
         (
             "H6022",
