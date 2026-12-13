@@ -58,12 +58,17 @@ _STYLED_WRITERS = {0x0E: WHOLE_MUSIC, 0x13: standard_music_selector}
 def needs_inline_music(model: Model, code: object) -> bool:
     """Whole-light music whose observed settings, not a saved template, must seed Cancel."""
     writer = model.commands.writers.music_selector
+    music = model.music
     return writer is SINGLE_WHOLE_MUSIC or (
         model.status.inline_music_snapshot
         and writer in _STYLED_WRITERS.values()
-        and model.music is not None
-        and not model.music.has_sensitivity_selector
-        and any(mode.code == code and mode.slug in {"dynamic", "soft", "bloom", "shiny"} for mode in model.music.modes)
+        and music is not None
+        and any(
+            mode.code == code
+            and mode.slug in {"dynamic", "soft", "bloom", "shiny"}
+            and music.format_for(mode.slug) == "standard"
+            for mode in music.modes
+        )
     )
 
 

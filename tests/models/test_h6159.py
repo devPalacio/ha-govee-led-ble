@@ -1,5 +1,7 @@
 """H6159 identity boundaries and its reachable whole-light dialects."""
 
+from dataclasses import replace
+
 import pytest
 
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
@@ -80,6 +82,28 @@ def _reply(model: Model, prefix: bytes) -> status.Reply:
     decoded = status.decode(model, body + bytes([xor_checksum(body)]))
     assert isinstance(decoded, status.Reply)
     return decoded
+
+
+@pytest.mark.parametrize(("protocol", "selector"), [(None, 0x0E), ((2, 1), 0x13)])
+def test_styled_observation_checks_the_reported_modes_dialect(protocol, selector) -> None:
+    model = resolve(MODEL, "2.04.00", "2.01.00", protocol)
+    music = model.music
+    assert music is not None
+    # Mix formats under the same writer: the selector alone cannot identify inline settings.
+    modes = tuple(
+        replace(mode, counted_palette=True, colour_modes=(), default_colour_mode=None, supports_calm=False)
+        if mode.slug == "dynamic"
+        else mode
+        for mode in music.modes
+    )
+    mixed = replace(model, music=replace(music, modes=modes))
+    observed_modes = {mode.slug: mode for mode in modes if mode.slug in {"dynamic", "soft"}}
+    assert set(observed_modes) == {"dynamic", "soft"}
+    for mode in observed_modes.values():
+        prefix = bytes((0xAA, 5, selector, mode.code, 37, 0, 0))
+        assert _reply(model, prefix).inline_music == status.InlineMusicObservation(37, None)
+        expected = None if mode.slug == "dynamic" else status.InlineMusicObservation(37, None)
+        assert _reply(mixed, prefix).inline_music == expected
 
 
 @pytest.mark.parametrize("colour", [None, (17, 34, 51)])
