@@ -125,6 +125,7 @@ class Speaks:
     whole_colour: bool = False  # static colour-mode replies use whole_static (0x0d)
     wifi: tuple[bytes, bytes] | None = None  # the Wi-Fi chip's firmware and hardware, on a lamp that has one
     lights: int | None = None  # the lights it counts installed, on a lamp that reports them
+    section_count: int | None = None
     marker: bytes | None = None  # characteristic 2b12 payload when the lamp exposes it
 
 
@@ -168,6 +169,7 @@ def lamp_for(sku: str) -> Speaks:
         whole_colour=resolved.status.mode_colour,
         wifi=wifi,
         lights=lights,
+        section_count=resolved.segments,
     )
 
 
@@ -185,7 +187,7 @@ class Lamp:
         )
         self.mode: bytes | None = None  # colour-mode reply body for scene or music; None while static
         sections = speaks.model.geometry.sections
-        count = (
+        count = speaks.section_count or (
             sections.count(speaks.lights)
             if isinstance(sections, SectionLayout) and speaks.lights is not None
             else speaks.model.segments
