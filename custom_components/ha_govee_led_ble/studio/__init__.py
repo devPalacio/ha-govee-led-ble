@@ -107,7 +107,7 @@ def _music_update(session: Session, model: Model, revision: int, intent: intents
         and session.last_music_model is model
         and session.last_music_observation == revision
         and model.music is not None
-        and model.music.has_sensitivity_selector
+        and model.music.format_for(intent.mode) != "standard"
         and intent.sensitivity != previous.sensitivity
         and replace(intent, sensitivity=previous.sensitivity) == previous
     ):
@@ -542,7 +542,7 @@ class Studio:
                 confirmed
                 and isinstance(intent, intents.MusicIntent)
                 and model.music is not None
-                and model.music.has_sensitivity_selector
+                and model.music.format_for(intent.mode) != "standard"
                 and any(mode.slug == intent.mode and mode.preset is not None for mode in model.music.modes)
                 and coordinator.resolved is model
                 and device.commands.owner is session

@@ -860,10 +860,12 @@ def _music_frames(m: Model, intent: MusicIntent) -> list[bytes]:
     )
     assert m.music is not None
     target_mask = _music_colour_target(m, intent.mode, intent.colour_target, colour)
-    if target_mask is not None and (intent.sensitivity_only or m.music.has_sensitivity_selector):
+    body_format = m.music.format_for(intent.mode)
+    sensitivity_selector = body_format != "standard"
+    if target_mask is not None and (intent.sensitivity_only or sensitivity_selector):
         raise ValueError("this music selector cannot target a fixed colour")
-    if m.music.has_sensitivity_selector:
-        codec = compact_music if m.music.body_format == "compact" else counted_palette_music
+    if sensitivity_selector:
+        codec = compact_music if body_format == "compact" else counted_palette_music
         selector = codec.selector(mode, value)
         if intent.sensitivity_only:
             return [selector]
@@ -1337,7 +1339,8 @@ def _music(
         raise ValueError("music sensitivity is outside model limits")
     if calm is not None and not mode.supports_calm:
         raise ValueError(f"music mode {slug} has no calm style")
-    if calm is not None and m.music.has_sensitivity_selector:
+    body_format = m.music.format_for(slug)
+    if calm is not None and body_format != "standard":
         raise ValueError("music styles must use mode parameters")
     if colour is not None and "specified" not in mode.colour_modes:
         raise ValueError(f"music mode {slug} has no fixed colour")
@@ -1357,13 +1360,13 @@ def _music(
     changed_parameters = {
         name: value
         for name, value in checked.items()
-        if m.music.body_format == "counted_palette"
+        if body_format == "counted_palette"
         or preset is None
         or value != _preset_parameter(name, preset.settings, mode.parameters[name].default)
     }
     changed_palette = palette if palette != (preset.palette if preset is not None else None) else None
     if preset is not None and (calm is not None or changed_palette is not None or changed_parameters):
-        if m.music.has_sensitivity_selector:
+        if body_format != "standard":
             settings = dict(preset.settings)
             for name, value in changed_parameters.items():
                 spec = mode.parameters[name]
@@ -1383,6 +1386,7 @@ def _music(
                 changed_parameters,
                 m.lights,
                 m.music.rgbic.scaled_piano,
+                m.music.rgbic.zero_fountain_pieces,
             )
     # A lamp whose scale stops short of 100 runs a higher request at its top.
     return mode.code, min(sensitivity, m.music.sensitivity_max), preset, calm is True, colour
@@ -1415,6 +1419,7 @@ def _edited_music_preset(
     parameters: Mapping[str, Any],
     lights: int | None,
     preserve_piano_speed: bool,
+    zero_fountain_pieces: bool,
 ) -> MusicPreset:
     settings = dict(preset.settings)
     values = dict(parameters)
@@ -1456,7 +1461,7 @@ def _edited_music_preset(
             settings["start_point"] = start
             settings["piece_len"] = (2 if two else 3) if long else 1
             settings["piece_num"] = max(
-                1,
+                int(not zero_fountain_pieces),
                 ((count + 9) // 10 if two else (count * 8 + 49) // 50) if long else (count // 4 if two else count // 3),
             )
             if lights is not None:

@@ -292,6 +292,7 @@ MusicMode("piano_keys", 0x34, MusicPreset(MUSIC_PALETTE, {"gradient": 0, "key_co
 ```
 
 `Music.body_format` selects the body and selector dialect for the resolved identity.
+Set `MusicMode.counted_palette` when just that mode uses the counted-palette dialect.
 Compact and counted-palette select parameters declare wire values in option order.
 Counted-palette presets write their counted RGB palette followed by settings in declaration order;
 RGB settings expand to three bytes.  The counted-palette selector carries only mode and sensitivity:

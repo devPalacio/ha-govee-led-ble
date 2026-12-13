@@ -165,16 +165,19 @@ def test_direct_white_balance_uses_one_scale_without_gains_or_an_assumed_positio
 
 
 @pytest.mark.parametrize("code", [0x4B, 0x43])
-def test_counted_palette_style_edit_uploads_before_selecting(code: int) -> None:
+@pytest.mark.parametrize("per_mode", [False, True])
+def test_counted_palette_style_edit_uploads_before_selecting(code: int, per_mode: bool) -> None:
     mode = MusicMode(
         "styled",
         code,
         MusicPreset(((1, 2, 3),), {"start_point": 7}),
+        counted_palette=per_mode,
         parameters={
             "start_point": MusicParameterSpec("select", "first", options=("first", "second"), wire_values=(7, 9))
         },
     )
-    model = replace(MODEL, sku="MUSICCOUNTED", rules=(), music=Music(body_format="counted_palette", modes=(mode,)))
+    music = Music(body_format="standard" if per_mode else "counted_palette", modes=(mode,))
+    model = replace(MODEL, sku="MUSICCOUNTED", rules=(), music=music)
     content = music_template(model, mode.slug)
     content["parameters"]["start_point"] = "second"
     intent = compile_content(model, content).intent

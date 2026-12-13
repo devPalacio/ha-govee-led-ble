@@ -69,6 +69,7 @@ class MusicMode:
     parameters: Mapping[str, MusicParameterSpec] = field(default_factory=dict)
     palette_range: tuple[int, int] = (1, MUSIC_PALETTE_MAX)
     colour_targets: Mapping[str, int] = field(default_factory=dict)
+    counted_palette: bool = False
 
     def __post_init__(self) -> None:
         minimum, maximum = self.palette_range
@@ -127,6 +128,8 @@ class RgbicMusicOptions:
     scaled_piano: bool = False
     scaled_day_and_night: bool = False
     positional_day_and_night: bool = False
+    zero_fountain_pieces: bool = False
+    include_shiny: bool = True
 
 
 @dataclass(frozen=True)
@@ -140,9 +143,9 @@ class Music:
     body_format: Literal["standard", "compact", "counted_palette"] = "standard"
 
     def __post_init__(self) -> None:
-        if self.body_format != "counted_palette":
-            return
         for mode in self.modes:
+            if not (mode.counted_palette or self.body_format == "counted_palette"):
+                continue
             if mode.colour_modes or mode.default_colour_mode is not None or mode.supports_calm:
                 raise ValueError(f"counted-palette music selector {mode.slug} supports only mode and sensitivity")
             if mode.preset is None and (mode.parameters or mode.palette_range != (1, MUSIC_PALETTE_MAX)):
@@ -170,9 +173,12 @@ class Music:
                 if mode.preset.settings[name] != default:
                     raise ValueError(f"counted-palette music parameter {name} must match its preset default")
 
-    @property
-    def has_sensitivity_selector(self) -> bool:
-        return self.body_format in {"compact", "counted_palette"}
+    def format_for(self, slug: str) -> Literal["standard", "compact", "counted_palette"]:
+        return (
+            "counted_palette"
+            if any(mode.slug == slug and mode.counted_palette for mode in self.modes)
+            else self.body_format
+        )
 
     @property
     def sensitivity(self) -> int:
@@ -237,7 +243,9 @@ def rgbic_music(lights: int, options: RgbicMusicOptions = RgbicMusicOptions()) -
                 {
                     "start_point": 1,
                     "piece_len": 2 if long else 1,
-                    "piece_num": max(1, (lights + 9) // 10 if long else lights // 4),
+                    "piece_num": max(
+                        int(not options.zero_fountain_pieces), (lights + 9) // 10 if long else lights // 4
+                    ),
                     "speed": 85 if long else 80,
                 },
             ),
@@ -278,6 +286,7 @@ def rgbic_music(lights: int, options: RgbicMusicOptions = RgbicMusicOptions()) -
             if mode.preset is not None
             else mode
             for mode in modes
+            if options.include_shiny or mode.slug != "shiny"
         ),
         rgbic=options,
     )
