@@ -942,10 +942,11 @@ def test_rgbic_music_scales_bounds_and_wire_tails_across_light_counts() -> None:
     assert b"\x06\x14\x00" in authored_30
 
 
-def test_reported_count_music_and_layered_presets_equal_a_fresh_build() -> None:
+@pytest.mark.parametrize("sections", [SectionLayout(per_section=2, max_sections=15), 14])
+def test_reported_count_music_and_layered_presets_equal_a_fresh_build(sections) -> None:
     strip = replace(
         HRGBIC,
-        geometry=Geometry(SectionLayout(per_section=2, max_sections=15), lights=20, fit_layered=True),
+        geometry=Geometry(sections, lights=20, fit_layered=True),
         music=Music(recipe=Recipe.RGBIC),
         layered_recipe=Recipe.RGBIC,
     )
@@ -953,7 +954,9 @@ def test_reported_count_music_and_layered_presets_equal_a_fresh_build() -> None:
 
     assert reported.music == replace(rgbic_music(13), recipe=Recipe.RGBIC)
     assert reported.layered_presets == rgbic_layered_presets(13)
-    assert reported.light_capacity == 20
+    assert reported.segments == (7 if isinstance(sections, SectionLayout) else sections)
+    if isinstance(sections, SectionLayout):
+        assert reported.light_capacity == 20
     # Compiler outcomes() uses the reported light count: at 13 lights day_and_night allows at most 6 segments, not 10.
     content = music_template(reported, "day_and_night")
     assert compile_content(reported, {**content, "parameters": {**content["parameters"], "segment_count": 6}})
@@ -961,7 +964,8 @@ def test_reported_count_music_and_layered_presets_equal_a_fresh_build() -> None:
         compile_content(reported, {**content, "parameters": {**content["parameters"], "segment_count": 7}})
 
 
-def test_rule_music_modes_survive_a_reported_light_count_change() -> None:
+@pytest.mark.parametrize("sections", [SectionLayout(per_section=2, max_sections=25), 14])
+def test_rule_music_modes_survive_a_reported_light_count_change(sections) -> None:
     rule = Rule(
         "music modes",
         cases=(Case((When("1.00.09"),), {"music.modes": (SPRAWL_MUSIC_MODE, GRAFFITI_MUSIC_MODE)}),),
@@ -969,7 +973,7 @@ def test_rule_music_modes_survive_a_reported_light_count_change() -> None:
     )
     strip = replace(
         HRGBIC,
-        geometry=Geometry(SectionLayout(per_section=2, max_sections=25), lights=20, fit_layered=True),
+        geometry=Geometry(sections, lights=50, fit_layered=True),
         music=Music(recipe=Recipe.RGBIC),
         layered_recipe=Recipe.RGBIC,
         rules=(*HRGBIC.rules, rule),
@@ -991,6 +995,10 @@ def test_rule_music_modes_survive_a_reported_light_count_change() -> None:
         },
     )
     assert frames(at_13, sprawl.intent)
+    returned = resolve(at_45, "1.06.00", "1.00.03", lights=13)
+    assert returned.music == at_13.music
+    assert returned.layered_presets == at_13.layered_presets
+    assert build(returned) == returned
     day_13 = music_template(at_13, "day_and_night")
     with pytest.raises(EffectError, match="from 1 to 6"):
         compile_content(at_13, {**day_13, "parameters": {**day_13["parameters"], "segment_count": 7}})

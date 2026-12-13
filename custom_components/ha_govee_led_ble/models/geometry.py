@@ -39,7 +39,7 @@ class ConfiguredStrings:
 
 @dataclass(frozen=True)
 class Geometry:
-    """Logical section layout and nominal physical light count."""
+    """Logical section layout and physical light count, nominal until an installed count is resolved."""
 
     sections: int | SectionLayout
     lights: int | None = None

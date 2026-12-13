@@ -48,6 +48,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     MusicMode,
     MusicModeOverride,
     MusicPreset,
+    PaintSpec,
     PolledRead,
     ProtocolId,
     Queries,
@@ -824,16 +825,42 @@ def test_legacy_and_part_suffixes_stay_in_sync_with_controls_and_strings() -> No
     assert set(_PART_SUFFIXES) == expected_parts
 
 
-def test_configured_strings_resolves_the_layout_without_a_physical_count() -> None:
+@pytest.mark.parametrize("sections", [SectionLayout(1, 30), 14])
+def test_configured_strings_resolves_the_layout_without_a_physical_count(sections) -> None:
     model = replace(
         PARTS,
-        geometry=Geometry(SectionLayout(1, 30), lights=30, configured_strings=ConfiguredStrings(15, 2)),
+        geometry=Geometry(sections, lights=30, configured_strings=ConfiguredStrings(15, 2)),
     )
-    assert (one := resolve(model, None, None, configured_strings=1)).lights == one.segments == 15
-    assert (two := resolve(model, None, None, configured_strings=2)).lights == two.segments == 30
+    one = resolve(model, None, None, lights=7, configured_strings=1)
+    two = resolve(model, None, None, lights=7, configured_strings=2)
+    assert one.lights == 15 and two.lights == 30
+    assert (one.segments, two.segments) == ((15, 30) if isinstance(sections, SectionLayout) else (14, 14))
     with pytest.raises(ValueError, match="cannot configure 3 strings"):
         resolve(model, None, None, configured_strings=3)
     assert standard_commands.configured_strings(2) == bytes.fromhex("330f02") + bytes(16) + b"\x3e"
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    [
+        {},
+        {"geometry": Geometry(14, lights=50, fit_layered=True)},
+        {"music": Music(recipe=Recipe.RGBIC)},
+        {"layered_recipe": Recipe.RGBIC},
+        {"paint": PaintSpec(addressing="lights")},
+    ],
+)
+def test_fixed_sections_read_installed_count_only_for_physical_consumers(consumer) -> None:
+    model = replace(
+        H617A,
+        layered_presets=(),
+        status=replace(H617A.status, connect=(*H617A.status.connect, ConnectRead(Read.PHYSICAL_IC_COUNT))),
+        **({"geometry": Geometry(14, lights=50), "paint": None, "music": None, "layered_recipe": None} | consumer),
+    )
+    unused = "status.connect reads the installed light count, which no rule or setup uses"
+    assert (unused in check(model)) == (not consumer)
+    calibrated = replace(model, controls=frozenset({Control.LIGHT_COUNT}))
+    assert any("light count control needs a section layout" in error for error in check(calibrated))
 
 
 def test_dead_scene_formats_authoring_and_multi_segment_mode_colour_are_flagged() -> None:

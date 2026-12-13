@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from ..models.versions import parse
-from ..models.vocab import IdentityValue, Model, ProtocolId, Read, required, resolve
+from ..models.vocab import Geometry, IdentityValue, Model, ProtocolId, Read, required, resolve, resolve_rules
 from ..protocol.advertisement import protocol_ids
 
 
@@ -71,6 +71,17 @@ class Identity:
             for value in IdentityValue
             if value in required(self.model) and not self._known(value)
         ]
+
+    def factory_geometry(self) -> Geometry:
+        return resolve_rules(
+            self.model,
+            self.firmware,
+            self.hardware,
+            self.protocol_id,
+            advertised=self.advertised,
+            wifi_firmware=self.wifi_firmware,
+            wifi_hardware=self.wifi_hardware,
+        ).geometry
 
     @property
     def current(self) -> Model:

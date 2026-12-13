@@ -697,7 +697,14 @@ def _identity(model: Model) -> list[str]:
         for value in sorted((used | required(model)) - readable)
     ]
     justified = used | {IdentityValue.FIRMWARE, IdentityValue.HARDWARE, IdentityValue.PROTOCOL_ID}
-    if isinstance(model.geometry.sections, SectionLayout):
+    if any(
+        isinstance(raw.geometry.sections, SectionLayout)
+        or raw.geometry.fit_layered
+        or raw.layered_recipe is not None
+        or (raw.music is not None and raw.music.recipe is not None)
+        or (raw.paint is not None and raw.paint.addressing == "lights")
+        for raw in raw_outcomes(model)
+    ):
         justified |= {IdentityValue.PHYSICAL_IC_COUNT}
     if model.geometry.configured_strings is not None:
         justified |= {IdentityValue.CONFIGURED_STRINGS}

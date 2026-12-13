@@ -20,13 +20,17 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     ConnectRead,
     Control,
     Geometry,
+    Music,
     Pacing,
     Read,
+    Recipe,
     Register,
     Rule,
     SectionLayout,
     VideoSetting,
     When,
+    rgbic_layered_presets,
+    rgbic_music,
 )
 from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.protocol.writers import parts
@@ -93,6 +97,23 @@ COUNTED = replace(
 )
 COUNTED_LAMP = pytest.mark.parametrize(
     "lamp", [Speaks(COUNTED, "synthetic", b"1.00.00", b"1.00.00", "segments", 3, lights=20)], indirect=True
+)
+FIXED_COUNTED = replace(
+    COUNTED,
+    geometry=Geometry(14, lights=30, fit_layered=True),
+    controls=frozenset(),
+    music=Music(recipe=Recipe.RGBIC),
+    layered_recipe=Recipe.RGBIC,
+    rules=(
+        Rule(
+            "factory geometry",
+            cases=(Case((When("1.00.00"),), {"geometry.lights": 50}),),
+            otherwise={"geometry.lights": 30},
+        ),
+    ),
+)
+FIXED_COUNTED_LAMP = pytest.mark.parametrize(
+    "lamp", [Speaks(FIXED_COUNTED, "synthetic", b"1.00.00", b"1.00.00", "segments", 3, lights=37)], indirect=True
 )
 A1_MODEL = replace(HVIDEO, pacing=FAST.pacing)
 A1_LAMP = pytest.mark.parametrize(
@@ -1414,6 +1435,79 @@ async def test_reconnect_needs_a_valid_installed_count_before_a_mask_write(hass,
         with pytest.raises(ValueError, match="segment 10 out of range"):
             await device.submit(SegmentColour((((10,), (4, 5, 6)),)))
         assert [data[12:14] for data in lamp.written if data[:4] == b"\x33\x05\x15\x01"] == [b"\x3f\x00"]
+    finally:
+        await device.release()
+
+
+@FIXED_COUNTED_LAMP
+async def test_fixed_sections_observe_both_count_directions_against_factory_geometry(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, FIXED_COUNTED)
+    device.link.hold = True
+    try:
+        assert device.identity.missing == ["firmware version", "hardware version", "installed light count"]
+        await device.refresh()
+        for count in (37, 45, 13, 50):
+            lamp.versions[Domain.physical_ic_count] = count.to_bytes(2)
+            assert await device.submit(Query(Read.PHYSICAL_IC_COUNT))
+            current = device.identity.current
+            assert (current.segments, current.lights) == (14, count)
+            assert current.music == replace(rgbic_music(count), recipe=Recipe.RGBIC)
+            assert current.layered_presets == rgbic_layered_presets(count)
+
+        lamp.versions[Domain.firmware] = b"0.99.00"
+        assert await device.submit(Query(Read.FIRMWARE))
+        assert device.identity.firmware == "0.99.00"
+        assert device.identity.factory_geometry().lights == 30
+        lamp.versions[Domain.physical_ic_count] = (31).to_bytes(2)
+        await device.submit(Query(Read.PHYSICAL_IC_COUNT))
+        assert device.identity.physical_ic_count == 50
+    finally:
+        await device.release()
+
+
+@FIXED_COUNTED_LAMP
+@pytest.mark.parametrize("invalid_count", [-1, 0, 51])
+async def test_fixed_sections_reject_invalid_count_before_identity_is_ready(hass, lamp, invalid_count) -> None:
+    device = Device(hass, ADDRESS, FIXED_COUNTED)
+    lamp.versions[Domain.physical_ic_count] = invalid_count.to_bytes(2, signed=True)
+    try:
+        with pytest.raises(TimeoutError, match="physical ic count"):
+            await device.refresh()
+        assert device.identity.physical_ic_count is None
+        assert device.identity.missing == ["installed light count"]
+        assert not any(data[0] == COMMAND_PREFIX for data in lamp.written)
+    finally:
+        await device.release()
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [
+        Speaks(
+            replace(COUNTED, geometry=Geometry(SectionLayout(2, 10), lights=19)),
+            "synthetic",
+            b"1.00.00",
+            b"1.00.00",
+            "segments",
+            3,
+            lights=15,
+        )
+    ],
+    indirect=True,
+)
+async def test_dynamic_sections_keep_factory_count_below_section_product(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, lamp.speaks.model)
+    device.link.hold = True
+    try:
+        await device.refresh()
+        lamp.versions[Domain.physical_ic_count] = (20).to_bytes(2)
+        await device.submit(Query(Read.PHYSICAL_IC_COUNT))
+        assert (device.identity.current.lights, device.identity.current.segments) == (15, 8)
+
+        lamp.versions[Domain.physical_ic_count] = (19).to_bytes(2)
+        await device.submit(Query(Read.PHYSICAL_IC_COUNT))
+        assert (device.identity.current.lights, device.identity.current.segments) == (19, 10)
+        assert device.identity.current.light_capacity == 19
     finally:
         await device.release()
 

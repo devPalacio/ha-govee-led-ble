@@ -69,6 +69,9 @@ Evidence lives on the model (`experimental`, `confirmation_issue`), not in a fol
   configured strings. Where the lamp reads the user's configured strings via `aa 0f`, that count times the lights
   per string gives the light count used to resolve the section layout. Geometry never comes from an advertisement
   (#548, #560).
+  An accepted installed count also replaces the physical light count when logical sections are fixed; it does not
+  change those sections. Runtime validates it against the raw Model's factory geometry after ordinary Rules,
+  before installed-count substitution. Recipes and effect compilation consume the resolved count.
 - **Write dialects become blocks.** A lamp that writes a value another way gets its own Kaitai writer, never a byte rewrite of another lamp's frame.
 - **Capabilities are explicit facts** in the mapping.
 - **One status shape.** `runtime/status.py` decodes replies into `Reply` and `Ack` values, the same for every model.

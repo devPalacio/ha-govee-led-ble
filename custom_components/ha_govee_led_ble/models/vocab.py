@@ -921,20 +921,44 @@ def resolve(
 
     An unlisted protocol ID is our miss: the lamp is treated like the model's newest listed one and marked experimental.
     """
-    normalised = None if protocol_id is None else ProtocolId(*protocol_id)
-    unlisted = normalised is not None and normalised not in model.protocol_ids
-    protocol = max(model.protocol_ids) if unlisted else normalised
-    seen = Seen(parse(firmware), parse(hardware), protocol, advertised, parse(wifi_firmware), parse(wifi_hardware))
-    resolved = _given(model, [rule.outcome(seen) for rule in model.rules])
+    resolved = resolve_rules(
+        model,
+        firmware,
+        hardware,
+        protocol_id,
+        advertised=advertised,
+        wifi_firmware=wifi_firmware,
+        wifi_hardware=wifi_hardware,
+    )
     sections = resolved.geometry.sections
     if (strings := resolved.geometry.configured_strings) is not None and configured_strings is not None:
         if not 1 <= configured_strings <= strings.maximum:
             raise ValueError(f"{model.sku} cannot configure {configured_strings} strings")
         lights = configured_strings * strings.per_string
-    if isinstance(sections, SectionLayout) and lights is not None:
-        layout = replace(sections, max_lights=resolved.light_capacity)
+    if lights is not None:
+        layout = (
+            replace(sections, max_lights=resolved.light_capacity) if isinstance(sections, SectionLayout) else sections
+        )
         resolved = replace(resolved, geometry=replace(resolved.geometry, sections=layout, lights=lights))
-    resolved = build(resolved)
+    return build(resolved)
+
+
+def resolve_rules(
+    model: Model,
+    firmware: str | None,
+    hardware: str | None,
+    protocol_id: ProtocolId | tuple[int, int] | None = None,
+    *,
+    advertised: bool = True,
+    wifi_firmware: str | None = None,
+    wifi_hardware: str | None = None,
+) -> Model:
+    """Apply identity rules before installed geometry and recipes are resolved."""
+    normalised = None if protocol_id is None else ProtocolId(*protocol_id)
+    unlisted = normalised is not None and normalised not in model.protocol_ids
+    protocol = max(model.protocol_ids) if unlisted else normalised
+    seen = Seen(parse(firmware), parse(hardware), protocol, advertised, parse(wifi_firmware), parse(wifi_hardware))
+    resolved = _given(model, [rule.outcome(seen) for rule in model.rules])
     return replace(resolved, experimental=True) if unlisted else resolved
 
 
@@ -1079,6 +1103,7 @@ __all__ = [
     "replace",
     "required",
     "resolve",
+    "resolve_rules",
     "rgbic_layered_presets",
     "rgbic_music",
     "rgbic_normal_layered_presets",

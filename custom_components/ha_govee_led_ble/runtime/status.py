@@ -1,6 +1,6 @@
 """Decode notifications with the model's own schema into normalised fields, and key replies to writes."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -9,6 +9,7 @@ from kaitaistruct import KaitaiStructError
 from ..models.vocab import (
     INLINE_VIDEO_ZONES,
     BlankScreenPolicy,
+    Geometry,
     InlineVideoState,
     Model,
     PartDialect,
@@ -59,7 +60,13 @@ class Reply:
     identity: Mapping[str, str] = field(default_factory=dict)  # keyed by the identity read
 
 
-def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack | Reply | None:
+def decode(
+    model: Model,
+    frame: bytes,
+    bulk: BulkAssembly | None = None,
+    *,
+    factory_geometry: Callable[[], Geometry] | None = None,
+) -> Ack | Reply | None:
     """None for anything the model's notify type does not accept."""
     if len(frame) != FRAME_SIZE or xor_checksum(frame[:-1]) != frame[-1]:
         if bulk is not None and frame and frame[0] == BULK_PREFIX:
@@ -78,7 +85,7 @@ def decode(model: Model, frame: bytes, bulk: BulkAssembly | None = None) -> Ack 
         return Reply((REPORT, int(body.report)), _report(model, body))
     if notify.header != QUERY_PREFIX:
         return Ack(("ack", notify.header, body.opcode), bool(body.is_success), getattr(body, "template_success", None))
-    return _decode_query(model, body)
+    return _decode_query(model, body, factory_geometry)
 
 
 def _decode_bulk(model: Model, body: Any, bulk: BulkAssembly | None) -> Reply | None:
@@ -100,7 +107,7 @@ def _decode_bulk(model: Model, body: Any, bulk: BulkAssembly | None) -> Reply | 
         return None
 
 
-def _decode_query(model: Model, body: Any) -> Reply | None:
+def _decode_query(model: Model, body: Any, factory_geometry: Callable[[], Geometry] | None) -> Reply | None:
     domain, data = body.domain.name, body.body
     match domain:
         case "power":
@@ -114,11 +121,12 @@ def _decode_query(model: Model, body: Any) -> Reply | None:
                 return Reply((domain, 0), identity={domain: text})
             return Reply((domain, int(data.selector)))
         case "physical_ic_count":
-            sections = model.geometry.sections
+            geometry = factory_geometry() if factory_geometry is not None else model.geometry
+            sections = geometry.sections
             most = (
-                sections.max_lights or sections.max_sections * sections.per_section
+                sections.max_lights or geometry.lights or sections.max_sections * sections.per_section
                 if isinstance(sections, SectionLayout)
-                else model.light_capacity
+                else geometry.lights
             )
             if data.count < 1 or (most is not None and data.count > most):
                 return None

@@ -106,9 +106,10 @@ class Device:
         self.observation_revision += 1
         try:
             model = self.identity.current
+            event = status.decode(model, frame, self._bulk, factory_geometry=self.identity.factory_geometry)
         except ProtocolConflictError:
             return  # how the lamp speaks is unknown, so nothing it says is read
-        if (event := status.decode(model, frame, self._bulk)) is None:
+        if event is None:
             _LOGGER.debug("%s: undecoded frame %s", self.link.address, frame.hex())
             return
         if isinstance(event, Reply):
