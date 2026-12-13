@@ -10,6 +10,7 @@ from ..vocab import (
     SEGMENT_READS,
     STANDARD_MUSIC_MODES,
     STATE_READS,
+    STRIP_NON_MUSIC_FAMILIES,
     VERSION_READS,
     WIFI_VERSION_READS,
     BlankScreenPolicy,
@@ -45,7 +46,6 @@ from ..vocab import (
     VideoMode,
     VideoSetting,
     When,
-    palette_families,
     replace,
 )
 
@@ -125,7 +125,7 @@ MODEL = Model(
     paint=PHYSICAL_IC_PAINT,
     palette=PaletteSpec(
         families=(
-            *palette_families(include_music=False),
+            *STRIP_NON_MUSIC_FAMILIES,
             PaletteFamily(37, "fill", "Fill", (_FIRST,), supports_multi=False),
             PaletteFamily(38, "confrontation", "Confrontation", (_FIRST, _SECOND), supports_multi=False),
             PaletteFamily(39, "stretch", "Stretch", (_FIRST,), supports_multi=False),

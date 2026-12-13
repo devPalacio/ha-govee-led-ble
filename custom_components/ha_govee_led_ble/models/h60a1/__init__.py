@@ -4,6 +4,13 @@ from ..vocab import (
     ACK,
     COLOUR_MODE_1,
     DIY_ROUTE,
+    PALETTE_BLINKING,
+    PALETTE_CHASE,
+    PALETTE_FADE,
+    PALETTE_FLOW,
+    PALETTE_JUMPING,
+    PALETTE_MARQUEE,
+    PALETTE_STREAM,
     STANDARD_CONFIRM,
     VERSION_READS,
     Capability,
@@ -15,6 +22,7 @@ from ..vocab import (
     KelvinRange,
     Model,
     PaletteSpec,
+    PaletteSubstyle,
     PolledRead,
     ProtocolId,
     Queries,
@@ -24,10 +32,10 @@ from ..vocab import (
     StandardCommands,
     StandardStatus,
     When,
-    palette_families,
     replace,
 )
 
+_WHOLE = PaletteSubstyle(0, "whole", "Whole light")
 _PROTOCOL_IDS = frozenset({ProtocolId(1, 1), ProtocolId(2, 1)})
 _STATUS = StandardStatus(
     segment_group_size=4,
@@ -48,7 +56,15 @@ MODEL = Model(
     scenes=Scenes("h60a1", scene_formats=frozenset({0, 1})),
     effects={EffectKind.PALETTE: _PALETTE_ROUTE, EffectKind.PALETTE_COMBINED: _PALETTE_ROUTE},
     palette=PaletteSpec(
-        families=palette_families(whole_label="Whole light", include_music=False, chase_max=8),
+        families=(
+            replace(PALETTE_FADE, substyles=(_WHOLE, *PALETTE_FADE.substyles[1:])),
+            replace(PALETTE_JUMPING, substyles=(_WHOLE, *PALETTE_JUMPING.substyles[1:])),
+            replace(PALETTE_BLINKING, substyles=(_WHOLE, *PALETTE_BLINKING.substyles[1:])),
+            PALETTE_MARQUEE,
+            PALETTE_STREAM,
+            PALETTE_FLOW,
+            replace(PALETTE_CHASE, palette_max=8),
+        ),
         basic_speed_min=0,
     ),
     rules=(

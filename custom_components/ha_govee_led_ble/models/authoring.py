@@ -70,94 +70,56 @@ class _GatedPaletteFamily(PaletteFamily):
         object.__setattr__(self, "_multi_gated", True)
 
 
-def palette_families(
-    *,
-    whole_label: str = "Whole strip",
-    include_music: bool = True,
-    chase_max: int = 3,
-) -> tuple[PaletteFamily, ...]:
-    whole = PaletteSubstyle(0, "whole", whole_label)
-    cycle = PaletteSubstyle(2, "cycle", "Cycle")
-    section_styles = (whole, PaletteSubstyle(1, "sections", "Sections"), cycle)
-    direction_styles = (
-        PaletteSubstyle(9, "clockwise", "Clockwise"),
-        PaletteSubstyle(10, "counter_clockwise", "Counterclockwise"),
-    )
-    return (
-        PaletteFamily(
-            0,
-            "fade",
-            "Fade",
-            section_styles,
-        ),
-        PaletteFamily(
-            1,
-            "jumping",
-            "Jumping",
-            (whole, cycle),
-        ),
-        PaletteFamily(
-            2,
-            "blinking",
-            "Blinking",
-            section_styles,
-        ),
-        PaletteFamily(
-            3,
-            "marquee",
-            "Marquee",
-            (
-                PaletteSubstyle(3, "all", "Together"),
-                PaletteSubstyle(4, "gathered", "Gather"),
-                PaletteSubstyle(5, "dispersive", "Disperse"),
-            ),
-        ),
-        *(
-            (
-                PaletteFamily(
-                    4,
-                    "music",
-                    "Music",
-                    (
-                        PaletteSubstyle(8, "rhythm", "Rhythm"),
-                        PaletteSubstyle(6, "spectrum", "Spectrum"),
-                        PaletteSubstyle(7, "rolling", "Rolling"),
-                    ),
-                    supports_multi=False,
-                ),
-            )
-            if include_music
-            else ()
-        ),
-        PaletteFamily(
-            8,
-            "stream",
-            "Stream",
-            direction_styles,
-        ),
-        PaletteFamily(
-            9,
-            "flow",
-            "Flow",
-            direction_styles,
-        ),
-        PaletteFamily(
-            10,
-            "chase",
-            "Chase",
-            (PaletteSubstyle(0, "default", "Default"),),
-            palette_max=chase_max,
-            supports_multi=False,
-        ),
-    )
-
-
-STANDARD_PALETTE_FAMILIES = palette_families()
+_WHOLE = PaletteSubstyle(0, "whole", "Whole strip")
+_CYCLE = PaletteSubstyle(2, "cycle", "Cycle")
+_SECTION_STYLES = (_WHOLE, PaletteSubstyle(1, "sections", "Sections"), _CYCLE)
+_DIRECTION_STYLES = (
+    PaletteSubstyle(9, "clockwise", "Clockwise"),
+    PaletteSubstyle(10, "counter_clockwise", "Counterclockwise"),
+)
+PALETTE_FADE = PaletteFamily(0, "fade", "Fade", _SECTION_STYLES)
+PALETTE_JUMPING = PaletteFamily(1, "jumping", "Jumping", (_WHOLE, _CYCLE))
+PALETTE_BLINKING = PaletteFamily(2, "blinking", "Blinking", _SECTION_STYLES)
+PALETTE_MARQUEE = PaletteFamily(
+    3,
+    "marquee",
+    "Marquee",
+    (
+        PaletteSubstyle(3, "all", "Together"),
+        PaletteSubstyle(4, "gathered", "Gather"),
+        PaletteSubstyle(5, "dispersive", "Disperse"),
+    ),
+)
+PALETTE_MUSIC = PaletteFamily(
+    4,
+    "music",
+    "Music",
+    (
+        PaletteSubstyle(8, "rhythm", "Rhythm"),
+        PaletteSubstyle(6, "spectrum", "Spectrum"),
+        PaletteSubstyle(7, "rolling", "Rolling"),
+    ),
+    supports_multi=False,
+)
+PALETTE_STREAM = PaletteFamily(8, "stream", "Stream", _DIRECTION_STYLES)
+PALETTE_FLOW = PaletteFamily(9, "flow", "Flow", _DIRECTION_STYLES)
+PALETTE_CHASE = PaletteFamily(
+    10, "chase", "Chase", (PaletteSubstyle(0, "default", "Default"),), palette_max=3, supports_multi=False
+)
+STRIP_NON_MUSIC_FAMILIES = (
+    PALETTE_FADE,
+    PALETTE_JUMPING,
+    PALETTE_BLINKING,
+    PALETTE_MARQUEE,
+    PALETTE_STREAM,
+    PALETTE_FLOW,
+    PALETTE_CHASE,
+)
 
 
 @dataclass(frozen=True)
 class PaletteSpec:
-    families: tuple[PaletteFamily, ...] = STANDARD_PALETTE_FAMILIES
+    families: tuple[PaletteFamily, ...]
     basic_speed_min: int = 1
     combined_speed_min: int = 0
     default_colours: tuple[Rgb, ...] = MUSIC_PALETTE
@@ -231,12 +193,26 @@ def resolve_palette(palette: PaletteSpec) -> PaletteSpec:
     return palette if resolved == families else replace(palette, families=resolved)
 
 
-STANDARD_PALETTE = PaletteSpec()
+STANDARD_PALETTE = PaletteSpec(
+    families=(
+        PALETTE_FADE,
+        PALETTE_JUMPING,
+        PALETTE_BLINKING,
+        PALETTE_MARQUEE,
+        PALETTE_MUSIC,
+        PALETTE_STREAM,
+        PALETTE_FLOW,
+        PALETTE_CHASE,
+    )
+)
+WHOLE_BASIC_FAMILIES = (
+    PaletteFamily(0, "fade", "Fade", (PaletteSubstyle(0, "whole", "Whole light"),)),
+    PaletteFamily(1, "jumping", "Jumping", (PaletteSubstyle(0, "whole", "Whole light"),)),
+    PaletteFamily(2, "blinking", "Blinking", (PaletteSubstyle(0, "whole", "Whole light"),)),
+)
 WHOLE_LIGHT_PALETTE = PaletteSpec(
     families=(
-        PaletteFamily(0, "fade", "Fade", (PaletteSubstyle(0, "whole", "Whole light"),)),
-        PaletteFamily(1, "jumping", "Jumping", (PaletteSubstyle(0, "whole", "Whole light"),)),
-        PaletteFamily(2, "blinking", "Blinking", (PaletteSubstyle(0, "whole", "Whole light"),)),
+        *WHOLE_BASIC_FAMILIES,
         PaletteFamily(5, "breathe", "Breathe", (PaletteSubstyle(0, "whole", "Whole light"),)),
     ),
     basic_speed_min=0,

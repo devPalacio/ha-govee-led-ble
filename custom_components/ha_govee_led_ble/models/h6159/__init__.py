@@ -8,7 +8,7 @@ from ..vocab import (
     SINGLE_WHOLE_MUSIC,
     STATE_READS,
     VERSION_READS,
-    WHOLE_LIGHT_PALETTE,
+    WHOLE_BASIC_FAMILIES,
     WHOLE_MUSIC,
     BrightnessRegister,
     Capability,
@@ -85,7 +85,7 @@ MODEL = Model(
     music=Music(),
     scenes=Scenes("h6159", selector_codes=frozenset({0, 1, 4, 5, 7, 8, 9})),
     palette=PaletteSpec(
-        families=WHOLE_LIGHT_PALETTE.families[:3],
+        families=WHOLE_BASIC_FAMILIES,
         basic_speed_min=0,
         combined_speed_min=0,
     ),

@@ -5,8 +5,8 @@ from ..vocab import (
     EARLY_COMMANDS,
     STATE_READS,
     VERSION_READS,
+    WHOLE_BASIC_FAMILIES,
     WHOLE_COLOUR,
-    WHOLE_LIGHT_PALETTE,
     WHOLE_MUSIC,
     BrightnessRegister,
     Capability,
@@ -75,7 +75,7 @@ MODEL = Model(
     scenes=Scenes("h6179", uploads=False, selector_codes=frozenset({4, 5, 7, 8, 9, 10, 16})),
     effects={EffectKind.PALETTE: _PALETTE_ROUTE, EffectKind.PALETTE_COMBINED: _PALETTE_ROUTE},
     palette=PaletteSpec(
-        families=WHOLE_LIGHT_PALETTE.families[:3],
+        families=WHOLE_BASIC_FAMILIES,
         basic_speed_min=0,
         combined_speed_min=0,
     ),

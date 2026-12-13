@@ -8,6 +8,7 @@ from ..vocab import (
     STANDARD_MUSIC_MODES,
     STANDARD_PALETTE,
     STATE_READS,
+    STRIP_NON_MUSIC_FAMILIES,
     VERSION_READS,
     Capability,
     Case,
@@ -41,7 +42,6 @@ from ..vocab import (
     Transfer,
     When,
     Writers,
-    palette_families,
     replace,
 )
 
@@ -143,7 +143,7 @@ _SUPPORTED: dict[str, object] = {
         LayeredPreset(19, "Ribbon", "advanced", _RIBBON, scene_code=509),
     ),
     "music": Music(modes=STANDARD_MUSIC_MODES),
-    "palette": replace(STANDARD_PALETTE, families=palette_families(include_music=False), combined_speed_min=1),
+    "palette": replace(STANDARD_PALETTE, families=STRIP_NON_MUSIC_FAMILIES, combined_speed_min=1),
     "scenes": Scenes("h7020", scene_formats=frozenset({0, 1})),
     "status": StandardStatus(
         segment_group_size=3,

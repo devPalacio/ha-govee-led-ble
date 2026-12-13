@@ -9,7 +9,7 @@ from ..vocab import (
     STANDARD_CONFIRM,
     STATE_READS,
     VERSION_READS,
-    WHOLE_LIGHT_PALETTE,
+    WHOLE_BASIC_FAMILIES,
     WHOLE_MUSIC,
     BrightnessRegister,
     Capability,
@@ -80,7 +80,7 @@ MODEL = Model(
     require_named_protocol_id=True,
     music=Music(),
     scenes=Scenes("h6138", operations=frozenset({0, 1})),
-    palette=PaletteSpec(families=WHOLE_LIGHT_PALETTE.families[:3], basic_speed_min=0, combined_speed_min=0),
+    palette=PaletteSpec(families=WHOLE_BASIC_FAMILIES, basic_speed_min=0, combined_speed_min=0),
     rules=(
         Rule(
             "brightness scale by protocol ID",
