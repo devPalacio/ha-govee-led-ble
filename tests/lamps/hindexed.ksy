@@ -95,7 +95,7 @@ types:
           cases:
             'standard_status::domain::indexed_parts': indexed_parts::flags
             'standard_status::domain::firmware': standard_status::version_body
-            'standard_status::domain::hardware': standard_status::hardware_version_body
+            'standard_status::domain::hardware': standard_status::payload_version_body
   packed_report:
     seq:
       - id: report

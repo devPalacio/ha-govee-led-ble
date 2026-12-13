@@ -158,15 +158,23 @@ class Link:
         if client is self._client and (frame := self.encryption.decode(bytes(data))) is not None:
             self._on_frame(frame)
 
-    async def write(self, frame: bytes) -> None:
+    async def write(self, frame: bytes, *, retryable_query: bool = False) -> bool:
         client = self._client
         if client is None:
             raise BleakError("Not connected")
         try:
-            await client.write_gatt_char(WRITE_UUID, self.encryption.encode(frame), response=False)
+            packet = self.encryption.encode(frame)
+            try:
+                await client.write_gatt_char(WRITE_UUID, packet, response=False)
+            except BleakError, TimeoutError:
+                if retryable_query and client is self._client and client.is_connected:
+                    return False
+                raise
         except BaseException as err:
-            await self._fail(client, err)
+            if not (retryable_query and isinstance(err, asyncio.CancelledError)):
+                await self._fail(client, err)
             raise
+        return True
 
     async def release(self) -> None:
         """Disconnect because we are done with the link."""

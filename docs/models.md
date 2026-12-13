@@ -112,7 +112,10 @@ and you extend it with what you learn. It stays outside the repository.
   control-page reads that supply identity or state, in [our standard order](rebuild/architecture.md#31-identity-and-rules):
   `VERSION_READS`, any extra identity reads (such as `WIFI_VERSION_READS` or `Read.PHYSICAL_IC_COUNT`), then
   `STATE_READS` and `SEGMENT_READS`. Use `optional=True` only where the reference goes on without a reply, as for
-  Wi-Fi versions. A model on `STANDARD_READS` needs no declaration. Controls in `Model.setting_reads` are read
+  Wi-Fi versions. An identity read whose opcode must answer but whose value can be empty declares `reply_interval`
+  in seconds. It repeats on the same connection at that interval; an empty payload version preserves the last
+  known identity. Use `standard_status::payload_version_body` only for versions read from the entire reply payload.
+  A model on `STANDARD_READS` needs no declaration. Controls in `Model.setting_reads` are read
   automatically after `connect`; do not list them there. Do not query provisioning or unused values, such as a
   Wi-Fi MAC, serial numbers, schedules, timers or Wi-Fi versions no rule checks.
 - **Combined reads:** a lamp whose reference asks for several values in one request names what that reply carries

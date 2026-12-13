@@ -167,6 +167,10 @@ types:
         type: u1
         valid: 0
         repeat: eos
+  payload_version_body:
+    seq:
+      - id: version_bytes
+        size-eos: true
   device_info_body:
     doc: Selector 0x02 carries an 8-byte serial; selector 0x03 carries the ASCII hardware version.
     seq:

@@ -181,7 +181,7 @@ def required(model: Model) -> frozenset[IdentityValue]:
     reads = {
         identity_reads[step.read.value]
         for step in model.status.connect
-        if not step.optional and step.read.value in identity_reads
+        if not step.optional and step.reply_interval is None and step.read.value in identity_reads
     }
     advertised = {IdentityValue.PROTOCOL_ID} if IdentityValue.PROTOCOL_ID in _uses(model) else set()
     return frozenset(reads | advertised)

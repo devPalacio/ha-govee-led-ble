@@ -46,6 +46,7 @@ type FieldKey = str | tuple[str, int]
 type ReplyKey = tuple[Any, ...]
 REPORT = "report"  # the first part of a ReplyKey for what the lamp sends unasked
 _SINGLE_MUSIC_SELECTOR = 0x03
+_VERSION_TRIM = "".join(map(chr, range(0x21)))
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,9 @@ def _decode_query(model: Model, body: Any, factory_geometry: Callable[[], Geomet
         case "colour_mode":
             return _colour_mode_reply(model, data)
         case "firmware" | "hardware" | "wifi_firmware" | "wifi_hardware":
+            if (payload := getattr(data, "version_bytes", None)) is not None:
+                text = payload.partition(b"\0")[0].decode("utf-8", errors="replace").strip(_VERSION_TRIM)
+                return Reply((domain, 0), identity={domain: text} if text else {})
             if (text := getattr(data, "text", None)) is not None:
                 return Reply((domain, 0), identity={domain: text})
             return Reply((domain, int(data.selector)))

@@ -50,6 +50,8 @@ from .status import Ack, FieldKey, Reply, ReplyKey
 
 _LOGGER = logging.getLogger(__name__)
 _READS_PER_CHECK = 2  # a mismatch earns one re-read, never acceptance
+_QUERY_SEND_RETRIES = 2
+_QUERY_SEND_RETRY_DELAY = 0.03
 # More unanswered queries in a row than this end the link.
 MISSES_BEFORE_DROP = 10
 _UPLOADS = (
@@ -429,10 +431,37 @@ class Commands:
         try:
             for step in self.identity.model.status.connect:
                 if step.read in IDENTITY_READS:
-                    await self.read(self._queries(self.identity.current, step.read), once=step.optional and not strict)
+                    queries = self._queries(self.identity.current, step.read)
+                    if step.reply_interval is None:
+                        await self.read(queries, once=step.optional and not strict)
+                    else:
+                        for query in queries:
+                            (frame,) = intents.frames(self.identity.current, query)
+                            await self._wait_for_identity_reply(query.read, frame, step.reply_interval)
         except asyncio.CancelledError:
             await self.link.release()
             raise
+
+    async def _wait_for_identity_reply(self, read: Read, frame: bytes, interval: float) -> None:
+        key = (read.value, 0)
+        waiter = self._waiters[key] = asyncio.get_running_loop().create_future()
+        try:
+            while not waiter.done() and self.link.connected:
+                try:
+                    async with asyncio.timeout(interval):
+                        for attempt in range(_QUERY_SEND_RETRIES + 1):
+                            if attempt:
+                                await asyncio.sleep(_QUERY_SEND_RETRY_DELAY)
+                            if waiter.done() or await self.link.write(frame, retryable_query=True):
+                                break
+                        await asyncio.shield(waiter)
+                except TimeoutError:
+                    pass
+            if not waiter.done() or not isinstance(waiter.result(), Reply):
+                raise UnansweredError(f"disconnected waiting for {read}")
+            self._misses = 0
+        finally:
+            self._waiters.pop(key, None)
 
     def _next_state_read(self, done: set[Read]) -> ConnectRead | None:
         return next(

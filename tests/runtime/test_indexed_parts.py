@@ -6,12 +6,12 @@ from dataclasses import replace
 import pytest
 from bleak.exc import BleakError
 
-from custom_components.ha_govee_led_ble.models.vocab import VERSION_READS, Pacing, PartDialect
+from custom_components.ha_govee_led_ble.models.vocab import VERSION_READS, ConnectRead, Pacing, PartDialect, Read
 from custom_components.ha_govee_led_ble.runtime.commands import RejectedError
 from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import PartPower
 from custom_components.ha_govee_led_ble.runtime.status import Ack, Reply, decode
-from tests.fake_lamp import ADDRESS, Domain, Speaks, frame
+from tests.fake_lamp import ADDRESS, Domain, FakeClient, Speaks, frame
 from tests.lamps import INDEXED_PARTS
 
 MODEL = replace(INDEXED_PARTS, pacing=Pacing(reply=0.02, read=0.02))
@@ -56,6 +56,81 @@ def test_indexed_status_needs_explicit_dialect() -> None:
     ack = decode(MODEL, frame(0x33, Domain.indexed_parts, 0, 2, 255))
     assert isinstance(ack, Ack) and ack.key == ("ack", 0x33, Domain.indexed_parts) and ack.ok
     assert MODEL.status.part_dialect is PartDialect.INDEXED
+
+
+@INDEXED_LAMP
+async def test_hardware_opcode_waits_through_silence_and_keeps_identity_on_empty(hass, lamp) -> None:
+    step = ConnectRead(Read.HARDWARE, reply_interval=0.001)
+    model = replace(MODEL, status=replace(MODEL.status, connect=(step, *MODEL.status.connect)))
+    device = Device(hass, ADDRESS, model)
+    lamp.drop[Domain.hardware] = 12
+    for payload, expected in (
+        (b"\x00ignored", None),
+        (b"\x02 1.02.03 \x00tail", "1.02.03"),
+        (b" \x03\x00", "1.02.03"),
+        (b"new identifier", "new identifier"),
+    ):
+        lamp.versions[Domain.hardware] = payload
+        async with asyncio.timeout(2):
+            await device.refresh()
+        assert device.identity.hardware == expected
+        assert not device.identity.missing
+        assert lamp.written[-1][:2] == b"\xaa\x36"
+        await device.release()
+    assert sum(packet[:2] == b"\xaa\x07" for packet in lamp.written) == 16
+
+
+@INDEXED_LAMP
+@pytest.mark.parametrize("failures", [2, 3])
+async def test_hardware_retries_only_failed_sends(hass, lamp, monkeypatch, failures) -> None:
+    step = ConnectRead(Read.HARDWARE, reply_interval=0.15)
+    device = Device(hass, ADDRESS, replace(MODEL, status=replace(MODEL.status, connect=(step,))))
+    attempts = []
+    write = FakeClient.write_gatt_char
+
+    async def fail_first(client, uuid, data, response=False):
+        attempts.append(asyncio.get_running_loop().time())
+        if len(attempts) <= failures:
+            raise BleakError("send failed")
+        await write(client, uuid, data, response=response)
+
+    monkeypatch.setattr(FakeClient, "write_gatt_char", fail_first)
+    async with asyncio.timeout(2):
+        await device.refresh()
+    assert device.identity.hardware == "1.00.00"
+    assert len(attempts) == failures + 1
+    assert attempts[1] - attempts[0] >= 0.029
+    assert attempts[2] - attempts[1] >= 0.029
+    if failures == 3:
+        assert attempts[3] - attempts[0] >= 0.149
+    await device.release()
+
+
+@INDEXED_LAMP
+async def test_hardware_deadline_includes_send_and_cancel_retires_active_link(hass, lamp, monkeypatch) -> None:
+    step = ConnectRead(Read.HARDWARE, reply_interval=0.01)
+    device = Device(hass, ADDRESS, replace(MODEL, status=replace(MODEL.status, connect=(step,))))
+    attempts = 0
+    repeated = asyncio.Event()
+
+    async def stalled_write(client, uuid, data, response=False):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            repeated.set()
+        await asyncio.get_running_loop().create_future()
+
+    monkeypatch.setattr(FakeClient, "write_gatt_char", stalled_write)
+    refresh = asyncio.create_task(device.refresh())
+    try:
+        async with asyncio.timeout(2):
+            await repeated.wait()
+    finally:
+        refresh.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await refresh
+    assert not device.link.connected
+    assert len(lamp.clients) == 1
 
 
 @INDEXED_LAMP

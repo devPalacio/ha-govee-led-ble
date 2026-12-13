@@ -294,6 +294,7 @@ class ConnectRead:
 
     read: Read
     optional: bool = False
+    reply_interval: float | None = None  # wait for the opcode, not a usable identity value; repeat while connected
 
 
 VERSION_READS = (ConnectRead(Read.FIRMWARE), ConnectRead(Read.HARDWARE))  # first on every connection
