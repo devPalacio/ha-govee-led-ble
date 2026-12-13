@@ -895,6 +895,8 @@ def _music_frames(m: Model, intent: MusicIntent) -> list[bytes]:
         writer = codec.music_body
     else:
         if intent.sensitivity_only:
+            if m.music.can_update_sensitivity(intent.mode):
+                return [counted_palette_music.selector(mode, value)]
             raise ValueError("this music format has no sensitivity-only selector")
         options = {"mask": target_mask} if target_mask is not None else {}
         selector = m.commands.writers.music_selector(mode, value, calm=calm, colour=colour, **options)
