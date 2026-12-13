@@ -116,6 +116,36 @@ types:
           max: 100
       - id: unknown_tail
         size-eos: true
+  four_style_video_selector:
+    seq:
+      - id: source
+        type: u1
+        enum: video_source
+        valid:
+          any-of: [video_source::movie, video_source::game]
+      - id: picture_style
+        type: u1
+        valid:
+          min: 8
+          max: 11
+      - id: saturation
+        type: u1
+        valid:
+          min: 1
+          max: 100
+      - id: sound_effects
+        type: u1
+        valid:
+          max: 1
+      - id: unknown_fixed
+        contents: [2]
+      - id: softness
+        type: u1
+        valid:
+          min: 1
+          max: 100
+      - id: unknown_tail
+        size-eos: true
   picture_capture_video_state:
     doc: Signed reported parameters stay raw; the fixed byte is not interpreted or validated.
     seq:

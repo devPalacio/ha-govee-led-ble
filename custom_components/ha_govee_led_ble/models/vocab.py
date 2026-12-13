@@ -695,6 +695,14 @@ class VideoLayout(StrEnum):
     STANDARD = "standard"
     PICTURE_CAPTURE = "picture_capture"
     PICTURE_CAPTURE_NORMALISED = "picture_capture_normalised"
+    FOUR_STYLE = "four_style"
+
+
+class PictureStyle(IntEnum):
+    SOLID = 9
+    VIVID = 8
+    SMOOTH = 10
+    DELICATE = 11
 
 
 INLINE_VIDEO_ZONES = ("left", "top", "right", "bottom")
@@ -757,6 +765,20 @@ class Video:
     @property
     def fresh_mode(self) -> bool:
         return self.inline_zones or self.layout is not VideoLayout.STANDARD
+
+    @property
+    def picture_field(self) -> str:
+        return "picture_style" if self.layout is VideoLayout.FOUR_STYLE else "whole_screen"
+
+    @property
+    def capture_modes(self) -> Mapping[str, VideoSubmode | PictureStyle]:
+        if self.layout is VideoLayout.FOUR_STYLE:
+            return {style.name.lower(): style for style in PictureStyle}
+        if self.inline_zones:
+            if self.three_submodes:
+                return {"smooth": VideoSubmode.TWO, "vivid": VideoSubmode.ZERO, "solid": VideoSubmode.ONE}
+            return {"part": VideoSubmode.ZERO, "all": VideoSubmode.ONE}
+        return {}
 
     @property
     def white_balance_positions(self) -> range:

@@ -15,6 +15,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     VERSION_READS,
     ConnectRead,
     Pacing,
+    PictureStyle,
     Read,
     Video,
     VideoLayout,
@@ -52,6 +53,17 @@ SPEAKS = Speaks(MODEL, "HPICTURE_EEFF", b"1.00.01", b"3.05.01", "segments", 4)
 pytestmark = pytest.mark.parametrize("lamp", [SPEAKS], indirect=True)
 INITIAL = bytes([0, 0, 8, 35, 1, 2, 25])
 FULL = VideoIntent("game", whole_screen=True, saturation=40, sound_effects=False, softness=60)
+
+
+def test_four_style_profiles_keep_source_and_style_independent(lamp) -> None:
+    assert MODEL.video is not None
+    model = replace(MODEL, video=replace(MODEL.video, layout=VideoLayout.FOUR_STYLE))
+    for mode in ("movie", "game"):
+        template = video_template(model, mode)
+        assert compile_content(model, template).intent == VideoIntent(mode)
+        for style in PictureStyle:
+            authored = {**template, "capture_mode": style.name.lower()}
+            assert compile_content(model, authored).intent == VideoIntent(mode, picture_style=style)
 
 
 @pytest.fixture(params=[VideoLayout.PICTURE_CAPTURE, VideoLayout.PICTURE_CAPTURE_NORMALISED])

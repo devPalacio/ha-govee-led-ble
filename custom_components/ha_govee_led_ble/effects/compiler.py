@@ -14,6 +14,7 @@ from ..models.vocab import (
     EffectKind,
     EffectRoute,
     Model,
+    PictureStyle,
     VideoSubmode,
     outcomes,
 )
@@ -302,15 +303,11 @@ def _music_for_mode(content: Mapping[str, Any], mode: MusicMode, sensitivity: in
     )
 
 
-def _capture_mode(model: Model, capture: object) -> VideoSubmode:
+def _capture_mode(model: Model, capture: object) -> VideoSubmode | PictureStyle:
     video = model.video
-    if video is None or not video.inline_zones:
+    if video is None or not video.capture_modes:
         raise EffectError(f"{model.sku} has no three-value video capture mode")
-    options = (
-        {"smooth": VideoSubmode.TWO, "vivid": VideoSubmode.ZERO, "solid": VideoSubmode.ONE}
-        if video.three_submodes
-        else {"part": VideoSubmode.ZERO, "all": VideoSubmode.ONE}
-    )
+    options = video.capture_modes
     if not isinstance(capture, str) or capture not in options:
         raise EffectError(f"{model.sku} does not support video capture mode {capture!r}")
     return options[capture]
@@ -347,7 +344,8 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
     if content.get("full_screen") is not None:
         given["whole_screen"] = _flag(content, "full_screen")
     if (capture := content.get("capture_mode")) is not None:
-        given["submode"] = _capture_mode(model, capture)
+        selection = _capture_mode(model, capture)
+        given["picture_style" if isinstance(selection, PictureStyle) else "submode"] = selection
     if content.get("saturation") is not None:
         given["saturation"] = integer(content, "saturation", 1 if video.fresh_mode else 0, PERCENT_MAX)
     if content.get("sound_effects") is not None:

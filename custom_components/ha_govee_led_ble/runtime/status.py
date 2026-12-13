@@ -15,6 +15,7 @@ from ..models.vocab import (
     InlineVideoState,
     Model,
     PartDialect,
+    PictureStyle,
     Read,
     SectionLayout,
     VideoLayout,
@@ -386,14 +387,18 @@ def _video_settings(model: Model, data: Any) -> dict[FieldKey, object]:
         return {}
     body = data.mode_body
     if model.video is not None and model.video.layout is not VideoLayout.STANDARD:
-        raw = int(body.capture_region)
         normalised = model.video.layout is VideoLayout.PICTURE_CAPTURE_NORMALISED
         fields: dict[FieldKey, object] = {
-            "video_capture_raw": raw,
             "video_saturation": min(PERCENT_MAX, max(1, int(body.saturation))),
             "video_sound_effects": body.sound_effects == 1,
             "video_softness": int(body.softness),
         }
+        if model.video.layout is VideoLayout.FOUR_STYLE:
+            fields["video_picture_style"] = PictureStyle(body.picture_style)
+            fields["video_capture_raw"] = int(body.raw_picture_style)
+            return fields
+        raw = int(body.capture_region)
+        fields["video_capture_raw"] = raw
         if normalised or raw in (CaptureRegion.part, CaptureRegion.all):
             fields["video_whole_screen"] = raw == CaptureRegion.all
         return fields

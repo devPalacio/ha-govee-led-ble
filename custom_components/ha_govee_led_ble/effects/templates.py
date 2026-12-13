@@ -45,7 +45,7 @@ def video_template(model: Model, slug: str) -> dict[str, Any]:
         "mode": mode.slug,
         **(
             {"capture_mode": None}
-            if video.inline_zones
+            if video.capture_modes
             else {"full_screen": None if video.fresh_mode else defaults.whole_screen}
         ),
         "saturation": None if video.fresh_mode else defaults.saturation,

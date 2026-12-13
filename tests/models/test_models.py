@@ -50,6 +50,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     MusicModeOverride,
     MusicPreset,
     PaintSpec,
+    PictureStyle,
     PolledRead,
     ProtocolId,
     Queries,
@@ -448,9 +449,12 @@ def test_every_declared_scene_mode_and_read_builds(model: Model) -> None:
             assert frames(resolved, MusicIntent(mode.slug))
         for video in resolved.video.modes if resolved.video and Capability.VIDEO in resolved.capabilities else ():
             if resolved.video is not None and resolved.video.layout is not VideoLayout.STANDARD:
+                intent = VideoIntent(video.slug, saturation=50, sound_effects=False, softness=50)
                 _, encoded, _ = picture_capture_video(
                     resolved,
-                    VideoIntent(video.slug, whole_screen=False, saturation=50, sound_effects=False, softness=50),
+                    replace(intent, picture_style=PictureStyle.SOLID)
+                    if resolved.video.layout is VideoLayout.FOUR_STYLE
+                    else replace(intent, whole_screen=False),
                     None,
                 )
                 assert encoded

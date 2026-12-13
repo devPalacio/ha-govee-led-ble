@@ -195,3 +195,17 @@ def diy_selector(code: int) -> bytes:
     root, body = _multi(Cmd.MultiSub.diy, Selectors.DiySelector)
     body.code = code
     return serialize_frame(root)
+
+
+def four_style_video_selector(
+    source: int, *, picture_style: int, saturation: int, sound_effects: bool, softness: int
+) -> bytes:
+    root, body = _multi(Cmd.MultiSub.video, Selectors.FourStyleVideoSelector)
+    body.source = Selectors.VideoSource(source)
+    body.picture_style = picture_style
+    body.saturation = saturation
+    body.sound_effects = int(sound_effects)
+    body.unknown_fixed = _PICTURE_FIXED
+    body.softness = softness
+    body.unknown_tail = bytes(_VIDEO_TAIL)
+    return serialize_frame(root)

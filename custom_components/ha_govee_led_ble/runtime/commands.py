@@ -27,7 +27,6 @@ from ..models.vocab import (
     Register,
     Reread,
     SectionLayout,
-    VideoSettings,
     WhiteBalanceScale,
     part_mask_bits,
 )
@@ -220,7 +219,7 @@ class Commands:
         ]
         return steps, {key: value for step, _frames in steps for key, value in self._fields(m, step).items()}
 
-    async def _read_inline_video(self) -> InlineVideoState | VideoSettings | None:
+    async def _read_inline_video(self) -> InlineVideoState | intents.PictureSettings | None:
         fresh = await self.read([Query(Read.COLOUR_MODE)], once=True)
         observed = fresh.get("video_inline")
         mode = fresh.get("mode")
@@ -235,7 +234,7 @@ class Commands:
             and mode[0] == "video"
         ):
             target = intents.picture_video_settings(
-                *(fresh.get(f"video_{name}") for name in intents.PICTURE_VIDEO_FIELDS)
+                *(fresh.get(f"video_{name}") for name in (m.video.picture_field, *intents.PICTURE_PARAMETERS))
             )
             if mode[1] in {item.source for item in m.video.modes} and target is not None:
                 return target
@@ -250,19 +249,21 @@ class Commands:
         return all(fresh.get(key) == value for key, value in values.items())
 
     def _video_target(
-        self, m: Model, intent: intents.VideoIntent, observed: InlineVideoState | VideoSettings | None
+        self, m: Model, intent: intents.VideoIntent, observed: InlineVideoState | intents.PictureSettings | None
     ) -> tuple[list[bytes], dict[FieldKey, object]]:
         if m.video is not None and m.video.inline_zones:
-            if isinstance(observed, VideoSettings):
+            if isinstance(observed, intents.PictureSettings):
                 raise ValueError("video layout changed while connecting; retry")
             target, frames, _remaining = intents.inline_video(m, intent, observed)
             return frames, {"mode": ("video", target.source), "video_inline": target}
         if isinstance(observed, InlineVideoState):
             raise ValueError("video layout changed while connecting; retry")
         picture, frames, _remaining = intents.picture_capture_video(m, intent, observed)
+        assert m.video is not None
         return frames, {
             "mode": ("video", intents.video_source(m, intent.mode)),
-            **{f"video_{name}": getattr(picture, name) for name in intents.PICTURE_VIDEO_FIELDS},
+            f"video_{m.video.picture_field}": picture.capture,
+            **{f"video_{name}": getattr(picture, name) for name in intents.PICTURE_PARAMETERS},
         }
 
     def _rebuild_inline_steps(
@@ -917,7 +918,7 @@ def _inline_control(intent: intents.VideoIntent) -> Hashable:
     zones = tuple(i for i, value in enumerate(intent.inline_zones or ()) if value is not None)
     return (
         "inline_video",
-        intent.whole_screen is not None or intent.submode is not None,
+        intent.whole_screen is not None or intent.submode is not None or intent.picture_style is not None,
         intent.saturation is not None,
         intent.sound_effects is not None,
         intent.softness is not None,

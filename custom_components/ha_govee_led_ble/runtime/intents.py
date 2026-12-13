@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, replace
+from functools import partial
 from typing import Any, Literal, cast
 
 from ..models.catalogue import SceneType
@@ -26,6 +27,7 @@ from ..models.vocab import (
     NativeFamily,
     Part,
     PartDialect,
+    PictureStyle,
     Read,
     Register,
     Start,
@@ -151,6 +153,7 @@ class VideoIntent:
     settings: tuple[VideoSettingIntent, ...] = ()
     submode: VideoSubmode | None = None
     inline_zones: tuple[int | None, int | None, int | None, int | None] | None = None
+    picture_style: PictureStyle | None = None
 
 
 VIDEO_MODE_FIELDS = tuple(f.name for f in fields(VideoSettings))
@@ -1080,7 +1083,7 @@ def _video(m: Model, intent: VideoIntent) -> bytes:
     assert m.video is not None
     if m.video.fresh_mode:
         raise ValueError("this video layout requires a fresh mode reply")
-    if intent.submode is not None or intent.inline_zones is not None:
+    if intent.submode is not None or intent.inline_zones is not None or intent.picture_style is not None:
         raise ValueError("this video layout does not support inline settings")
     defaults = m.video.defaults
     settings = replace(
@@ -1098,7 +1101,15 @@ def _video(m: Model, intent: VideoIntent) -> bytes:
     )
 
 
-PICTURE_VIDEO_FIELDS = ("whole_screen", "saturation", "sound_effects", "softness")
+PICTURE_PARAMETERS = ("saturation", "sound_effects", "softness")
+
+
+@dataclass(frozen=True)
+class PictureSettings:
+    capture: bool | PictureStyle
+    saturation: int
+    sound_effects: bool
+    softness: int
 
 
 def check_video(m: Model, intent: VideoIntent) -> tuple[VideoSettingIntent, ...]:
@@ -1120,9 +1131,16 @@ def check_video(m: Model, intent: VideoIntent) -> tuple[VideoSettingIntent, ...]
             raise ValueError(f"video {name} must be between {low} and {high}")
     if intent.sound_effects:
         _require(m, VideoSetting.SOUND_EFFECTS)
+    if m.video.layout is VideoLayout.FOUR_STYLE:
+        if intent.whole_screen is not None:
+            raise ValueError("four-style video does not support Boolean capture area")
+        if intent.picture_style is not None and not isinstance(intent.picture_style, PictureStyle):
+            raise ValueError("invalid picture style")
+    elif intent.picture_style is not None:
+        raise ValueError("this video layout does not support picture style")
     if m.video.inline_zones:
         return _check_inline_video(m, intent)
-    if m.video.layout not in (VideoLayout.PICTURE_CAPTURE, VideoLayout.PICTURE_CAPTURE_NORMALISED):
+    if m.video.layout is VideoLayout.STANDARD:
         raise ValueError(f"{m.sku} does not support picture/capture video")
     if intent.submode is not None or intent.inline_zones is not None:
         raise ValueError("picture/capture video has no brightness or inline-zone field")
@@ -1158,44 +1176,47 @@ def _check_inline_video(m: Model, intent: VideoIntent) -> tuple[VideoSettingInte
 
 
 def picture_video_settings(
-    whole_screen: object, saturation: object, sound_effects: object, softness: object
-) -> VideoSettings | None:
-    if type(whole_screen) is not bool or type(sound_effects) is not bool:
+    capture: object, saturation: object, sound_effects: object, softness: object
+) -> PictureSettings | None:
+    if not isinstance(capture, (bool, PictureStyle)) or type(sound_effects) is not bool:
         return None
     if type(saturation) is not int or type(softness) is not int:
         return None
     if not 1 <= saturation <= PERCENT_MAX or not 1 <= softness <= PERCENT_MAX:
         return None
-    return VideoSettings(
-        whole_screen=whole_screen, saturation=saturation, sound_effects=sound_effects, softness=softness
-    )
+    return PictureSettings(capture, saturation, sound_effects, softness)
 
 
 def picture_capture_video(
-    m: Model, intent: VideoIntent, observed: VideoSettings | None
-) -> tuple[VideoSettings, list[bytes], tuple[VideoSettingIntent, ...]]:
+    m: Model, intent: VideoIntent, observed: PictureSettings | None
+) -> tuple[PictureSettings, list[bytes], tuple[VideoSettingIntent, ...]]:
     remaining = check_video(m, intent)
     assert m.video is not None
     if m.video.inline_zones:
         raise ValueError(f"{m.sku} does not support picture/capture video")
     values = {
         name: getattr(intent, name) if getattr(intent, name) is not None else getattr(observed, name, None)
-        for name in PICTURE_VIDEO_FIELDS
+        for name in PICTURE_PARAMETERS
     }
-    if any(value is None for value in values.values()):
+    capture = getattr(intent, m.video.picture_field)
+    if capture is None and observed is not None:
+        capture = observed.capture
+    if capture is None or any(value is None for value in values.values()):
         raise ValueError("partial video settings need a fresh usable current mode")
-    target = picture_video_settings(*(values[name] for name in PICTURE_VIDEO_FIELDS))
+    target = picture_video_settings(capture, **values)
     if target is None:
-        raise ValueError("video needs Boolean capture/sound and saturation/softness between 1 and 100")
+        raise ValueError(
+            "video needs a supported capture setting, Boolean sound and saturation/softness between 1 and 100"
+        )
     if target.sound_effects:
         _require(m, VideoSetting.SOUND_EFFECTS)
-    frame = standard_commands.picture_capture_video_selector(
-        video_source(m, intent.mode),
-        whole_screen=target.whole_screen,
-        saturation=target.saturation,
-        sound_effects=target.sound_effects,
-        softness=target.softness,
+    source = video_source(m, intent.mode)
+    selector = (
+        partial(standard_commands.four_style_video_selector, source, picture_style=target.capture)
+        if isinstance(target.capture, PictureStyle)
+        else partial(standard_commands.picture_capture_video_selector, source, whole_screen=target.capture)
     )
+    frame = selector(saturation=target.saturation, sound_effects=target.sound_effects, softness=target.softness)
     return target, guard(m.schema, [frame], m.transfers), remaining
 
 

@@ -7,7 +7,15 @@ from ..effects.layers import preset_layer_content
 from ..effects.native import content as native_content
 from ..effects.templates import layered_template, native_template_id
 from ..models.music import MUSIC_PALETTE_MAX, MusicParameterSpec
-from ..models.vocab import DEFAULT_BLANK_LAYER, Capability, EffectKind, Model, VideoSetting, WhiteBalanceScale
+from ..models.vocab import (
+    DEFAULT_BLANK_LAYER,
+    Capability,
+    EffectKind,
+    Model,
+    VideoLayout,
+    VideoSetting,
+    WhiteBalanceScale,
+)
 from ..protocol.writers import single_palette_diy as single
 
 _DEFAULT_PERCENT = 100
@@ -261,29 +269,25 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
         raise ValueError("video settings need a video specification")
     defaults = video.authoring_defaults
     if setting is VideoSetting.CAPTURE_REGION:
-        if video.inline_zones:
-            options = (
-                [("smooth", "Smooth"), ("vivid", "Vivid"), ("solid", "Solid")]
-                if video.three_submodes
-                else [("part", "Part"), ("all", "All")]
-            )
+        if modes := video.capture_modes:
             return {
                 "id": setting.value,
-                "label": "Capture region",
+                "label": "Picture style" if video.layout is VideoLayout.FOUR_STYLE else "Capture region",
                 "kind": "scalar",
                 "fields": [
                     {
                         "key": "capture_mode",
-                        "label": "Capture mode",
+                        "label": "Picture style" if video.layout is VideoLayout.FOUR_STYLE else "Capture mode",
                         "section": "general",
                         "control": {
                             "kind": "select",
-                            "default": options[0][0],
-                            "options": [{"value": value, "label": label} for value, label in options],
+                            "default": next(iter(modes)),
+                            "options": [{"value": value, "label": value.title()} for value in modes],
                         },
                     }
                 ],
                 "blank_screen_policy": None,
+                **({"partial": True} if video.layout is VideoLayout.FOUR_STYLE else {}),
             }
         return {
             "id": setting.value,
