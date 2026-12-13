@@ -272,6 +272,7 @@ Counted-palette presets write their counted RGB palette followed by settings in 
 RGB settings expand to three bytes.  The counted-palette selector carries only mode and sensitivity:
 declare no inline colour modes, default colour mode or calm style.  For selector-only modes, omit the preset,
 parameters and palette range.
+Each editable counted setting must name a preset field and encode a byte or a non-null RGB colour.
 
 The schema owns the layout and writes the bytes. A field the schema lacks is a schema change first. A scene
 catalogue (`scenes.json`) keeps the reference's own encoded scene bodies as data.

@@ -1290,7 +1290,9 @@ def _music(
     changed_parameters = {
         name: value
         for name, value in checked.items()
-        if preset is None or value != _preset_parameter(name, preset.settings, mode.parameters[name].default)
+        if m.music.body_format == "counted_palette"
+        or preset is None
+        or value != _preset_parameter(name, preset.settings, mode.parameters[name].default)
     }
     changed_palette = palette if palette != (preset.palette if preset is not None else None) else None
     if preset is not None and (calm is not None or changed_palette is not None or changed_parameters):
