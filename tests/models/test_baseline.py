@@ -688,6 +688,28 @@ H6159_MUSIC_NAME = (
     "the reachable 0x31 preset is Shiny; master's Radiant name is a deferred legacy alias, not a second model mode"
 )
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
+    ("H6022", "unidentified", "rgb.", "differs", "Whole-lamp RGB uses selector 0x0d, not a 15-section mask."),
+    (
+        "H6022",
+        "unidentified",
+        "color_temp.",
+        "differs",
+        "The Kelvin slider sends selector 0x0d with black direct RGB and a Kelvin companion, without a section mask.",
+    ),
+    (
+        "H6022",
+        "unidentified",
+        "query.segments.",
+        "refused",
+        "The detail connection reads whole-lamp mode and adds no segment-page controllers.",
+    ),
+    (
+        "H6022",
+        "unidentified",
+        "segment.",
+        "refused",
+        "The ordinary colour editor has one piece and writes whole-lamp colour; master exposed 15 sections.",
+    ),
     (
         "H60B2",
         "unidentified",

@@ -5,17 +5,23 @@ from ..vocab import (
     MUSIC_PALETTE,
     STATE_READS,
     VERSION_READS,
+    WHOLE_COLOUR,
     Capability,
+    Clock,
+    ConnectRead,
     Geometry,
     KelvinRange,
     Model,
     Music,
     MusicMode,
     MusicPreset,
+    PolledRead,
     ProtocolId,
     Queries,
+    Read,
     StandardCommands,
     StandardStatus,
+    Writers,
 )
 
 
@@ -30,7 +36,9 @@ MODEL = Model(
         {Capability.POWER, Capability.BRIGHTNESS, Capability.RGB, Capability.COLOUR_TEMP, Capability.MUSIC}
     ),
     geometry=Geometry(sections=1),
-    commands=StandardCommands(kelvin=KelvinRange(2700, 6500)),
+    commands=StandardCommands(
+        kelvin=KelvinRange(2700, 6500), kelvin_direct_rgb=(0, 0, 0), writers=Writers(static_colour=WHOLE_COLOUR)
+    ),
     music=Music(
         body_format="compact",
         modes=(
@@ -45,7 +53,13 @@ MODEL = Model(
         ),
     ),
     status=StandardStatus(
-        connect=(*VERSION_READS, *STATE_READS),
+        connect=(*VERSION_READS, *STATE_READS, ConnectRead(Read.GRADUAL, optional=True)),
+        polled=(
+            PolledRead(Read.POWER, Clock.EVERY_POLL),
+            PolledRead(Read.BRIGHTNESS, Clock.STATE),
+            PolledRead(Read.COLOUR_MODE, Clock.STATE),
+        ),
+        mode_colour=True,
         queries=Queries(colour_mode=COLOUR_MODE_1),
     ),
     experimental=True,
