@@ -2,6 +2,7 @@
 
 from ..vocab import (
     COLOUR_MODE_1,
+    DIY_ROUTE,
     MATRIX_SCENE,
     MUSIC_PALETTE,
     PICKER_WHOLE_COLOUR,
@@ -10,12 +11,16 @@ from ..vocab import (
     Capability,
     Clock,
     ConnectRead,
+    EffectKind,
     Geometry,
     KelvinRange,
     Model,
     Music,
     MusicMode,
     MusicPreset,
+    PaletteFamily,
+    PaletteSpec,
+    PaletteSubstyle,
     PolledRead,
     ProtocolId,
     Queries,
@@ -24,6 +29,7 @@ from ..vocab import (
     StandardCommands,
     StandardStatus,
     Writers,
+    replace,
 )
 
 
@@ -45,6 +51,12 @@ MODEL = Model(
         }
     ),
     geometry=Geometry(sections=1),
+    effects={EffectKind.PALETTE: replace(DIY_ROUTE, destination_range=(1, 240))},
+    palette=PaletteSpec(
+        families=(
+            PaletteFamily(5, "breath", "Breath", (PaletteSubstyle(0, "default", "Default"),), supports_multi=False),
+        )
+    ),
     scenes=Scenes("h6022", operations=frozenset({0, 1, 2, 3, 5}), native_upload=MATRIX_SCENE),
     commands=StandardCommands(
         kelvin=KelvinRange(2700, 6500), kelvin_direct_rgb=(0, 0, 0), writers=Writers(static_colour=PICKER_WHOLE_COLOUR)
