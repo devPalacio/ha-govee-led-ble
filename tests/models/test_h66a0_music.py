@@ -1,5 +1,6 @@
 """Companion bodies and selectors for the TV backlight's music editor."""
 
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
@@ -29,6 +30,17 @@ def test_windmill_needs_two_colours() -> None:
     model = resolve(MODEL, None, None)
     with pytest.raises(ValueError, match="2 to 8"):
         frames(model, MusicIntent("windmill", palette=(_EDIT[0],)))
+
+
+def test_three_light_fountain_edit_to_two_way_emits_zero_pieces() -> None:
+    model = resolve(MODEL, None, None, lights=3)
+    assert model.music is not None
+    fountain = next(mode for mode in model.music.modes if mode.slug == "fountain")
+    assert fountain.preset is not None
+    clockwise = replace(fountain.preset, settings={**fountain.preset.settings, "start_point": 0, "piece_num": 1})
+    model = replace(model, music=replace(model.music, modes=(replace(fountain, preset=clockwise),)))
+    intent = MusicIntent("fountain", parameters=(("direction", "two_way"),), power_on=False)
+    assert frames(model, intent)[:-1] == fragment_a3(0x41, b"\x35" + _DEFAULT + bytes((1, 1, 0, 80)))
 
 
 @pytest.mark.parametrize("lights", [1, 30, 60, None])
