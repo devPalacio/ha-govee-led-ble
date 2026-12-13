@@ -19,6 +19,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     IdentityValue,
     Model,
     PartDialect,
+    Read,
     SectionLayout,
     required,
     resolve,
@@ -142,11 +143,11 @@ def lamp_for(sku: str) -> Speaks:
     firmware = b"1.10.04" if video else b"1.06.10"
     hardware = b"3.02.01" if video else b"3.08.01" if protocol_id == (3, 1) else b"1.00.05"
     sections = model.geometry.sections
-    lights = (
-        model.lights or sections.max_sections * sections.per_section
-        if isinstance(sections, SectionLayout) and model.geometry.configured_strings is None
-        else None
-    )
+    lights = None
+    if Read.PHYSICAL_IC_COUNT in model.reads:
+        lights = model.lights
+        if lights is None and isinstance(sections, SectionLayout) and model.geometry.configured_strings is None:
+            lights = sections.max_sections * sections.per_section
     resolved = resolve(
         model,
         firmware.decode(),

@@ -29,8 +29,8 @@ from custom_components.ha_govee_led_ble.models.vocab import (
 )
 from tests.conftest import call, govee_entry, setup_loaded
 from tests.e2e.test_parts import MAIN, NAME
-from tests.fake_lamp import ADDRESS, Speaks
-from tests.lamps import PARTS
+from tests.fake_lamp import ADDRESS, Lamp, Speaks, lamp_for
+from tests.lamps import PARTS, SYNTHETIC_MODELS
 
 LIGHTS = 72  # 18 segments, past what two mask bytes address
 COUNTED = replace(
@@ -49,6 +49,19 @@ ADDR = address_id(ADDRESS)
 def _registered():
     with patch.dict(MODELS, {COUNTED.sku: COUNTED}):
         yield
+
+
+@pytest.mark.parametrize("reads_count", [True, False])
+def test_fixed_sections_report_nominal_lights_only_for_count_read(monkeypatch, reads_count: bool) -> None:
+    model = replace(
+        PARTS,
+        geometry=Geometry(14, lights=50),
+        status=COUNTED.status if reads_count else PARTS.status,
+    )
+    monkeypatch.setitem(SYNTHETIC_MODELS, model.sku, model)
+    lamp = Lamp(lamp_for(model.sku))
+    assert lamp.lights == (50 if reads_count else None)
+    assert len(lamp.segments) == 14
 
 
 @pytest.mark.parametrize(
