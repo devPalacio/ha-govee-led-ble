@@ -35,6 +35,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Control,
     IdentityValue,
     Model,
+    ProtocolId,
     Read,
     Register,
     VideoLayout,
@@ -46,6 +47,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     resolve,
 )
 from custom_components.ha_govee_led_ble.protocol.writers import video_settings
+from custom_components.ha_govee_led_ble.runtime.identity import Identity
 from custom_components.ha_govee_led_ble.runtime.intents import (
     BlackBorder,
     BlankScreen,
@@ -644,7 +646,106 @@ H6117_REFERENCE_DIFFERENCES = (
         H6117_UNLISTED_CONTROLLER,
     ),
 )
+H6139_UNLISTED_CONTROLLER = (
+    "Master used the original controller for 1/1 and 10/0. The reference rejects both parsed pairs at the editor "
+    "gate; rebuild applies its experimental newest-listed (10/2) fallback, not an ordinary-editor wire rule."
+)
+H6139_ORIGINAL_CONTROLLER = (
+    "Rebuild uses its no-ID controller when there is no qualified protocol ID; master "
+    "refused a lamp without an ID unless its name or exact versions marked the original controller."
+)
+H6139_KELVIN_COMPANION = (
+    "The reference's product type 39 slider writes the Kelvin companion RGB in the direct field too; "
+    "master wrote white."
+)
+H6139_MUSIC_COMPANIONS = (
+    "The reference names companion mode 0x31 shiny, not radiant, and defaults bloom and shiny to its seven-colour "
+    "music palette, which the rebuild sends; master sent one red colour."
+)
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
+    *(
+        ("H6139", label, name, kind, H6139_UNLISTED_CONTROLLER)
+        for label in ("pact1.1-", "pact10.0-")
+        for name, kind in (("brightness.0", "extra"), ("brightness.1", "differs"), ("brightness.50", "differs"))
+    ),
+    ("H6139", "pact1.1-", "rgb.", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-", "color_temp.", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-", "music.dynamic", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-", "effect.music.", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact10.0", "rgb.", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact10.0", "color_temp.", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact10.0", "music.dynamic", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact10.0", "effect.music.", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.03", "music.soft", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.06", "music.soft", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.07", "music.soft", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact10.0", "music.soft", "differs", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.07", "music.bloom", "refused", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.07", "music.radiant", "refused", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact10.0", "music.bloom", "refused", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact10.0", "music.radiant", "refused", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.02", "music.soft", "extra", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.02", "scene.disco", "extra", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.02", "scene.dusk", "extra", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact1.1-fw1.02", "scene.sunrise", "extra", H6139_UNLISTED_CONTROLLER),
+    ("H6139", "pact10.1-", "color_temp.", "differs", H6139_KELVIN_COMPANION),
+    ("H6139", "pact10.2-", "color_temp.", "differs", H6139_KELVIN_COMPANION),
+    ("H6139", "pact10.3-", "color_temp.", "differs", UNLISTED_PROTOCOL),
+    ("H6139", "pact10.3", "music.dynamic", "extra", UNLISTED_PROTOCOL),
+    ("H6139", "pact10.3", "music.soft", "extra", UNLISTED_PROTOCOL),
+    ("H6139", "pact10.3", "music.bloom", "extra", UNLISTED_PROTOCOL),
+    ("H6139", "pact10.3", "effect.music.", "extra", UNLISTED_PROTOCOL),
+    ("H6139", "fw1.07.02", "brightness.1", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "brightness.5", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "rgb.", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "color_temp.", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "music.dynamic", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "music.soft", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "music.bloom", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "effect.music.", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "query.brightness", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "query.colour_mode", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "fw1.07.02", "scene.", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "brightness.1", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "brightness.5", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "rgb.", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "color_temp.", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "music.dynamic", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "music.soft", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "music.bloom", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "effect.music.", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "query.brightness", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "query.colour_mode", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-pact1.none", "scene.", "extra", H6139_ORIGINAL_CONTROLLER),
+    ("H6139", "original-controller-name-fw1.07", "music.bloom", "differs", H6139_MUSIC_COMPANIONS),
+    ("H6139", "original-controller-name-fw1.07", "music.radiant", "refused", H6139_MUSIC_COMPANIONS),
+    ("H6139", "original-controller-versions", "music.bloom", "differs", H6139_MUSIC_COMPANIONS),
+    ("H6139", "original-controller-versions", "music.radiant", "refused", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.2", "music.bloom", "differs", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.2", "music.radiant", "refused", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw2.01.", "music.bloom", "differs", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw2.01.", "music.radiant", "refused", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw3.00.", "music.bloom", "differs", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw3.00.", "music.radiant", "refused", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw3.03.", "music.bloom", "differs", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw3.03.", "music.radiant", "refused", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw3.05.", "music.bloom", "differs", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw3.05.", "music.radiant", "refused", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw3.99.", "music.bloom", "differs", H6139_MUSIC_COMPANIONS),
+    ("H6139", "pact10.1-fw2.04.00-hw3.99.", "music.radiant", "refused", H6139_MUSIC_COMPANIONS),
+    ("H6139", "original-controller-name-fw", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
+    ("H6139", "original-controller-versions", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
+    *(
+        ("H6139", label, "effect.single-layer.", "refused", reason)
+        for label, reason in (
+            ("pact10.1-", DIY_DESTINATION_FROM_ONE),
+            ("pact10.2-", DIY_DESTINATION_FROM_ONE),
+            *(
+                (label, "The newest-listed fallback refuses DIY destination zero; master accepted it.")
+                for label in ("pact1.1-", "pact10.0-", "pact10.3-")
+            ),
+        )
+    ),
     ("H6046", "pact", "segment.color_temp.first", "differs", H6046_BAR_KELVIN),
     ("H6046", "unidentified", "boolean.left_bar_enabled.", "extra", H6046_NO_PROTOCOL),
     ("H6046", "unidentified", "boolean.right_bar_enabled.", "extra", H6046_NO_PROTOCOL),
@@ -1033,6 +1134,14 @@ def _absent(sku: str, label: str) -> dict[str, dict[str, Any]]:
     }
 
 
+def _named_protocol_id(sku: str, protocol_id: tuple[int, int | None] | None) -> ProtocolId | None:
+    """The protocol ID that counts under the name master qualified the lamp by."""
+    identity = Identity(MODELS[sku])
+    complete = protocol_id is not None and protocol_id[1] is not None
+    identity.observe_advertisement(frozenset({protocol_id}) if complete else frozenset(), f"ihoment_{sku}_")
+    return identity.protocol_id
+
+
 def _inputs(sku: str, label: str) -> dict[str, Any]:
     """The identity as the rules' inputs: whatever master was given, with no invented value."""
     context = BASELINE[sku]["revisions"][label]["context"]
@@ -1045,8 +1154,12 @@ def _inputs(sku: str, label: str) -> dict[str, Any]:
         "wifi_firmware": wifi_firmware,
         "wifi_hardware": wifi_hardware,
     }
+    if (controller := context.get("original_controller")) is not None and sku == "H6139":
+        if controller == "name":
+            inputs["protocol_id"] = _named_protocol_id(sku, inputs["protocol_id"])
+        controller = None  # master qualified "versions" from the pact, versions and marker the rules already take
     qualification = {
-        "original_controller": context.get("original_controller"),  # "name", "versions" or absent
+        "original_controller": controller,  # "name", "versions" or absent
         "plaintext_marker": context.get("plaintext_marker"),
         "configured": context.get("configured"),  # which of firmware and hardware were entered by hand
     }
@@ -1380,6 +1493,10 @@ def _video_template(model: Model, name: str, record: dict[str, Any]) -> list[str
 
 # Identities the rules cannot resolve on purpose: master decides them without a value the rebuild waits for.
 NOT_READY_PINNED = {
+    ("H6139", "original-controller-name"): "its rules read firmware, which this recorded identity does not supply",
+    ("H6139", "pact1.1"): "its rules read firmware, which this recorded identity does not supply",
+    ("H6139", "pact10.1"): "its music rule reads firmware and hardware, which this recorded identity does not supply",
+    ("H6139", "unidentified"): "its rules read firmware, which an unidentified lamp has not reported",
     ("H6053", "pact1.1"): "setup requires firmware and hardware; this recorded identity supplies neither",
     ("H6053", "pact1.1-fw1.00.12"): "its section rule requires hardware; this recorded identity supplies none",
     ("H6053", "pact2.1"): "setup requires firmware and hardware; this recorded identity supplies neither",

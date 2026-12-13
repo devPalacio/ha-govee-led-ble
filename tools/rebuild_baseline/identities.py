@@ -148,7 +148,7 @@ def _h6139() -> list[Identity]:
         *[_identity(pact_10_1, fw, "2.01.00") for fw in ("1.02.99", "1.03.00", "2.03.99", "2.04.00")],
         *_band(pact_10_1, matching=False),
         *[_identity(pact, "2.04.00", "2.01.00") for pact in ((10, 2), (10, 3))],
-        # Protocol 10/0 takes the earlier brightness route but the A3 upload transport; firmware and hardware are held.
+        # Master recorded register brightness and A3 upload for 10/0; hold versions fixed for the comparison.
         _identity(pact_10_0, "1.07.00", "1.00.00"),
         _identity(pact_10_1, "1.07.00", "1.00.00"),
     ]

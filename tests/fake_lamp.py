@@ -158,7 +158,7 @@ def lamp_for(sku: str) -> Speaks:
     )
     return Speaks(
         resolved,
-        f"ihoment_{sku}_EEFF",
+        f"{(model.protocol_id_names or ('ihoment_',))[0]}{sku}_EEFF",
         firmware,
         hardware,
         "colour_segments" if resolved.status.queries.segments is COLOUR_SEGMENTS else "segments",

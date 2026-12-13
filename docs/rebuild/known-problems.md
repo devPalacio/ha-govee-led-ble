@@ -8,8 +8,9 @@ Migration from master is deferred and no model carries any of it: see [migration
 ## Unbuilt features and known defects
 
 - **Live cannot restore values the lamp does not report in a writable form.** A preview can leave changed white
-  balance when the original gains have no writable position. A scene's speed and music sensitivity are not
-  reported, so restarting an effect uses its defaults rather than the unknown values.
+  balance when the original gains have no writable position. Where scene speed or music settings are not
+  reported, restarting the effect uses defaults rather than the unknown values. H6139's single-mode music reply
+  does report writable sensitivity and colour; Live uses that observation, not saved defaults.
 - **Ceiling point-group and multi-part authoring have no Studio screen.** H60A6 has its scenes in Studio and its
   native effects defined in Python, but no editor for point-group DIY or Paint.
 - **H6020 custom music modes (`0x13` codes `56..79`) and matrix graffiti DIY authoring are not built.** H6020
@@ -52,6 +53,11 @@ Migration from master is deferred and no model carries any of it: see [migration
   checks firmware at least 1.06.00 and hardware at least 1.00.02 across chip families; a real H618A on protocol 3/1
   with hardware 3.08.01 and firmware 1.00.11 accepted and reported format-1 scenes (codes 2184 and 10005), so protocol
   3/1 on hardware 3.00.00 or later gets format 1 regardless of firmware number.
+- **H6139 unlisted IDs use the newest listed controller.** Only a `GBK_` name supplies an advertised ID. For
+  parsed type-39 pairs the reference opens the ordinary editor only for 10/1 and 10/2. For 1/1 and 10/0 it
+  refuses to open it; rebuild instead applies its experimental 10/2 fallback. This is not hardware evidence.
+  A null cached protocol bypasses the reference's pair comparison; this does not establish an editor dialect.
+  Rebuild resolves an absent ID separately from an unlisted pair, using its no-ID rules.
 - **DreamView uses existing groups.** Home Assistant can change settings, switch DreamView on or off, and connect
   or disconnect existing members. It cannot build, clear or delete a group: adding a member needs a command version
   only the cloud supplies. Remove member lamps from Home Assistant to avoid competing for their connections.
@@ -74,6 +80,9 @@ Migration from master is deferred and no model carries any of it: see [migration
   uploads and acknowledgement, and colour-only pages match the byte baseline, but the underlying layouts were
   never confirmed on hardware. The `0xfe` before each A1 palette DIY body is unexplained. Do not copy it to
   another model.
+- **H6139 has no device evidence.** Its product type 0 register brightness, flagged `0x02` colour, single-mode
+  `0x03` music (read back as its only mode), A1 Basic/Mixed palette uploads with a `0xfe` prefix, and product type 39
+  companion colour and `0x13` music follow the reference but were never confirmed on hardware. New Basic/Mixed effects start with the authored code (1 through 240), not the A1 prefix.
 - **DreamView member connections were tested on one H6199** (firmware 1.10.04, hardware 3.02.01) with one H617A
   member. The member reports 0 when disconnected by command, 1 when wanted but not connected, and 2 while driven.
   A lamp takes one connection, so Home Assistant in Hold mode can keep DreamView from taking the member.

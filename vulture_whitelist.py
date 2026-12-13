@@ -143,10 +143,6 @@ segment_mask_pair  # paired colour writer selection, used by test-only models un
 legacy_music  # paired music selector, used by test-only models until migration
 direct_body  # single_palette_diy, exercised by protocol tests until model migration
 sized_body  # single_palette_diy, exercised by protocol tests until model migration
-WholeColourLayout.FLAGGED  # standalone reply layout selected by test-only models
-WholeColourLayout.SIGNED_KELVIN  # standalone reply layout selected by test-only models
-companion_static_colour  # whole colour writer selection for models awaiting migration
-single_music_selector  # whole music writer selection for models awaiting migration
 indexed_enable  # indexed part writer for models awaiting migration
 
 # --- Kaitai generated classes and fake clients expose these through their generated/runtime protocols ---
