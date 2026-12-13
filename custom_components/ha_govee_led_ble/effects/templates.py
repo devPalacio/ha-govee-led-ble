@@ -54,10 +54,10 @@ def video_template(model: Model, slug: str) -> dict[str, Any]:
         "white_balance_position": None,
         "relative_brightness": (
             dict.fromkeys(video.brightness_zones, _DEFAULT_PERCENT)
-            if "relative_brightness" in settings and not video.inline_zones
+            if "relative_brightness" in settings and not video.fresh_mode
             else None
         ),
-        "blank_screen": False if "blank_screen" in settings and not video.inline_zones else None,
+        "blank_screen": False if "blank_screen" in settings and not video.fresh_mode else None,
         **({"black_border": None} if "black_border" in settings else {}),
     }
 

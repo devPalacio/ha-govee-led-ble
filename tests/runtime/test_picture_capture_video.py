@@ -19,10 +19,11 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Video,
     VideoLayout,
     VideoMode,
+    VideoSetting,
 )
 from custom_components.ha_govee_led_ble.protocol.transport import COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.runtime.device import Device
-from custom_components.ha_govee_led_ble.runtime.intents import VideoIntent
+from custom_components.ha_govee_led_ble.runtime.intents import BlankScreen, EdgeBrightness, VideoIntent
 from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
 from custom_components.ha_govee_led_ble.studio import DATA_KEY
 from custom_components.ha_govee_led_ble.studio.projection import _video
@@ -161,6 +162,26 @@ async def test_missing_fresh_mode_reply_prevents_even_complete_write(device, lam
     with pytest.raises(ValueError, match="fresh complete video reply"):
         await device.submit(FULL)
     assert not any(item[0] == COMMAND_PREFIX for item in lamp.written)
+
+
+@pytest.mark.parametrize("mode", ["movie", "game"])
+def test_fresh_template_only_includes_authored_registers(model, lamp, mode) -> None:
+    assert HVIDEO.video is not None
+    model = replace(
+        model,
+        video=replace(
+            model.video,
+            registers=frozenset({VideoSetting.RELATIVE_BRIGHTNESS, VideoSetting.BLANK_SCREEN}),
+            brightness_zones=HVIDEO.video.brightness_zones,
+            blank_screen=HVIDEO.video.blank_screen,
+        ),
+    )
+    template = video_template(model, mode)
+    assert compile_content(model, template).intent == VideoIntent(mode)
+    edits = {"relative_brightness": {"left": 20, "top": 30, "right": 40, "bottom": 50}, "blank_screen": False}
+    assert compile_content(model, {**template, **edits}).intent == VideoIntent(
+        mode, settings=(EdgeBrightness((20, 30, 40, 50)), BlankScreen(False))
+    )
 
 
 async def test_profile_and_studio_reuse_existing_choices_without_defaults(device, lamp, model) -> None:
