@@ -24,6 +24,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     COLOUR_SEGMENTS,
     CONTROL_SPECS,
     IDENTITY_READS,
+    INSTALLATION_DIAGRAMS,
     STANDARD_MUSIC_MODES,
     VERSION_READS,
     Capability,
@@ -238,6 +239,8 @@ def _control_translations() -> list[str]:
                 if isinstance(spec, SensorSpec)
                 else None
             )
+            if control is Control.STRIP_DIRECTION and expected is not None:
+                expected.update(name for name, _ in INSTALLATION_DIAGRAMS.options)
             if expected is not None and set(entry.get("state", {})) != expected:
                 errors.append(f"{platform}.{control.value} state keys in {label} must match {sorted(expected)}")
     return errors

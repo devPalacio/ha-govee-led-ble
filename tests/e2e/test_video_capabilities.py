@@ -741,6 +741,29 @@ async def test_camera_controls_write_and_read_back(hass, setup_entry, lamp: Lamp
     assert lamp.camera[Domain.camera_status] == HEALTHY
 
 
+_DIAGRAMS = (("diagram_1", 3), ("diagram_2", 4), ("diagram_3", 2), ("diagram_4", 5))
+_DIAGRAM_MODEL = replace(MODEL, installation_diagrams=True)
+
+
+@_lamps(replace(UPLOADS, model=_DIAGRAM_MODEL))
+async def test_installation_diagrams_replace_binary_directions(hass, setup_entry, lamp: Lamp) -> None:
+    entry = _entry()
+    entry.add_to_hass(hass)
+    row = er.async_get(hass).async_get_or_create("select", DOMAIN, f"{ADDR}_strip_direction", config_entry=entry)
+    lamp.camera[Domain.strip_direction] = _DIAGRAMS[-1][1]
+    with patch.dict(MODELS, {_DIAGRAM_MODEL.sku: _DIAGRAM_MODEL}):
+        await setup_entry(entry)
+    state = hass.states.get(row.entity_id)
+    assert state.attributes["options"] == [name for name, _ in _DIAGRAMS]
+    assert state.state == "diagram_4"
+    for name, wire in _DIAGRAMS:
+        await hass.services.async_call(
+            "select", "select_option", {"entity_id": row.entity_id, "option": name}, blocking=True
+        )
+        assert lamp.camera[Domain.strip_direction] == wire
+        assert hass.states.get(row.entity_id).state == name
+
+
 @_lamps(UNKNOWN)
 async def test_an_unknown_language_has_camera_controls_unavailable(hass, setup_entry, lamp: Lamp) -> None:
     entry = _entry()

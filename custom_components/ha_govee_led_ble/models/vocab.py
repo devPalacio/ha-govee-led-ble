@@ -411,6 +411,12 @@ type ControlSpec = SwitchSpec | SelectSpec | SensorSpec | NumberSpec | LowBlueLi
 
 _POWER_ON_OFF = 2
 
+INSTALLATION_DIAGRAMS = SelectSpec(
+    Register.STRIP_DIRECTION,
+    (("diagram_1", 3), ("diagram_2", 4), ("diagram_3", 2), ("diagram_4", 5)),
+    enabled_default=False,
+)
+
 CONTROL_SPECS: Mapping[Control, ControlSpec] = MappingProxyType(
     {
         Control.POWER_ON_BEHAVIOUR: SelectSpec(
@@ -773,6 +779,7 @@ class Model:
     native_families: Mapping[int, NativeFamily] = field(default_factory=dict)
     video: Video | None = None
     controls: frozenset[Control] = frozenset()
+    installation_diagrams: bool = False  # strip direction is an installation diagram rather than a rotation
     dreamview: DreamView | None = None  # DreamView sync-group leadership
     # Effect families (scenes, music, video) an entry lists when its options name none; None: every supported one.
     default_effect_families: frozenset[str] | None = None
@@ -823,6 +830,8 @@ class Model:
         )
 
     def control_spec(self, control: Control) -> ControlSpec:
+        if control is Control.STRIP_DIRECTION and self.installation_diagrams:
+            return INSTALLATION_DIAGRAMS
         if control is Control.POWER_ON_BEHAVIOUR and self.commands.boolean_power_on:
             return SwitchSpec(Register.POWER_ON_BEHAVIOUR)
         if control is Control.CONFIGURED_STRINGS and (layout := self.geometry.configured_strings) is not None:
@@ -981,6 +990,7 @@ __all__ = [
     "GRAFFITI_MUSIC_MODE",
     "GREEN",
     "INLINE_VIDEO_ZONES",
+    "INSTALLATION_DIAGRAMS",
     "LAYERED_ROUTE",
     "MASKED_COLOUR",
     "MASKED_MUSIC",

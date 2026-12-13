@@ -375,7 +375,11 @@
         "name": "Strip direction",
         "state": {
           "clockwise": "Clockwise",
-          "anticlockwise": "Anticlockwise"
+          "anticlockwise": "Anticlockwise",
+          "diagram_1": "Installation diagram 1",
+          "diagram_2": "Installation diagram 2",
+          "diagram_3": "Installation diagram 3",
+          "diagram_4": "Installation diagram 4"
         }
       },
       "camera_position": {
