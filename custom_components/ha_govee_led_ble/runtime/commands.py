@@ -118,11 +118,9 @@ class Commands:
             and self.identity.current.video.inline_zones
         ):
             return await self._submit_inline_video(intent, owner, when)
-        mode = self.state.value("mode")
-        m = self.identity.current
+        mode, m = self.state.value("mode"), self.identity.current
         intent = intents.complete(intent, self.state.reported, self.saved, model=m)
-        deferred = self._installed_geometry(intent)
-        steps = [] if deferred else self._built(m, intent)
+        steps = [] if (deferred := self._installed_geometry(intent)) else self._built(m, intent)
         values = self._values(m, intent, steps)
         generations = {} if deferred or isinstance(intent, intents.SetLowBlueLight) else self._request(m, values)
         key = object() if isinstance(intent, intents.SwapParts) else _control(intent)

@@ -217,8 +217,10 @@ class Lamp:
         self.low_blue_light_ack: Literal["accepted", "unanswered", "unsolicited"] = "accepted"
         self.white_balance = AUTO_GAINS
         self.white_balance_position: bytes | None = None
-        self.blank_screen = bytes([0, 2, 10, 0, 120, 0])  # off, same tone, 10 s and 120 s
-        self.black_border = bytes([0])
+        self.blank_screen, self.black_border = (
+            bytes([0, 2, 10, 0, 120, 0]),  # off, same tone, 10 s and 120 s
+            bytes([0]),
+        )
         self.edges = bytes([1, 4, 100, 100, 100, 100])  # video_settings.ksy relative_brightness: four edges
         self.dreamview = {  # reply bodies by query domain; dreamview.ksy
             Domain.dreamview: bytes([0]),
