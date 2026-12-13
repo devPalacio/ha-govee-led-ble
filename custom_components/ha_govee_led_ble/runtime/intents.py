@@ -1056,14 +1056,17 @@ def _scene(m: Model, key: str, speed_option: int | None = None, body: bytes | No
         layer_speed = None if body is not None and speed_option is None else speed
         upload = effect_bodies.layered_scene(param, scene.speed_pages, layer_speed)
     elif param and scene.scene_type is SceneType.NATIVE:
-        family = m.native_families.get(scene.native_family) if scene.native_family is not None else None
-        if family is None or family.body is EffectKind.SIZED_PALETTE:
-            raise ValueError("native scene has no family route on this identity")
         if scene.speed_range is not None and speed_option is not None:
             param = native_bodies.matrix_speed(param, speed_option)
         elif scene.native_speeds and speed is not None:
             param = native_bodies.layer_speeds(param, scene.native_speeds[speed])
-        upload = _native_upload(family, param)
+        if m.scenes.native_upload is not None:
+            upload = m.scenes.native_upload(param)
+        else:
+            family = m.native_families.get(scene.native_family) if scene.native_family is not None else None
+            if family is None or family.body is EffectKind.SIZED_PALETTE:
+                raise ValueError("native scene has no family route on this identity")
+            upload = _native_upload(family, param)
     elif param and scene.scene_type is SceneType.PALETTE:
         upload = effect_bodies.palette_scene(param)
     elif param and scene.scene_type is SceneType.GRAFFITI:

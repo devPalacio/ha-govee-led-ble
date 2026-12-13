@@ -15,6 +15,7 @@ from custom_components.ha_govee_led_ble.models.catalogue import Scene as Catalog
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType
 from custom_components.ha_govee_led_ble.models.vocab import (
     DEFAULT_BLANK_LAYER,
+    MATRIX_SCENE,
     Model,
     resolve,
     rgbic_normal_layered_presets,
@@ -66,7 +67,7 @@ async def test_matrix_scene_speed_is_an_optional_uniform_edit(hass, monkeypatch)
         "W1xdXl8M/wAAYGFiY2RlZmdoaWprRmQBAAH//wAAAABHAAM5AAIY//8ADA0ODxAREhMUFRYXGBkaGxwdHh8gISIjGP9/ACQl"
         "JicoKSorLC0uLzAxMjM0NTY3ODk6O0ZkAgAB//8AAAAA"
     )
-    ids = (11273, 18596)
+    ids = (11276, 18596)
     scene = CatalogueScene(
         "Sunset Glow",
         8480,
@@ -77,7 +78,13 @@ async def test_matrix_scene_speed_is_an_optional_uniform_edit(hass, monkeypatch)
         speed_default=70,
         speed_range=(1, 100),
     )
-    model = replace(LISTED_CEILING_MODEL, sku="HMATRIXSCENE", native_families={693: CEILING_MODEL.native_families[1]})
+    assert LISTED_CEILING_MODEL.scenes is not None
+    model = replace(
+        LISTED_CEILING_MODEL,
+        sku="HMATRIXSCENE",
+        scenes=replace(LISTED_CEILING_MODEL.scenes, native_upload=MATRIX_SCENE, type_selectors={SceneType.NATIVE: 12}),
+        native_families={},
+    )
     key = "sunset glow"
     monkeypatch.setattr("custom_components.ha_govee_led_ble.models.vocab.scenes", lambda _: {key: scene})
     content = catalogue_content(model, scene)
@@ -89,15 +96,24 @@ async def test_matrix_scene_speed_is_an_optional_uniform_edit(hass, monkeypatch)
         sent = frames(model, compile_content(model, edited).intent)
         [(_, envelope)] = uploads(sent)
         expected = bytearray(body)
+        expected[0] = 0x5A
         if speed is not None:
             for offset in (173, 234, 307):
                 expected[offset] = speed
         assert envelope[3 : 3 + len(body)] == expected
+        assert sent[-1][:6] == bytes.fromhex("33 05 04 0c 00 00")
         assert await defaults.set_scene("lamp", model, *ids, edited, "now") == (speed is not None)
         assert frames(model, defaults.saved_scene("lamp", key, scene) or Scene(key)) == sent
     for rejected in (0, 101, True, 40.5):
         with pytest.raises(EffectError, match="speed index"):
             compile_content(model, {**content, "speed_index": rejected})
+
+
+@pytest.mark.parametrize(("prefix", "wire"), [(0x40, b"\x58\x5a"), (0x41, b"\x58\x5a"), (0x42, b"\x04")])
+def test_matrix_scene_prefix_precedes_fragmentation(prefix: int, wire: bytes) -> None:
+    tail = bytes(range(32))
+    [(_, envelope)] = uploads(MATRIX_SCENE(bytes([prefix]) + tail))
+    assert envelope[2:] == (wire + tail).ljust(len(envelope) - 2, b"\0")
 
 
 def test_preset_and_scene_layers_share_one_content_shape() -> None:

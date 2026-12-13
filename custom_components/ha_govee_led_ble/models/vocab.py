@@ -29,6 +29,7 @@ from ..protocol.writers import (
 )
 from ..protocol.writers import light_count as _light_count
 from ..protocol.writers.early_whole_colour import static_colour as FLAGGED_WHOLE_COLOUR  # noqa: N812 - model data names the selected callable.
+from ..protocol.writers.effect_bodies import matrix_scene as MATRIX_SCENE  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.masked_colour import static_colour as MASKED_COLOUR  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.masked_music import music_selector as MASKED_MUSIC  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.plain_music import music_selector as PLAIN_MUSIC  # noqa: N812 - model data names the selected callable.
@@ -650,6 +651,7 @@ class Scenes:
     # Lamps that run uploaded scenes of a type through one selector, whichever scene it is.
     type_selectors: Mapping[SceneType, int] = field(default_factory=dict, hash=False)
     operations: frozenset[int] | None = None
+    native_upload: Callable[[bytes], list[bytes]] | None = None
 
     @property
     def by_name(self) -> Mapping[str, Scene]:
@@ -1050,6 +1052,7 @@ __all__ = [
     "LAYERED_ROUTE",
     "MASKED_COLOUR",
     "MASKED_MUSIC",
+    "MATRIX_SCENE",
     "MUSIC_PALETTE",
     "MUSIC_SELECTOR_0F",
     "MUSIC_SELECTOR_DYNAMIC_RHYTHM",

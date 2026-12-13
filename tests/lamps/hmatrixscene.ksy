@@ -33,7 +33,7 @@ types:
       - id: header
         type: upload::header
       - id: prefix
-        contents: [0x58, 0x41]
+        contents: [0x58, 0x5a]
       - id: body
         type: matrix_layers
       - id: padding

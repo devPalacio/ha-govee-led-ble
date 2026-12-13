@@ -13,6 +13,7 @@ EffectBodies = load_generated_class("effect_bodies", "EffectBodies")
 Selectors = load_generated_class("selectors", "Selectors")
 Subtype = EffectBodies.UploadSubtype
 
+
 FULL_WIDTH_TENTHS = 10  # an applied area this wide covers the whole strip
 A1_DIY_SLOT = 0xFE  # sent before every A1 palette DIY body (a1_upload_body.unknown_slot)
 _SEGMENT_MIN_ICS = 2  # a segment selection needs this many ICs per segment
@@ -33,6 +34,15 @@ _STRIKE_PARAMETERS = ("parameter_min", "parameter_max")
 _MUSIC_HEAD = 2  # mode, num_palette
 
 _SEGMENT, _CONTINUOUS, _RANDOM, _CUSTOM = (int(value) for value in SharedValues.SelectType)
+
+
+def matrix_scene(param: bytes) -> list[bytes]:
+    """Translate the catalogue discriminator before splitting the upload into frames."""
+    if not param:
+        raise ValueError("matrix scene has no catalogue prefix")
+    if param[0] in (0x40, 0x41):
+        return fragment_a3(Subtype.native_layers, b"\x5a" + param[1:])
+    return fragment_a3(Subtype.palette_diy, param[1:])
 
 
 @dataclass(frozen=True)
