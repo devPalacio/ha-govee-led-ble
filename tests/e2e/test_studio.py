@@ -336,9 +336,12 @@ async def test_apply_and_live_retain_confirmed_companion_music(hass, setup_entry
 
 
 @pytest.mark.parametrize("lamp", [COMPACT_LAMP], indirect=True)
-async def test_compact_live_reuploads_after_a_failed_body(hass, setup_entry, lamp, hass_ws_client) -> None:
+@pytest.mark.parametrize("body_format", ["compact", "counted_palette"])
+async def test_music_live_reuploads_after_a_failed_body(hass, setup_entry, lamp, hass_ws_client, body_format) -> None:
     lamp.power = True
-    with patch.dict(MODELS, {COMPACT.sku: COMPACT}):
+    assert COMPACT.music is not None
+    model = replace(COMPACT, music=replace(COMPACT.music, body_format=body_format))
+    with patch.dict(MODELS, {model.sku: model}):
         entry = await setup_entry(COMPACT.sku)
         client = await hass_ws_client(hass)
         await entry.runtime_data.device.refresh()

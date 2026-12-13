@@ -43,6 +43,7 @@ from ..protocol.writers import (
     bulk_status,
     camera_controls,
     compact_music,
+    counted_palette_music,
     dreamview,
     effect_bodies,
     native_bodies,
@@ -824,20 +825,21 @@ def _music_frames(m: Model, intent: MusicIntent) -> list[bytes]:
     )
     assert m.music is not None
     target_mask = _music_colour_target(m, intent.mode, intent.colour_target, colour)
-    if target_mask is not None and (intent.sensitivity_only or m.music.body_format == "compact"):
+    if target_mask is not None and (intent.sensitivity_only or m.music.has_sensitivity_selector):
         raise ValueError("this music selector cannot target a fixed colour")
-    if intent.sensitivity_only:
-        if m.music.body_format != "compact":
+    if m.music.has_sensitivity_selector:
+        codec = compact_music if m.music.body_format == "compact" else counted_palette_music
+        selector = codec.selector(mode, value)
+        if intent.sensitivity_only:
+            return [selector]
+        writer = codec.music_body
+    else:
+        if intent.sensitivity_only:
             raise ValueError("this music format has no sensitivity-only selector")
-        return [compact_music.selector(mode, value)]
-    writer = compact_music.music_body if m.music.body_format == "compact" else effect_bodies.music_body
+        options = {"mask": target_mask} if target_mask is not None else {}
+        selector = m.commands.writers.music_selector(mode, value, calm=calm, colour=colour, **options)
+        writer = effect_bodies.music_body
     upload = writer(mode, preset.palette, preset.settings) if preset else []
-    options = {"mask": target_mask} if target_mask is not None else {}
-    selector = (
-        compact_music.selector(mode, value)
-        if m.music.body_format == "compact"
-        else m.commands.writers.music_selector(mode, value, calm=calm, colour=colour, **options)
-    )
     return [*([standard_commands.power(True)] if intent.power_on else []), *upload, selector]
 
 
@@ -1277,8 +1279,8 @@ def _music(
         raise ValueError("music sensitivity is outside model limits")
     if calm is not None and not mode.supports_calm:
         raise ValueError(f"music mode {slug} has no calm style")
-    if calm is not None and m.music.body_format == "compact":
-        raise ValueError("compact music styles must use mode parameters")
+    if calm is not None and m.music.has_sensitivity_selector:
+        raise ValueError("music styles must use mode parameters")
     if colour is not None and "specified" not in mode.colour_modes:
         raise ValueError(f"music mode {slug} has no fixed colour")
     if palette is not None:
@@ -1292,7 +1294,7 @@ def _music(
     }
     changed_palette = palette if palette != (preset.palette if preset is not None else None) else None
     if preset is not None and (calm is not None or changed_palette is not None or changed_parameters):
-        if m.music.body_format == "compact":
+        if m.music.has_sensitivity_selector:
             settings = dict(preset.settings)
             for name, value in changed_parameters.items():
                 spec = mode.parameters[name]

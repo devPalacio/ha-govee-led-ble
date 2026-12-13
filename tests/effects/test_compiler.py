@@ -145,6 +145,52 @@ def test_direct_white_balance_uses_one_scale_without_gains_or_an_assumed_positio
     assert DIRECT_VIDEO.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
 
 
+@pytest.mark.parametrize("code", [0x4B, 0x43])
+def test_counted_palette_style_edit_uploads_before_selecting(code: int) -> None:
+    mode = MusicMode(
+        "styled",
+        code,
+        MusicPreset(((1, 2, 3),), {"style": 0}),
+        parameters={"style": MusicParameterSpec("select", "first", options=("first", "second"), wire_values=(0, 1))},
+    )
+    model = replace(MODEL, sku="MUSICCOUNTED", rules=(), music=Music(body_format="counted_palette", modes=(mode,)))
+    content = music_template(model, mode.slug)
+    content["parameters"]["style"] = "second"
+    intent = compile_content(model, content).intent
+    assert isinstance(intent, MusicIntent)
+    upload, _, selector = frames(model, replace(intent, sensitivity=50, power_on=False))
+    assert upload[4:11] == bytes((0x41, code, 1, 1, 2, 3, 1))
+    assert selector[:5] == bytes((0x33, 5, 0x13, code, 50))
+    assert frames(model, replace(intent, sensitivity=50, sensitivity_only=True)) == [selector]
+
+
+def test_counted_palette_mode_without_preset_starts_with_just_the_selector() -> None:
+    music = Music(body_format="counted_palette", modes=(MusicMode("plain", 5),))
+    model = replace(MODEL, sku="MUSICCOUNTED", rules=(), music=music)
+    [selector] = frames(model, MusicIntent("plain", 40, power_on=False))
+    assert selector[:5] == bytes.fromhex("3305130528")
+
+
+def test_counted_palette_colour_and_brightness_keep_their_declared_order() -> None:
+    mode = MusicMode(
+        "background",
+        0x48,
+        MusicPreset(((1, 2, 3),), {"base_colour": (0, 0, 0), "brightness": 15}),
+        parameters={
+            "base_colour": MusicParameterSpec("colour", (0, 0, 0)),
+            "brightness": MusicParameterSpec("number", 15, maximum=50),
+        },
+    )
+    model = replace(MODEL, sku="MUSICCOUNTED", rules=(), music=Music(body_format="counted_palette", modes=(mode,)))
+    content = music_template(model, mode.slug)
+    content.update(parameters={"brightness": 30, "base_colour": [4, 5, 6]}, palette=[[7, 8, 9]])
+    intent = compile_content(model, content).intent
+    assert isinstance(intent, MusicIntent)
+    upload, _, selector = frames(model, replace(intent, power_on=False))
+    assert upload[4:14] == bytes.fromhex("4148010708090405061e")
+    assert selector[:5] == bytes.fromhex("3305134863")
+
+
 def test_compact_music_uses_identity_format_and_mode_specific_palette_limits() -> None:
     mode = MusicMode(
         "hopping",

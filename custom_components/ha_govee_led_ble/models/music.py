@@ -136,7 +136,11 @@ class Music:
     sensitivity_default: int | None = None  # what a mode starts with when none is asked for; None: the maximum
     rgbic: RgbicMusicOptions = field(default_factory=RgbicMusicOptions)
     mode_overrides: Mapping[str, MusicModeOverride] = field(default_factory=dict)
-    body_format: Literal["standard", "compact"] = "standard"
+    body_format: Literal["standard", "compact", "counted_palette"] = "standard"
+
+    @property
+    def has_sensitivity_selector(self) -> bool:
+        return self.body_format in {"compact", "counted_palette"}
 
     @property
     def sensitivity(self) -> int:
