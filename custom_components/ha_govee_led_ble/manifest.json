@@ -460,6 +460,30 @@
         },
         {
             "local_name": "H70C2_*"
+        },
+        {
+            "local_name": "ihoment_H6053*"
+        },
+        {
+            "local_name": "Govee_H6053*"
+        },
+        {
+            "local_name": "Minger_H6053*"
+        },
+        {
+            "local_name": "GBK_H6053*"
+        },
+        {
+            "local_name": "GVH_H6053*"
+        },
+        {
+            "local_name": "GVH6053*"
+        },
+        {
+            "local_name": "GV6053*"
+        },
+        {
+            "local_name": "H6053_*"
         }
     ],
     "codeowners": [

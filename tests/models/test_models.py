@@ -203,6 +203,18 @@ def test_indexed_part_checker_keeps_combined_contract_separate(combined) -> None
     assert any("indexed parts need" in error for error in check_parts(model))
 
 
+@pytest.mark.parametrize("model", MODELS, ids=lambda m: m.sku)
+def test_brightness_reports_use_the_resolved_register(model: Model) -> None:
+    for resolved in outcomes(model):
+        raw = bytes([0xEE, 0x20, resolved.commands.brightness(50)]) + bytes(16)
+        packet = raw + bytes([xor_checksum(raw)])
+        try:
+            parse(schema_root(model.schema).Notify, packet, resolved.segments, resolved.status.segment_group_size)
+        except KaitaiStructError, EOFError, ValueError:
+            continue
+        assert status.decode(resolved, packet) == status.Reply((status.REPORT, 0x20), {"brightness": 50})
+
+
 @pytest.mark.parametrize(("mode", "accepted"), [(0, True), (1, True), (0x30, False), (0x31, False)])
 def test_h6179_accepts_only_inline_whole_music_writes(mode: int, accepted: bool) -> None:
     raw = bytes([0x33, 0x05, 0x0E, mode, 42]) + bytes(14)
@@ -441,11 +453,15 @@ def test_schema_refuses_unlisted_queries_commands_uploads_and_replies(model: Mod
             with pytest.raises((KaitaiStructError, EOFError, ValueError)):
                 parse(root.UploadBody, bytes([0x01, 0x01, int(subtype)]) + bytes(15))
 
-    # Non-DreamView models must refuse DreamView 0xee reports, and unused standalone 0xaa reply domains return None.
+    # Non-DreamView models may accept an opaque diagnostic, never DreamView fields.
     if not any(m.dreamview is not None and m.dreamview.enabled for m in resolved_all):
         for report in (0x40, 0x60):
             raw = bytes([0xEE, report, 1, 1]) + bytes(15)
-            assert status.decode(model, raw + bytes((xor_checksum(raw),))) is None
+            packet = raw + bytes((xor_checksum(raw),))
+            if (reply := status.decode(model, packet)) is not None:
+                notify = parse(root.Notify, packet, model.segments, model.status.segment_group_size)
+                assert getattr(notify.body.report, "name", None) == "diagnostic"
+                assert reply == status.Reply((status.REPORT, report))
     used_reply_domains = _used_reply_domains(resolved_all)
     for code in (0x01, 0x04, 0x05, 0x06, 0x07, 0x14, 0x20, 0x21, 0x30, 0x31, 0x32, 0x40, 0x41, 0xA2, 0xA3, 0xA5):
         if code not in used_reply_domains:

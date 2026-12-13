@@ -375,6 +375,31 @@ H6179_CURRENT_LIMIT = (
     "The reference grants the current-limit switch to product type 12 without an identity check; "
     "master withheld it without protocol 1/1."
 )
+H6053_PAIRED_STATUS = (
+    "master queried a segment page below the positive firmware 1.00.12 and hardware 1.00.00 threshold; "
+    "the reference reads both paired colours from colour mode there, without segment pages"
+)
+H6053_BAR_KELVIN = (
+    "master addressed only the first section; the reference expands any selected section's Kelvin write to "
+    "all six sections of its bar, and the rebuild follows it"
+)
+H6053_PALETTE_DESTINATION = (
+    "master's normal palette template starts destination 254; the reference allocates normal DIY destinations "
+    "1 through 240, and FE is an upload prefix rather than an activation destination"
+)
+H6053_BRIGHTNESS_WITHOUT_PROTOCOL_ID = (
+    "master refused brightness without a protocol ID; the reference selects percent brightness unless the ID is "
+    "1/1, and the rebuild's identity policy accepts an advertisement without an ID"
+)
+H6053_MUSIC_WITHOUT_PROTOCOL_ID = (
+    "master withheld music without a protocol ID; the reference's music constructor selects the eight modern-coded "
+    "modes when no registered ID matches, and the rebuild's identity policy accepts an advertisement without an ID"
+)
+H6053_SCENES_WITHOUT_PROTOCOL_ID = (
+    "master withheld these uploaded scenes without a protocol ID; the reference grants scene formats by firmware "
+    "1.01.00 independently of the ID, and the rebuild's identity policy accepts an advertisement without an ID"
+)
+_H6053_NO_ID = ("fw1.00.10-hw0.00.00", "fw1.00.12-hw1.00.00", "fw1.01.00-hw0.00.00")
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H6046", "pact", "segment.color_temp.first", "differs", H6046_BAR_KELVIN),
     ("H6046", "unidentified", "boolean.left_bar_enabled.", "extra", H6046_NO_PROTOCOL),
@@ -392,6 +417,80 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H6046", "unidentified", "segment.color.half", "extra", H6046_NO_PROTOCOL),
     ("H6046", "unidentified", "segment.color.two_groups", "extra", H6046_NO_PROTOCOL),
     ("H6046", "unidentified", "segment.color_temp.", "extra", H6046_NO_PROTOCOL),
+    ("H6053", "pact1.1-fw", "effect.single-layer.template:single:0:0", "refused", H6053_PALETTE_DESTINATION),
+    ("H6053", "pact2.1-fw", "effect.single-layer.template:single:0:0", "refused", H6053_PALETTE_DESTINATION),
+    *(
+        ("H6053", label, "query.segments.1", "refused", H6053_PAIRED_STATUS)
+        for label in (
+            "fw1.00.10-hw0.00.00",
+            "fw1.01.00-hw0.00.00",
+            "pact1.1-fw1.00.11-hw1.00.00",
+            "pact1.1-fw1.00.12-hw0.99.99",
+            "pact1.1-fw1.01.00-hw0.00.00",
+            "pact1.1-fw1.08.00-hw0.00.00",
+            "pact2.1-fw1.00.10-hw0.00.00",
+            "pact2.1-fw1.01.00-hw0.00.00",
+            "pact2.1-fw1.08.00-hw0.00.00",
+        )
+    ),
+    *(
+        ("H6053", label, "segment.color_temp.first", "differs", H6053_BAR_KELVIN)
+        for label in (
+            "fw1.00.12-hw1.00.00",
+            "pact1.1-fw1.00.12-hw1.00.00",
+            "pact1.1-fw1.01.00-hw1.00.00",
+            "pact1.1-fw1.08.00-hw1.00.00",
+            "pact2.1-fw1.00.99-hw1.00.00",
+            "pact2.1-fw1.01.00-hw1.00.00",
+            "pact2.1-fw1.07.99-hw1.00.00",
+            "pact2.1-fw1.08.00-hw1.00.00",
+            "pact3.1-fw1.01.00-hw1.00.00",
+        )
+    ),
+    *(
+        ("H6053", label, name, "extra", H6053_BRIGHTNESS_WITHOUT_PROTOCOL_ID)
+        for label in _H6053_NO_ID
+        for name in ("brightness.0", "brightness.1", "brightness.50", "brightness.100", "query.brightness")
+    ),
+    *(
+        ("H6053", label, name, "extra", H6053_MUSIC_WITHOUT_PROTOCOL_ID)
+        for label in _H6053_NO_ID
+        for name in (
+            "music.energetic",
+            "music.energetic.sensitivity_50",
+            "music.rhythm",
+            "music.impact",
+            "music.spray",
+            "music.beat",
+            "music.torch",
+            "music.rainbow_ring",
+            "music.glitter",
+            "effect.music.template:music:energetic",
+        )
+    ),
+    *(
+        ("H6053", "fw1.01.00-hw0.00.00", name, "extra", H6053_SCENES_WITHOUT_PROTOCOL_ID)
+        for name in ("scene.desert b", "scene.meteor", "scene.tunnel")
+    ),
+    *(
+        ("H6053", "pact3.1-fw1.01.00-hw1.00.00", name, "extra", UNLISTED_PROTOCOL)
+        for name in (
+            "brightness.0",
+            "brightness.1",
+            "brightness.50",
+            "brightness.100",
+            "query.brightness",
+            "music.energetic",
+            "music.energetic.sensitivity_50",
+            "music.rhythm",
+            "music.impact",
+            "music.spray",
+            "effect.music.template:music:energetic",
+            "scene.desert b",
+            "scene.meteor",
+            "scene.tunnel",
+        )
+    ),
     ("H6179", "", "scene.disco", "refused", H6179_LOCAL_SCENES),
     ("H6179", "", "scene.dusk", "refused", H6179_LOCAL_SCENES),
     ("H6179", "", "scene.sunrise", "refused", H6179_LOCAL_SCENES),
@@ -777,7 +876,15 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
         case "boolean", _:
             if rest.endswith(".query"):
                 return Query(Read.PARTS)
-            return PartPower(args["control"].removesuffix("_enabled"), args["on"])
+            key = args["control"].removesuffix("_enabled")
+            mask = None
+            if model.commands.writers.part_mask is not None and len(model.parts) == 2 and "sibling_enabled" in args:
+                mask = sum(
+                    1 << part.enable
+                    for part in model.parts
+                    if (args["on"] if part.key == key else args["sibling_enabled"])
+                )
+            return PartPower(key, args["on"], mask)
         case "power_on_behaviour", "query":
             return Query(Read.POWER_ON_BEHAVIOUR)
         case "installation", "configured_strings":
@@ -982,6 +1089,11 @@ def _video_template(model: Model, name: str, record: dict[str, Any]) -> list[str
 
 # Identities the rules cannot resolve on purpose: master decides them without a value the rebuild waits for.
 NOT_READY_PINNED = {
+    ("H6053", "pact1.1"): "setup requires firmware and hardware; this recorded identity supplies neither",
+    ("H6053", "pact1.1-fw1.00.12"): "its section rule requires hardware; this recorded identity supplies none",
+    ("H6053", "pact2.1"): "setup requires firmware and hardware; this recorded identity supplies neither",
+    ("H6053", "pact3.1"): "setup requires firmware and hardware; this recorded identity supplies neither",
+    ("H6053", "unidentified"): "setup requires firmware and hardware; this recorded identity supplies neither",
     ("H6076", "pact1.1"): "its music rule reads firmware, which this recorded identity does not supply",
     ("H6076", "pact2.1"): "its music rule reads firmware, which this recorded identity does not supply",
     ("H6076", "unidentified"): "its music rule reads firmware, which an unidentified lamp has not reported",
