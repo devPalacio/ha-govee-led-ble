@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from custom_components.ha_govee_led_ble.defaults import get_defaults
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.templates import video_template
 from custom_components.ha_govee_led_ble.models.registry import MODELS
@@ -363,6 +364,52 @@ async def test_live_only_ownership_and_cancellation_keep_foreground_write(
         assert (await cancel(client))[0]["outcome"] == "live_only"
         assert len(lamp.written) == before
         assert lamp.mode == bytes([0, 2, 0, 45, 1, 25, 0, 10, 20, 30, 40])
+
+
+async def test_inline_partial_template_save_and_live_autosave_keep_fresh_values(
+    hass, setup_entry, lamp, hass_ws_client
+) -> None:
+    model = replace(
+        MODEL,
+        status=replace(
+            MODEL.status, connect=(*VERSION_READS, ConnectRead(Read.POWER), ConnectRead(Read.COLOUR_MODE)), polled=()
+        ),
+    )
+    lamp.power, lamp.mode = True, INITIAL
+    with patch.dict(MODELS, {model.sku: model}):
+        entry = await setup_entry(model.sku)
+        client = await hass_ws_client(hass)
+        content = {**video_template(model, "movie"), "saturation": 75}
+        result = await ws(
+            client,
+            "template/default/set",
+            config_entry_id=entry.entry_id,
+            template_id="template:video:movie",
+            content=content,
+            updated_at="2026-12-01T00:00:00Z",
+        )
+        assert result["success"], result
+        lamp.mode = bytes([0, 1, 0, 35, 0, 55, 0, 11, 22, 33, 44])
+        assert (
+            await live(
+                client,
+                entry,
+                1,
+                content,
+                persist_default=True,
+                origin_kind="catalogue_template",
+                origin_id="template:video:movie",
+            )
+        )["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        session = hass.data[DATA_KEY].sessions[SESSION]
+        assert session.status is not None and session.status["phase"] == "confirmed"
+        assert lamp.mode == bytes([0, 1, 0, 75, 0, 55, 0, 11, 22, 33, 44])
+        defaults = get_defaults(hass)
+        assert defaults is not None
+        stored = defaults.template(entry.entry_id, "template:video:movie")
+        assert stored is not None and stored["content"] == content
+        await cancel(client)
 
 
 async def test_live_only_cancel_waits_for_active_work_and_drops_queued_update(

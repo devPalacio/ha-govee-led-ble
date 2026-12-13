@@ -88,6 +88,7 @@ _.rgb_preview
 _.is_temperature  # protocol/writers/early_whole_colour.py; generated colour serializer
 _.colour_flag  # protocol/writers/whole_music.py; generated music serializer
 _.unknown_tail
+_.unknown_fixed  # picture/capture selector fixed byte, read by its generated serializer
 _.style
 _.dynamic
 _.has_fixed_colour

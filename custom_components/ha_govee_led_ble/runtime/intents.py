@@ -28,6 +28,7 @@ from ..models.vocab import (
     Read,
     Register,
     Start,
+    VideoLayout,
     VideoSetting,
     VideoSettings,
     VideoSubmode,
@@ -433,7 +434,7 @@ def resumed(
             slug = next((each.slug for each in m.video.modes if each.source == source), None)
             if slug is None:
                 return None
-            return VideoIntent(slug) if m.video.inline_zones else complete(VideoIntent(slug), reported, model=m)
+            return VideoIntent(slug) if m.video.fresh_mode else complete(VideoIntent(slug), reported, model=m)
     return None
 
 
@@ -1059,8 +1060,8 @@ def _blank_policy(m: Model) -> BlankScreenPolicy:
 
 def _video(m: Model, intent: VideoIntent) -> bytes:
     assert m.video is not None
-    if m.video.inline_zones:
-        raise ValueError("inline video writes require a fresh mode reply")
+    if m.video.fresh_mode:
+        raise ValueError("this video layout requires a fresh mode reply")
     if intent.submode is not None or intent.inline_zones is not None:
         raise ValueError("this video layout does not support inline settings")
     defaults = m.video.defaults
@@ -1079,38 +1080,125 @@ def _video(m: Model, intent: VideoIntent) -> bytes:
     )
 
 
+PICTURE_VIDEO_FIELDS = ("whole_screen", "saturation", "sound_effects", "softness")
+
+
+def check_video(m: Model, intent: VideoIntent) -> tuple[VideoSettingIntent, ...]:
+    """Validate supplied fresh-layout fields, without filling omissions or constructing a frame."""
+    if m.video is None or not m.video.fresh_mode or Capability.VIDEO not in m.capabilities:
+        raise ValueError(f"{m.sku} does not support fresh-layout video")
+    if Read.COLOUR_MODE not in m.reads or video_source(m, intent.mode) not in (0, 1):
+        raise ValueError("fresh-layout video needs a mode read and a supported picture source")
+    if intent.brightness is not None:
+        raise ValueError("this video layout has no whole-strip brightness field")
+    for name in ("whole_screen", "sound_effects"):
+        if (value := getattr(intent, name)) is not None and type(value) is not bool:
+            raise ValueError(f"video {name} must be Boolean")
+    for name, low, high in (
+        ("saturation", 1, PERCENT_MAX),
+        ("softness", 0 if m.video.inline_zones else 1, 99 if m.video.inline_zones else PERCENT_MAX),
+    ):
+        if (value := getattr(intent, name)) is not None and (type(value) is not int or not low <= value <= high):
+            raise ValueError(f"video {name} must be between {low} and {high}")
+    if intent.sound_effects:
+        _require(m, VideoSetting.SOUND_EFFECTS)
+    if m.video.inline_zones:
+        return _check_inline_video(m, intent)
+    if m.video.layout not in (VideoLayout.PICTURE_CAPTURE, VideoLayout.PICTURE_CAPTURE_NORMALISED):
+        raise ValueError(f"{m.sku} does not support picture/capture video")
+    if intent.submode is not None or intent.inline_zones is not None:
+        raise ValueError("picture/capture video has no brightness or inline-zone field")
+    return intent.settings
+
+
+def _check_inline_video(m: Model, intent: VideoIntent) -> tuple[VideoSettingIntent, ...]:
+    assert m.video is not None
+    if m.video.brightness_zones != INLINE_VIDEO_ZONES:
+        raise ValueError("inline video must identify its four zones in wire order")
+    if intent.submode is not None and not isinstance(intent.submode, VideoSubmode):
+        raise ValueError("invalid video submode")
+    if intent.whole_screen is not None and (m.video.three_submodes or intent.submode is not None):
+        raise ValueError("Boolean capture area is not valid for this video layout")
+    if intent.submode is VideoSubmode.TWO and not m.video.three_submodes:
+        raise ValueError("this identity does not support the third video submode")
+    zones: tuple[int | None, ...] | None = intent.inline_zones
+    remaining = []
+    for setting in intent.settings:
+        if isinstance(setting, EdgeBrightness):
+            if zones is not None or len(setting.levels) != len(INLINE_VIDEO_ZONES):
+                raise ValueError("inline video needs one value for each of four zones")
+            zones = setting.levels
+        else:
+            remaining.append(setting)
+    if zones is not None:
+        _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
+        if len(zones) != len(INLINE_VIDEO_ZONES):
+            raise ValueError("inline video needs four zone positions")
+        if any(value is not None and (type(value) is not int or not 1 <= value <= PERCENT_MAX) for value in zones):
+            raise ValueError("inline video zone levels must be between 1 and 100")
+    return tuple(remaining)
+
+
+def picture_video_settings(
+    whole_screen: object, saturation: object, sound_effects: object, softness: object
+) -> VideoSettings | None:
+    if type(whole_screen) is not bool or type(sound_effects) is not bool:
+        return None
+    if type(saturation) is not int or type(softness) is not int:
+        return None
+    if not 1 <= saturation <= PERCENT_MAX or not 1 <= softness <= PERCENT_MAX:
+        return None
+    return VideoSettings(
+        whole_screen=whole_screen, saturation=saturation, sound_effects=sound_effects, softness=softness
+    )
+
+
+def picture_capture_video(
+    m: Model, intent: VideoIntent, observed: VideoSettings | None
+) -> tuple[VideoSettings, list[bytes], tuple[VideoSettingIntent, ...]]:
+    remaining = check_video(m, intent)
+    assert m.video is not None
+    if m.video.inline_zones:
+        raise ValueError(f"{m.sku} does not support picture/capture video")
+    values = {
+        name: getattr(intent, name) if getattr(intent, name) is not None else getattr(observed, name, None)
+        for name in PICTURE_VIDEO_FIELDS
+    }
+    if any(value is None for value in values.values()):
+        raise ValueError("partial video settings need a fresh usable current mode")
+    target = picture_video_settings(*(values[name] for name in PICTURE_VIDEO_FIELDS))
+    if target is None:
+        raise ValueError("video needs Boolean capture/sound and saturation/softness between 1 and 100")
+    if target.sound_effects:
+        _require(m, VideoSetting.SOUND_EFFECTS)
+    frame = standard_commands.picture_capture_video_selector(
+        video_source(m, intent.mode),
+        whole_screen=target.whole_screen,
+        saturation=target.saturation,
+        sound_effects=target.sound_effects,
+        softness=target.softness,
+    )
+    return target, guard(m.schema, [frame], m.transfers), remaining
+
+
 def inline_video(
     m: Model, intent: VideoIntent, observed: InlineVideoState | None
 ) -> tuple[InlineVideoState, list[bytes], tuple[VideoSettingIntent, ...]]:
     """Merge into observed inline state, or build a complete explicit request without remembered state."""
-    if m.video is None or not m.video.inline_zones or Capability.VIDEO not in m.capabilities:
+    remaining = check_video(m, intent)
+    assert m.video is not None
+    if not m.video.inline_zones:
         raise ValueError(f"{m.sku} does not support inline video")
-    if m.video.brightness_zones != INLINE_VIDEO_ZONES:
-        raise ValueError("inline video must identify its four zones in wire order")
-    if Read.COLOUR_MODE not in m.reads:
-        raise ValueError("inline video requires a colour-mode read")
-    if intent.brightness is not None:
-        raise ValueError("this video layout has no whole-strip brightness field")
-    if intent.submode is not None and not isinstance(intent.submode, VideoSubmode):
-        raise ValueError("invalid video submode")
-    requested_zones = intent.inline_zones
-    remaining = []
-    for setting in intent.settings:
-        if isinstance(setting, EdgeBrightness):
-            if requested_zones is not None or len(setting.levels) != len(INLINE_VIDEO_ZONES):
-                raise ValueError("inline video needs one value for each of four zones")
-            requested_zones = (setting.levels[0], setting.levels[1], setting.levels[2], setting.levels[3])
-        else:
-            remaining.append(setting)
+    requested_zones: tuple[int | None, ...] | None = intent.inline_zones
+    if requested_zones is None:
+        requested_zones = next(
+            (setting.levels for setting in intent.settings if isinstance(setting, EdgeBrightness)), None
+        )
     submode: VideoSubmode | None
     if intent.whole_screen is not None:
-        if m.video.three_submodes or intent.submode is not None:
-            raise ValueError("Boolean capture area is not valid for this video layout")
         submode = VideoSubmode(int(intent.whole_screen))
     else:
         submode = intent.submode if intent.submode is not None else observed.submode if observed is not None else None
-    if intent.submode is VideoSubmode.TWO and not m.video.three_submodes:
-        raise ValueError("this identity does not support the third video submode")
     if observed is None:
         if (
             submode is None
@@ -1118,7 +1206,6 @@ def inline_video(
             or intent.sound_effects is None
             or intent.softness is None
             or requested_zones is None
-            or len(requested_zones) != len(INLINE_VIDEO_ZONES)
             or any(value is None for value in requested_zones)
         ):
             raise ValueError("inline video needs a fresh complete video reply for partial settings")
@@ -1132,9 +1219,6 @@ def inline_video(
         )
     assert submode is not None
     if requested_zones is not None:
-        _require(m, VideoSetting.RELATIVE_BRIGHTNESS)
-        if len(requested_zones) != len(INLINE_VIDEO_ZONES):
-            raise ValueError("inline video needs four zone positions")
         zones = tuple(
             old if value is None else value for old, value in zip(observed.zones, requested_zones, strict=True)
         )
@@ -1159,7 +1243,7 @@ def inline_video(
         softness=target.softness,
         zones=target.zones,
     )
-    return target, guard(m.schema, [frame], m.transfers), tuple(remaining)
+    return target, guard(m.schema, [frame], m.transfers), remaining
 
 
 def _music_colour_target(m: Model, slug: str, target: str | None, colour: Rgb | None) -> int | None:

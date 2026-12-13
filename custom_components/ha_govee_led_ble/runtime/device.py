@@ -75,7 +75,7 @@ class Device:
         if static:
             return None if state.baseline is None else Snapshot(state.baseline)
         mode = state.field("mode").observed
-        if m.video is not None and m.video.inline_zones and isinstance(mode, tuple) and mode[0] == "video":
+        if m.video is not None and m.video.fresh_mode and isinstance(mode, tuple) and mode[0] == "video":
             return None
 
         def reported(key: status.FieldKey) -> object:

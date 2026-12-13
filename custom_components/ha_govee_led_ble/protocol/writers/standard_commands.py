@@ -10,10 +10,12 @@ from . import low_blue_light as _low_blue_light
 
 Cmd = load_generated_class("standard_commands", "StandardCommands")
 Selectors = load_generated_class("selectors", "Selectors")
+CaptureRegion = Selectors.CaptureRegion
 # The bytes a static body's segment mask fills, up to the checksum.
 _COLOUR_MASK = 7
 _BRIGHTNESS_MASK = 14
 _VIDEO_TAIL = 10  # zero bytes after a video selector, up to the checksum
+_PICTURE_FIXED = b"\x02"
 _FLAG_PADDING = 16  # validated zero bytes after the register value, up to the checksum
 
 
@@ -172,6 +174,20 @@ def inline_zone_video_selector(
     body.reserved = bytes(1)
     body.zones = list(zones)
     body.padding = bytes(6)
+    return serialize_frame(root)
+
+
+def picture_capture_video_selector(
+    source: int, *, whole_screen: bool, saturation: int, sound_effects: bool, softness: int
+) -> bytes:
+    root, body = _multi(Cmd.MultiSub.video, Selectors.PictureCaptureVideoSelector)
+    body.source = Selectors.VideoSource(source)
+    body.capture_region = CaptureRegion.all if whole_screen else CaptureRegion.part
+    body.saturation = saturation
+    body.sound_effects = int(sound_effects)
+    body.unknown_fixed = _PICTURE_FIXED
+    body.softness = softness
+    body.unknown_tail = bytes(_VIDEO_TAIL)
     return serialize_frame(root)
 
 

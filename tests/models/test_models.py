@@ -58,6 +58,8 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     SectionLayout,
     Start,
     Transfer,
+    VideoLayout,
+    VideoMode,
     VideoSetting,
     When,
     WhiteBalanceScale,
@@ -100,6 +102,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     VideoIntent,
     cancel_light_count,
     frames,
+    picture_capture_video,
     put_back,
     settings,
 )
@@ -214,6 +217,20 @@ def test_brightness_reports_use_the_resolved_register(model: Model) -> None:
         except KaitaiStructError, EOFError, ValueError:
             continue
         assert status.decode(resolved, packet) == status.Reply((status.REPORT, 0x20), {"brightness": 50})
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({"inline_zones": True}, "picture/capture video cannot also use inline video"),
+        ({"three_submodes": True}, "picture/capture video cannot also use inline video"),
+        ({"modes": (VideoMode("movie", 2),)}, "picture/capture video requires movie/game sources and a mode read"),
+    ],
+)
+def test_picture_capture_layout_rejects_incompatible_axes(changes, error) -> None:
+    assert HVIDEO.video is not None
+    model = replace(HVIDEO, video=replace(HVIDEO.video, layout=VideoLayout.PICTURE_CAPTURE, **changes))
+    assert error in _settings(model)
 
 
 @pytest.mark.parametrize(("mode", "accepted"), [(0, True), (1, True), (0x30, False), (0x31, False)])
@@ -360,7 +377,15 @@ def test_every_declared_scene_mode_and_read_builds(model: Model) -> None:
         for mode in resolved.music.modes if resolved.music and Capability.MUSIC in resolved.capabilities else ():
             assert frames(resolved, MusicIntent(mode.slug))
         for video in resolved.video.modes if resolved.video and Capability.VIDEO in resolved.capabilities else ():
-            assert frames(resolved, VideoIntent(video.slug))
+            if resolved.video is not None and resolved.video.layout is not VideoLayout.STANDARD:
+                _, encoded, _ = picture_capture_video(
+                    resolved,
+                    VideoIntent(video.slug, whole_screen=False, saturation=50, sound_effects=False, softness=50),
+                    None,
+                )
+                assert encoded
+            else:
+                assert frames(resolved, VideoIntent(video.slug))
         for read in resolved.reads - {Read.SEGMENTS}:
             assert frames(resolved, Query(read))
         if Read.SEGMENTS in resolved.reads and (size := resolved.status.segment_group_size):

@@ -43,10 +43,14 @@ def video_template(model: Model, slug: str) -> dict[str, Any]:
     return {
         "kind": "video",
         "mode": mode.slug,
-        **({"capture_mode": None} if video.inline_zones else {"full_screen": defaults.whole_screen}),
-        "saturation": None if video.inline_zones else defaults.saturation,
-        "sound_effects": None if video.inline_zones else defaults.sound_effects,
-        "sound_effects_softness": None if video.inline_zones else defaults.softness,
+        **(
+            {"capture_mode": None}
+            if video.inline_zones
+            else {"full_screen": None if video.fresh_mode else defaults.whole_screen}
+        ),
+        "saturation": None if video.fresh_mode else defaults.saturation,
+        "sound_effects": None if video.fresh_mode else defaults.sound_effects,
+        "sound_effects_softness": None if video.fresh_mode else defaults.softness,
         "white_balance_position": None,
         "relative_brightness": (
             dict.fromkeys(video.brightness_zones, _DEFAULT_PERCENT)

@@ -123,6 +123,20 @@ and you extend it with what you learn. It stays outside the repository.
   Direct writes require matching post-write query evidence, not queued or unsolicited replies.
   Omitted profile and restore values remain unchanged; Live changes a direct position only when its original observed position is known and no request remains pending or unconfirmed,
   so Cancel restores that value rather than fabricated gains.
+- **Picture/capture video:** `Video.layout` selects the finite picture-first six-byte selector, retaining the
+  existing Movie/Game and full-screen choices.
+  `PICTURE_CAPTURE` preserves raw reported capture values; `PICTURE_CAPTURE_NORMALISED` treats only 9 as All and
+  everything else as Part, while keeping the raw value in diagnostics.
+  The reply's fixed byte remains uninterpreted; softness is not brightness.
+  Partial changes require a fresh usable current mode, with a known picture, capture and softness in 1..100.
+  A complete explicit selection may replace unknown settings; no default is written on connection or refresh.
+  Every write needs fresh matching mode readback, not acknowledgement or remembered parameters.
+  Studio Live preserves omitted fields until that read, even when the lamp has cached or saved settings.
+  Template Save and Live Auto Save validate partial content without filling or storing omitted fields; resetting
+  the template also preserves current physical settings.
+  Selecting the named Movie/Game effect intentionally recalls its saved explicit choices.
+  Omitted fields still come only from the fresh lamp reply; ordinary explicit requests and Studio Live do not
+  inherit saved choices.
 - **Paired static colour:** `mode_pair_colour` names a two-section identity whose mode reply carries one RGB and
   Kelvin record per section. Use `paired_colour::ambiguous_reply` when the same selector has a different layout on
   another identity. It preserves both interpretations; the resolved identity chooses one. Its segment writes use

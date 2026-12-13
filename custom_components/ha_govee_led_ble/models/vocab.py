@@ -631,6 +631,12 @@ class VideoSubmode(IntEnum):
     TWO = 2
 
 
+class VideoLayout(StrEnum):
+    STANDARD = "standard"
+    PICTURE_CAPTURE = "picture_capture"
+    PICTURE_CAPTURE_NORMALISED = "picture_capture_normalised"
+
+
 INLINE_VIDEO_ZONES = ("left", "top", "right", "bottom")
 
 
@@ -678,6 +684,11 @@ class Video:
     registers: frozenset[VideoSetting] = frozenset()  # white balance, relative brightness, blank screen
     inline_zones: bool = False  # four brightness values travel in the mode selector, not 0xae
     three_submodes: bool = False  # the resolved inline layout offers value 2 as well as 0 and 1
+    layout: VideoLayout = VideoLayout.STANDARD
+
+    @property
+    def fresh_mode(self) -> bool:
+        return self.inline_zones or self.layout is not VideoLayout.STANDARD
 
     @property
     def white_balance_positions(self) -> range:
@@ -1007,6 +1018,7 @@ __all__ = [
     "Transfer",
     "Version",
     "Video",
+    "VideoLayout",
     "VideoMode",
     "VideoSetting",
     "VideoSettings",

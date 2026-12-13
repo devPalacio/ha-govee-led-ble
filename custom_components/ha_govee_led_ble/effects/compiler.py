@@ -330,7 +330,7 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
     if (capture := content.get("capture_mode")) is not None:
         given["submode"] = _capture_mode(model, capture)
     if content.get("saturation") is not None:
-        given["saturation"] = integer(content, "saturation", 1 if video.inline_zones else 0, PERCENT_MAX)
+        given["saturation"] = integer(content, "saturation", 1 if video.fresh_mode else 0, PERCENT_MAX)
     if content.get("sound_effects") is not None:
         given["sound_effects"] = _flag(content, "sound_effects")
     if content.get("sound_effects_softness") is not None:

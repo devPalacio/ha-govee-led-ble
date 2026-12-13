@@ -90,20 +90,29 @@ class Defaults:
             return None
         return compile_content(model, record["content"]).intent
 
-    async def set_template(
-        self, entry_id: str, model: Model, template_id: str, content: Mapping[str, Any], updated_at: str
-    ) -> bool:
-        """Save the user's own version of a catalogue template, one the lamp runs; one equal to the catalogue's
-        removes it instead. Whether a default is now kept."""
+    def check_template(self, model: Model, template_id: str, content: Mapping[str, Any]) -> bool:
+        """Validate a template without changing the lamp or filling its omitted fields."""
         if not template_id.startswith(("template:music:", "template:video:")):
             raise EffectError("only music and video templates keep per-lamp defaults")
         catalogue = catalogue_template(model, template_id)
         if any(content.get(key) != catalogue.get(key) for key in ("kind", "mode")):
             raise EffectError("the default is not a version of this template")
         compiled = compile_content(model, content)
-        for step in intents.steps(model, compiled.intent, lambda _key: None):
+        steps = (
+            intents.check_video(model, compiled.intent)
+            if isinstance(compiled.intent, VideoIntent) and model.video is not None and model.video.fresh_mode
+            else intents.steps(model, compiled.intent, lambda _key: None)
+        )
+        for step in steps:
             intents.frames(model, step)
-        if canonical_hash(content) == canonical_hash(catalogue):
+        return canonical_hash(content) != canonical_hash(catalogue)
+
+    async def set_template(
+        self, entry_id: str, model: Model, template_id: str, content: Mapping[str, Any], updated_at: str
+    ) -> bool:
+        """Save the user's own version of a catalogue template, one the lamp runs; one equal to the catalogue's
+        removes it instead. Whether a default is now kept."""
+        if not self.check_template(model, template_id, content):
             await self.reset_template(entry_id, template_id)
             return False
         record = {

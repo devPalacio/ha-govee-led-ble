@@ -85,6 +85,54 @@ types:
         repeat-expr: 4
       - id: padding
         contents: [0, 0, 0, 0, 0, 0]
+  picture_capture_video_selector:
+    doc: Picture then capture region, with an uninterpreted fixed byte before softness; no brightness field.
+    seq:
+      - id: source
+        type: u1
+        enum: video_source
+        valid:
+          any-of: [video_source::movie, video_source::game]
+      - id: capture_region
+        type: u1
+        enum: capture_region
+        valid:
+          in-enum: true
+      - id: saturation
+        type: u1
+        valid:
+          min: 1
+          max: 100
+      - id: sound_effects
+        type: u1
+        valid:
+          max: 1
+      - id: unknown_fixed
+        contents: [2]
+      - id: softness
+        type: u1
+        valid:
+          min: 1
+          max: 100
+      - id: unknown_tail
+        size-eos: true
+  picture_capture_video_state:
+    doc: Signed reported parameters stay raw; the fixed byte is not interpreted or validated.
+    seq:
+      - id: source
+        type: s1
+      - id: capture_region
+        type: s1
+      - id: saturation
+        type: s1
+      - id: sound_effects
+        type: s1
+      - id: unknown_fixed
+        type: u1
+      - id: softness
+        type: s1
+      - id: unknown_tail
+        size-eos: true
   music_selector:
     doc: >
       Modes whose parameters travel in an uploaded companion body carry only mode and
@@ -145,6 +193,9 @@ types:
           mode_id == music_0f_mode::rhythm or mode_id == music_0f_mode::beat or
           mode_id == music_0f_mode::spray or mode_id == music_0f_mode::bounce
 enums:
+  capture_region:
+    0x08: part
+    0x09: all
   video_source:
     0x00: movie
     0x01: game

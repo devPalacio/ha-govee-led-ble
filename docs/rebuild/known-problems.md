@@ -94,6 +94,12 @@ Migration from master is deferred and no model carries any of it: see [migration
   current appearance in place and reports `live_only`, even if a newer foreground command has taken ownership.
   Replies have no transaction ID. Another controller can change the lamp between the read and write; the integration's
   lock cannot prevent that protocol race.
+- **Picture/capture video has no new hardware qualification or exact Live snapshot.**
+  Its six-byte selector and raw versus normalised capture policies have fake-lamp coverage only.
+  Unknown picture or out-of-range softness prevents a partial write; only a complete explicit selection can
+  replace unknown parameters.
+  The fixed byte's meaning, physical defaults and persistence remain unknown.
+  Like inline video, Live cannot promise an exact restoration snapshot while this mode is running.
 - **What a lamp reports unasked is untested.** The brightness report and the H6199's power report come from the
   reference alone. Power is the lowest bit of the light-status detail, as the reference reads it, and other lamps'
   captures show the same frame start (`ee 30 01`). An H6199 (firmware 1.10.04) sent neither when the integration

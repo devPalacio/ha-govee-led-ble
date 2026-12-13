@@ -22,10 +22,10 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import CONF_SHOW_EXPERIMENTAL_FEEDBACK, DOMAIN, EFFECT_CATEGORIES, EFFECT_OFF
-from ..defaults import Defaults, catalogue_template, get_defaults
+from ..defaults import Defaults, get_defaults
 from ..effect_names import entries, normalise, reserved_template_names
 from ..effects.compiler import Compiled, compile_content, content_route, reported_signatures
-from ..effects.content import STATIC_RGB_KIND, EffectError, Item, canonical_hash, check_document
+from ..effects.content import STATIC_RGB_KIND, EffectError, Item, check_document
 from ..models.vocab import Model, Read, WhiteBalanceScale
 from ..runtime import intents
 from ..runtime.commands import RejectedError
@@ -442,8 +442,7 @@ class Studio:
         default_action = None
         if default is not None:
             defaults, template_id, updated_at = default
-            same = canonical_hash(content) == canonical_hash(catalogue_template(model, template_id))
-            default_action = "reset" if same else "set"
+            default_action = "set" if defaults.check_template(model, template_id, content) else "reset"
             saving = partial(defaults.set_template, entry.entry_id, model, template_id, content, updated_at)
         if saving is not None and has_scene:
             default_action = "set"
@@ -515,7 +514,13 @@ class Studio:
                 )
 
             model = coordinator.resolved
-            intent = intents.complete(compiled.intent, device.state.reported, device.commands.saved, model=model)
+            intent = (
+                compiled.intent
+                if isinstance(compiled.intent, intents.VideoIntent)
+                and model.video is not None
+                and model.video.fresh_mode
+                else intents.complete(compiled.intent, device.state.reported, device.commands.saved, model=model)
+            )
             revision = device.observation_revision
             outgoing = _music_update(session, model, revision, intent)
             session.last_music = None

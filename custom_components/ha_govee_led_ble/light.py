@@ -313,7 +313,15 @@ class GoveeLight(GoveeEntity, RestoreEntity, LightEntity):
             case "scene":
                 return [intents.Scene(entry.value)]
             case "video":
-                return [intents.VideoIntent(entry.value)]
+                intent = intents.VideoIntent(entry.value)
+                video = self.coordinator.resolved.video
+                if (
+                    video is not None
+                    and video.fresh_mode
+                    and isinstance(saved := self.coordinator.device.commands.saved(intent), intents.VideoIntent)
+                ):
+                    return [saved]
+                return [intent]
         return [intents.MusicIntent(entry.value)]
 
     def _effect_entry(self, name: str) -> Entry | None:

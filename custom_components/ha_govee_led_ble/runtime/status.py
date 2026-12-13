@@ -14,12 +14,13 @@ from ..models.vocab import (
     PartDialect,
     Read,
     SectionLayout,
+    VideoLayout,
     VideoSettings,
     VideoSubmode,
     WhiteBalanceScale,
     part_mask_bits,
 )
-from ..protocol.converters import PAIR_SIZE
+from ..protocol.converters import PAIR_SIZE, PERCENT_MAX
 from ..protocol.frame import parse, schema_root
 from ..protocol.transport import (
     A1_PREFIX,
@@ -36,6 +37,7 @@ from ..protocol.transport import (
     uploads,
     xor_checksum,
 )
+from ..protocol.writers.standard_commands import CaptureRegion
 
 # "power", "brightness", "mode", ("colour", n), ("level", n) with n from 1, and ("part", n) by the part's number.
 type FieldKey = str | tuple[str, int]
@@ -309,6 +311,18 @@ def _video_settings(model: Model, data: Any) -> dict[FieldKey, object]:
     if getattr(data.mode, "name", None) != "video":
         return {}
     body = data.mode_body
+    if model.video is not None and model.video.layout is not VideoLayout.STANDARD:
+        raw = int(body.capture_region)
+        normalised = model.video.layout is VideoLayout.PICTURE_CAPTURE_NORMALISED
+        fields: dict[FieldKey, object] = {
+            "video_capture_raw": raw,
+            "video_saturation": min(PERCENT_MAX, max(1, int(body.saturation))),
+            "video_sound_effects": body.sound_effects == 1,
+            "video_softness": int(body.softness),
+        }
+        if normalised or raw in (CaptureRegion.part, CaptureRegion.all):
+            fields["video_whole_screen"] = raw == CaptureRegion.all
+        return fields
     if model.video is not None and model.video.inline_zones:
         if not hasattr(body, "zones"):
             return {}

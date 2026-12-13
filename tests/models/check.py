@@ -43,6 +43,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     SensorSpec,
     SwitchSpec,
     Transfer,
+    VideoLayout,
     VideoSetting,
     facet,
     outcomes,
@@ -495,6 +496,18 @@ def _section_source(model: Model) -> list[str]:
     )
 
 
+def _video_layout(model: Model) -> list[str]:
+    video = model.video
+    if video is None or video.layout is VideoLayout.STANDARD:
+        return []
+    errors = []
+    if video.inline_zones or video.three_submodes:
+        errors.append("picture/capture video cannot also use inline video")
+    if Read.COLOUR_MODE not in model.reads or any(mode.source not in (0, 1) for mode in video.modes):
+        errors.append("picture/capture video requires movie/game sources and a mode read")
+    return errors
+
+
 def _settings(model: Model) -> list[str]:
     errors: list[str] = []
     bar_colour_errors = _bar_colour_settings(model)
@@ -553,6 +566,7 @@ def _settings(model: Model) -> list[str]:
         errors.append("music capability needs a music axis")
     if any(Capability.VIDEO in m.capabilities for m in resolved) != (model.video is not None):
         errors.append("video capability and video axis go together")
+    errors.extend(_video_layout(model))
     if model.default_effect_families is not None and not model.default_effect_families <= set(FAMILY_CATEGORIES):
         errors.append("default effect families must be scenes, music or video")
     if model.music is not None:

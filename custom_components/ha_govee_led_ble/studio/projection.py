@@ -272,6 +272,7 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
                 }
             ],
             "blank_screen_policy": None,
+            **({"partial": True} if video.fresh_mode else {}),
         }
     if setting is VideoSetting.SOUND_EFFECTS:
         return {
@@ -299,7 +300,7 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
                 },
             ],
             "blank_screen_policy": None,
-            **({"partial": True} if video.inline_zones else {}),
+            **({"partial": True} if video.fresh_mode else {}),
         }
     if setting is VideoSetting.BLACK_BORDER:
         return {
@@ -353,12 +354,13 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
                     "control": {
                         "kind": "number",
                         "default": defaults.saturation,
-                        "min": 1 if video.inline_zones else 0,
+                        "min": 1 if video.fresh_mode else 0,
                         "max": _DEFAULT_PERCENT,
                     },
                 }
             ],
             "blank_screen_policy": None,
+            **({"partial": True} if video.fresh_mode else {}),
         }
     if setting is VideoSetting.WHITE_BALANCE:
         positions = video.white_balance_positions
