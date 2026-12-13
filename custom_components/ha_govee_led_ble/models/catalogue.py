@@ -49,11 +49,14 @@ class Scene:
         lists += [values for p in self.speed_pages for _block, values in p.brightness]
         return max(map(len, [*lists, self.native_speeds]))
 
-    def runs_with(self, scene_formats: frozenset[int]) -> bool:
-        """Whether the scene's command version is accepted for its body type."""
+    @property
+    def operation(self) -> int:
+        """Catalogue operation used by lamps that filter by operation rather than command version."""
+        if self.scene_type is SceneType.LAYERED:
+            return 2 if self.scene_format == 0 else 3
         if self.scene_type is SceneType.GRAFFITI:
-            return True
-        return self.scene_format in (scene_formats if self.scene_type is SceneType.LAYERED else {0})
+            return 4
+        return int(self.scene_type)
 
 
 def _pages(speed: dict[str, Any]) -> tuple[SpeedPage, ...]:

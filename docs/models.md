@@ -17,6 +17,10 @@ and `make protocol` finds its `.ksy`; no test or build list is edited.
 | `manifest.json` | Its Bluetooth name matchers. The discovery test in [`tests/models/test_models.py`](../tests/models/test_models.py) prints the exact lines. |
 | `README.md` | Its row in the device table, added by hand when the model ships. |
 
+Where the reference selects scenes by operation, declare `Scenes.operations` instead of `scene_formats`.
+Plain and palette scenes use operations 0 and 1 regardless of command version; layered scenes use 2 for version zero
+and 3 otherwise. Graffiti and native scenes use 4 and 5 respectively.
+
 **Producing `scenes.json`.** Never copy it from `master`. Fetch the model's own catalogue, one SKU per run, after `make protocol`:
 
 ```sh

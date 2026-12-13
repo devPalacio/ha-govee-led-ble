@@ -633,7 +633,8 @@ class Scenes:
     selector_codes: frozenset[int] = frozenset()  # built-in scenes it runs by their selector alone, uploading nothing
     uploads: bool = True  # it takes scene uploads, which every other scene needs
     # Lamps that run uploaded scenes of a type through one selector, whichever scene it is.
-    type_selectors: Mapping[SceneType, int] = field(default_factory=dict)
+    type_selectors: Mapping[SceneType, int] = field(default_factory=dict, hash=False)
+    operations: frozenset[int] | None = None
 
     @property
     def by_name(self) -> Mapping[str, Scene]:
@@ -646,7 +647,13 @@ class Scenes:
         return scene.code in self.selector_codes
 
     def accepts(self, scene: Scene) -> bool:
-        return scene.runs_with(self.scene_formats) and (self.uploads or self.by_selector(scene))
+        if not self.uploads and not self.by_selector(scene):
+            return False
+        if self.operations is not None:
+            return scene.operation in self.operations
+        if scene.scene_type is SceneType.GRAFFITI:
+            return True
+        return scene.scene_format in (self.scene_formats if scene.scene_type is SceneType.LAYERED else {0})
 
 
 @dataclass(frozen=True)

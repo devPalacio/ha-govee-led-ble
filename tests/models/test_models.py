@@ -19,6 +19,7 @@ from custom_components.ha_govee_led_ble.effects.layers import preset_layer_conte
 from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content
 from custom_components.ha_govee_led_ble.effects.templates import music_template
 from custom_components.ha_govee_led_ble.models import registry
+from custom_components.ha_govee_led_ble.models.catalogue import Scene as CatalogueScene
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType, scenes
 from custom_components.ha_govee_led_ble.models.geometry import ConfiguredStrings
 from custom_components.ha_govee_led_ble.models.layered_presets import DEFAULT_BLANK_LAYER
@@ -56,6 +57,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Recipe,
     RgbicMusicOptions,
     Rule,
+    Scenes,
     SectionLayout,
     Start,
     Transfer,
@@ -113,6 +115,27 @@ from tests.models.check import _bar_colour_settings, _recipes, _settings, _templ
 from tests.models.check import parts as check_parts
 
 MODELS = list(registry.MODELS.values())
+
+
+@pytest.mark.parametrize(
+    ("kind", "version", "operation", "default"),
+    [
+        (SceneType.PLAIN, 2, 0, False),
+        (SceneType.PALETTE, 1, 1, False),
+        (SceneType.LAYERED, 0, 2, True),
+        (SceneType.LAYERED, 1, 3, False),
+        (SceneType.LAYERED, 7, 3, False),
+        (SceneType.GRAFFITI, 4, 4, True),
+        (SceneType.NATIVE, 0, 5, True),
+    ],
+)
+def test_scene_operation_admission(kind: SceneType, version: int, operation: int, default: bool) -> None:
+    scene = CatalogueScene("Test", 23, kind, b"", scene_format=version)
+    assert Scenes("test").accepts(scene) is default
+    axis = Scenes("test", operations=frozenset({operation}))
+    assert axis.accepts(scene)
+    assert not replace(axis, operations=frozenset()).accepts(scene)
+    assert not replace(axis, uploads=False).accepts(scene)
 
 
 def test_h6046_held_poll_keeps_state_and_segments_fresh() -> None:

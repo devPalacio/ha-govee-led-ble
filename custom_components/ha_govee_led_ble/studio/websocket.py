@@ -28,8 +28,8 @@ from ..effects.content import (
     check_document,
     check_timestamp,
 )
-from ..models.catalogue import Scene, SceneType, raw_catalogue, scenes
-from ..models.vocab import Capability
+from ..models.catalogue import Scene, SceneType, raw_catalogue
+from ..models.vocab import Capability, Scenes
 from ..runtime import intents
 from ..storage import StorageError
 from . import UNCONFIRMED, SavedNameError, SessionError, Studio, get_studio, loaded_entry, public_record, source
@@ -238,15 +238,13 @@ async def _device_subscribe(
 
 
 @cache
-def _scene_catalogue(
-    catalogue: str, scene_formats: frozenset[int], uploads: bool, selector_codes: frozenset[int]
-) -> dict[str, Any]:
-    raw = raw_catalogue(catalogue)
+def _scene_catalogue(axis: Scenes) -> dict[str, Any]:
+    raw = raw_catalogue(axis.catalogue)
     names = {int(c["id"]): c["name"] for c in raw["categories"]}
-    parsed = list(scenes(catalogue).values())
+    parsed = list(axis.by_name.values())
     listed = []
     for effect, scene in zip(raw["effects"], parsed, strict=True):
-        if not scene.runs_with(scene_formats) or (not uploads and scene.code not in selector_codes):
+        if not axis.accepts(scene):
             continue
         listed.append(
             {
@@ -255,7 +253,7 @@ def _scene_catalogue(
                 "category_id": int(effect["category_id"]),
                 "category": names[int(effect["category_id"])],
                 "display_name": scene.label,
-                "selector_only": scene.code in selector_codes,
+                "selector_only": axis.by_selector(scene),
                 "parameter_kind": _PARAMETER_KINDS[scene.scene_type],
                 "speed": None
                 if scene.speed_default is None
@@ -276,7 +274,7 @@ def scene_catalogue(entry: ConfigEntry) -> dict[str, Any]:
     axis = model.scenes if Capability.SCENE in model.capabilities else None
     if axis is None:
         return {"enabled": False, "categories": [], "scenes": []}
-    return copy.deepcopy(_scene_catalogue(axis.catalogue, axis.scene_formats, axis.uploads, axis.selector_codes))
+    return copy.deepcopy(_scene_catalogue(axis))
 
 
 @_command({"type": "scene/catalogue/list", vol.Required("config_entry_id"): IDENTIFIER})
