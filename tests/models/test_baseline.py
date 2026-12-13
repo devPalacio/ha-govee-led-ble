@@ -714,12 +714,21 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
         "refused",
         "The detail connection reads whole-lamp mode and adds no segment-page controllers.",
     ),
-    (
-        "H6022",
-        "unidentified",
-        "segment.",
-        "refused",
-        "The ordinary colour editor has one piece and writes whole-lamp colour; master exposed 15 sections.",
+    *(
+        (
+            "H6022",
+            "unidentified",
+            name,
+            "refused",
+            "The ordinary colour editor has one piece and writes whole-lamp colour; master exposed 15 sections.",
+        )
+        for name in (
+            "segment.brightness.",
+            "segment.color.all",
+            "segment.color.first",
+            "segment.color.half",
+            "segment.color.two_groups",
+        )
     ),
     (
         "H60B2",
