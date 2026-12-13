@@ -23,6 +23,7 @@ from ..protocol.writers import (
     parts,
     standard_commands,
     standard_queries,
+    video_settings,
     whole_colour,
 )
 from ..protocol.writers import light_count as _light_count
@@ -654,18 +655,28 @@ class WhiteBalanceGains(NamedTuple):
     blue: int
 
 
+class WhiteBalanceScale(StrEnum):
+    DIRECT_POSITION = "direct_position"
+
+
 @dataclass(frozen=True)
 class Video:
     modes: tuple[VideoMode, ...]
     defaults: VideoSettings = VideoSettings()
     authoring_defaults: VideoSettings = VideoSettings()
-    white_balance: tuple[WhiteBalanceGains, ...] = ()  # cool-to-warm (red, blue) gains, from position 1
+    white_balance: tuple[WhiteBalanceGains, ...] | WhiteBalanceScale = ()
     brightness_zones: tuple[str, ...] = ()  # relative-brightness zones in wire order; count and names vary by model
     blank_screen: BlankScreenPolicy | None = None  # the policy sent when a profile names none
     sound_effects: bool = False
     registers: frozenset[VideoSetting] = frozenset()  # white balance, relative brightness, blank screen
     inline_zones: bool = False  # four brightness values travel in the mode selector, not 0xae
     three_submodes: bool = False  # the resolved inline layout offers value 2 as well as 0 and 1
+
+    @property
+    def white_balance_positions(self) -> range:
+        if self.white_balance is WhiteBalanceScale.DIRECT_POSITION:
+            return video_settings.WHITE_BALANCE_POSITIONS
+        return range(1, len(self.white_balance) + 1)
 
 
 @dataclass(frozen=True)

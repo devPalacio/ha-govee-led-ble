@@ -60,6 +60,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Transfer,
     VideoSetting,
     When,
+    WhiteBalanceScale,
     build,
     outcomes,
     part_mask_bits,
@@ -390,6 +391,16 @@ def test_schema_refuses_unlisted_queries_commands_uploads_and_replies(model: Mod
         for enabled in (False, True):
             with pytest.raises(RefusedFrameError):
                 guard(model.schema, [video_settings.black_border(enabled)])
+
+    if not any(
+        resolved.video is not None and resolved.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+        for resolved in resolved_all
+    ):
+        with pytest.raises(RefusedFrameError):
+            guard(model.schema, [standard_queries.query(DISPLAY_SETTING, setting="white_balance_position")])
+        for position in (1, 50, 100):
+            with pytest.raises(RefusedFrameError):
+                guard(model.schema, [video_settings.white_balance_position(position)])
 
     # Segment queries past the model's page count must be refused.
     for query_fn in {m.status.queries.segments for m in resolved_all if Read.SEGMENTS in m.reads}:

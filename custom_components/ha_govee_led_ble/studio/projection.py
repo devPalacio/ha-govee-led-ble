@@ -7,7 +7,7 @@ from ..effects.layers import preset_layer_content
 from ..effects.native import content as native_content
 from ..effects.templates import layered_template, native_template_id
 from ..models.music import MUSIC_PALETTE_MAX, MusicParameterSpec
-from ..models.vocab import DEFAULT_BLANK_LAYER, Capability, EffectKind, Model, VideoSetting
+from ..models.vocab import DEFAULT_BLANK_LAYER, Capability, EffectKind, Model, VideoSetting, WhiteBalanceScale
 
 _DEFAULT_PERCENT = 100
 _BLANK_DURATION_MAX = 0xFFFF
@@ -361,6 +361,8 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
             "blank_screen_policy": None,
         }
     if setting is VideoSetting.WHITE_BALANCE:
+        positions = video.white_balance_positions
+        direct = video.white_balance is WhiteBalanceScale.DIRECT_POSITION
         return {
             "id": setting.value,
             "label": "White balance",
@@ -372,10 +374,10 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
                     "section": "image",
                     "control": {
                         "kind": "number",
-                        "default": max(1, (len(video.white_balance) + 1) // 2),
-                        "min": 1,
-                        "max": max(1, len(video.white_balance)),
-                        "endpoints": ["Cool", "Warm"],
+                        "default": None if direct else max(1, (len(positions) + 1) // 2),
+                        "min": positions.start,
+                        "max": max(1, positions.stop - 1),
+                        **({} if direct else {"endpoints": ["Cool", "Warm"]}),
                     },
                 }
             ],

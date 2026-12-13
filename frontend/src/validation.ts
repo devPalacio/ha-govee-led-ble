@@ -345,7 +345,7 @@ function decodeVideoScalarControl(value: unknown, name: string): import("./types
   }
   return {
     kind,
-    default: number(control.default, `${name}.default`),
+    default: control.default === null ? null : number(control.default, `${name}.default`),
     min: number(control.min, `${name}.min`),
     max: number(control.max, `${name}.max`),
     ...(endpoints === undefined ? {} : { endpoints: endpoints as [string, string] }),

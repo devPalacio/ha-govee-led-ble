@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing } from "lit";
-import { property } from "lit/decorators.js";
+import { property, state } from "lit/decorators.js";
 
 import type { CheckboxControlChange } from "./checkbox-control";
 import "./checkbox-control";
@@ -81,6 +81,9 @@ export class GoveeVideoProfileEditor extends LitElement {
 
   private interaction: LivePreviewInteraction = "committed";
 
+  @state()
+  private pendingSettings = new Set<string>();
+
   protected render() {
     if (!this.content) {
       return html`
@@ -138,10 +141,17 @@ export class GoveeVideoProfileEditor extends LitElement {
   }
 
   private settingIncluded(setting: VideoSettingDescriptor): boolean {
-    return this.content ? videoSettingIncluded(this.content, setting) : false;
+    return this.pendingSettings.has(setting.id) || (this.content ? videoSettingIncluded(this.content, setting) : false);
   }
 
   private toggleSetting(setting: VideoSettingDescriptor, included: boolean): void {
+    const pending = new Set(this.pendingSettings);
+    if (included && setting.kind === "scalar" && setting.fields.some(field => field.control.default === null)) {
+      pending.add(setting.id);
+    } else {
+      pending.delete(setting.id);
+    }
+    this.pendingSettings = pending;
     this.updateContent(content => updateVideoSetting(content, setting, included));
   }
 
@@ -174,6 +184,22 @@ export class GoveeVideoProfileEditor extends LitElement {
       `;
     }
     const control = field.control;
+    if (control.default === null) {
+      return html`
+        <label class="field">
+          <span>${field.label}</span>
+          <input type="number" min=${control.min} max=${control.max} step="1"
+            aria-label=${field.label} placeholder="Choose a position" ?disabled=${this.disabled}
+            .value=${typeof value === "number" ? String(value) : ""}
+            @change=${(event: Event) => {
+              const input = event.target as HTMLInputElement;
+              if (input.value === "") this.updateContent(content => { content[field.key] = null; });
+              else if (input.reportValidity()) this.updateScalarNumber(field, input.valueAsNumber, "committed");
+            }} />
+          <span class="muted">Blank leaves the device unchanged.</span>
+        </label>
+      `;
+    }
     if (!control.endpoints) {
       return this.renderRangeField(
         field.label,

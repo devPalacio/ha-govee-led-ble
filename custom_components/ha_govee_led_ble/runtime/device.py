@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from homeassistant.core import HomeAssistant
 
-from ..models.vocab import Model
+from ..models.vocab import Model, Read, WhiteBalanceScale
 from ..protocol.advertisement import read_advertisement
 from ..protocol.transport import BulkAssembly
 from . import intents, status
@@ -77,12 +77,23 @@ class Device:
         mode = state.field("mode").observed
         if m.video is not None and m.video.inline_zones and isinstance(mode, tuple) and mode[0] == "video":
             return None
-        effect = intents.resumed(m, mode, state.scene, state.reported)
+
+        def reported(key: status.FieldKey) -> object:
+            if (
+                key == Read.WHITE_BALANCE.value
+                and m.video is not None
+                and m.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+            ):
+                item = state.field(key)
+                return item.observed if not item.pending and item.confirmed and not item.stale else None
+            return state.reported(key)
+
+        effect = intents.resumed(m, mode, state.scene, reported)
         appearance = state.baseline if m.restorable else None
         if effect is None and appearance is None:
             return None
         static = isinstance(mode, tuple) and mode[0] == "static"
-        return Snapshot(appearance, effect, intents.settings(m, state.reported), exact=static or effect is not None)
+        return Snapshot(appearance, effect, intents.settings(m, reported), exact=static or effect is not None)
 
     async def refresh(self) -> None:
         await self.commands.refresh()

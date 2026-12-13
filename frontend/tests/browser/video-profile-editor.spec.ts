@@ -1,6 +1,38 @@
 import type { GoveeVideoProfileEditor } from "../../src/video-profile-editor";
 import { expect, test } from "./test";
 
+test("a direct white-balance position stays blank until chosen", async ({ page }) => {
+  await page.goto("/tests/browser/fixtures/video-profile-editor.html");
+  await page.evaluate(() => {
+    const editor = document.querySelector<GoveeVideoProfileEditor>("govee-video-profile-editor")!;
+    editor.content = { kind: "video", mode: "movie", white_balance_position: null };
+    editor.settings = [{
+      id: "white_balance", label: "White balance", kind: "scalar", blank_screen_policy: null,
+      fields: [{ key: "white_balance_position", label: "White balance", section: "image",
+        control: { kind: "number", default: null, min: 1, max: 100 } }],
+    }];
+  });
+  await page.getByLabel("Include white balance", { exact: true }).check();
+  const position = page.getByLabel("White balance", { exact: true });
+  await expect(position).toHaveValue("");
+  await expect(position).toHaveAttribute("min", "1");
+  await expect(position).toHaveAttribute("max", "100");
+  for (const value of ["1", "50", "100"]) {
+    await position.fill(value);
+    await position.dispatchEvent("change");
+    expect(await page.locator("govee-video-profile-editor").evaluate(editor =>
+      (editor as unknown as GoveeVideoProfileEditor).content?.white_balance_position
+    )).toBe(Number(value));
+  }
+  await position.fill("");
+  await position.dispatchEvent("change");
+  expect(await page.locator("govee-video-profile-editor").evaluate(editor =>
+    (editor as unknown as GoveeVideoProfileEditor).content?.white_balance_position
+  )).toBeNull();
+  await page.getByLabel("Include white balance", { exact: true }).uncheck();
+  await expect(position).toHaveCount(0);
+});
+
 test("white balance and zone sliders emit intermediate and committed edits", async ({ page }) => {
   await page.goto("/tests/browser/fixtures/video-profile-editor.html?alternate");
   await page.evaluate(() => {

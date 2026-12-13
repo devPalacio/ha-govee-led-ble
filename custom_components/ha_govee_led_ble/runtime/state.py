@@ -1,9 +1,9 @@
 """Per-field observed and requested values, and the last complete static appearance."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from ..models.vocab import Capability, Model
+from ..models.vocab import Capability, Model, Read, WhiteBalanceScale
 from ..protocol.converters import KelvinRange
 from .status import FieldKey
 
@@ -16,6 +16,7 @@ class Field:
     generation: int = 0
     stale: bool = False  # the observed value predates the latest request
     required: Mapping[FieldKey, object] | None = None
+    pending: set[int] = field(default_factory=set)
 
 
 class DeviceState:
@@ -68,7 +69,14 @@ class DeviceState:
             item = self.field(key)
             item.generation += 1
             item.requested, item.confirmed, item.stale = value, False, True
-            item.required = {} if guarded and key in guarded else None
+            direct_white_balance = (
+                key == Read.WHITE_BALANCE.value
+                and (video := self._model().video) is not None
+                and video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+            )
+            item.required = {} if direct_white_balance or (guarded and key in guarded) else None
+            if direct_white_balance:
+                item.pending.add(item.generation)
             generations[key] = item.generation
         return generations
 
@@ -92,10 +100,21 @@ class DeviceState:
         current = self._current(generations)
         return len(current) == len(generations) and all(item.confirmed for item in current)
 
+    def finish(self, generations: Mapping[FieldKey, int]) -> None:
+        for key, gen in generations.items():
+            item = self.field(key)
+            if gen in item.pending:
+                if gen != item.generation or not item.confirmed:
+                    item.stale = True
+                item.pending.remove(gen)
+
     def withdraw(self, generations: Mapping[FieldKey, int]) -> None:
         """Forget a request the device never received or refused."""
-        for item in self._current(generations):
-            item.requested, item.confirmed, item.required = None, True, None
+        for key, gen in generations.items():
+            item = self.field(key)
+            if item.generation == gen:
+                item.requested, item.confirmed, item.required = None, True, None
+            item.pending.discard(gen)
 
     def matches(self, key: FieldKey, requested: object, observed: object) -> bool:
         if key == "mode" and isinstance(requested, tuple) and requested[1] is None:  # any code of the mode asked for
@@ -186,7 +205,7 @@ class DeviceState:
     def settle(self) -> None:
         """After a routine refresh, an unconfirmed request the device contradicts gives way to the device."""
         for item in self.fields.values():
-            if not item.confirmed and item.observed is not None and not item.stale:
+            if not item.pending and not item.confirmed and item.observed is not None and not item.stale:
                 item.requested, item.confirmed = None, True
 
     def delivered(self, values: Mapping[FieldKey, object]) -> None:

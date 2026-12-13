@@ -117,6 +117,12 @@ and you extend it with what you learn. It stays outside the repository.
   exposes it, with any Wi-Fi-firmware gate as a separate rule. It uses the shared `a9/0b` boolean setting,
   independent of blank-screen detection. Studio profiles leave it unchanged when omitted; explicit choices
   require fresh matching readback. Live restores a known reported value, never an assumed off default.
+- **White-balance positions:** `Video.white_balance` keeps a real gain table or declares `WhiteBalanceScale.DIRECT_POSITION`
+  for the direct 1–100 scale. Bounds, the write/query selector and status interpretation follow that shape.
+  Direct positions use `a9/06`, require fresh matching readback and have no assumed initial position or endpoint labels.
+  Direct writes require matching post-write query evidence, not queued or unsolicited replies.
+  Omitted profile and restore values remain unchanged; Live changes a direct position only when its original observed position is known and no request remains pending or unconfirmed,
+  so Cancel restores that value rather than fabricated gains.
 - **Paired static colour:** `mode_pair_colour` names a two-section identity whose mode reply carries one RGB and
   Kelvin record per section. Use `paired_colour::ambiguous_reply` when the same selector has a different layout on
   another identity. It preserves both interpretations; the resolved identity chooses one. Its segment writes use

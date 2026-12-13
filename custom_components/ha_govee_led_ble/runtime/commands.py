@@ -28,6 +28,7 @@ from ..models.vocab import (
     Reread,
     SectionLayout,
     VideoSubmode,
+    WhiteBalanceScale,
     part_mask_bits,
 )
 from ..protocol.transport import (
@@ -118,8 +119,9 @@ class Commands:
         ):
             return await self._submit_inline_video(intent, owner, when)
         mode = self.state.value("mode")
-        intent = intents.complete(intent, self.state.reported, self.saved)
-        m, deferred = self.identity.current, self._installed_geometry(intent)
+        m = self.identity.current
+        intent = intents.complete(intent, self.state.reported, self.saved, model=m)
+        deferred = self._installed_geometry(intent)
         steps = [] if deferred else self._built(m, intent)
         values = self._values(m, intent, steps)
         generations = {} if deferred or isinstance(intent, intents.SetLowBlueLight) else self._request(m, values)
@@ -167,6 +169,7 @@ class Commands:
                 self.state.withdraw(generations)
             raise
         finally:
+            self.state.finish(generations)
             if self._latest.get(key) is token:
                 del self._latest[key]
         return False
@@ -201,7 +204,7 @@ class Commands:
         if isinstance(intent, intents.VideoIntent) and m.video is not None and m.video.inline_zones:
             self._inline_steps(m, intent)
             return
-        self._built(m, intents.complete(intent, self.state.reported, self.saved))
+        self._built(m, intents.complete(intent, self.state.reported, self.saved, model=m))
 
     def _inline_steps(
         self, m: Model, intent: intents.VideoIntent
@@ -211,7 +214,7 @@ class Commands:
         steps = [
             item
             for setting in remaining
-            for item in self._built(m, intents.complete(setting, self.state.reported, self.saved))
+            for item in self._built(m, intents.complete(setting, self.state.reported, self.saved, model=m))
         ]
         return steps, {key: value for step, _frames in steps for key, value in self._fields(m, step).items()}
 
@@ -294,6 +297,7 @@ class Commands:
                 self.state.withdraw(generations)
             elif not extras_started:
                 self.state.withdraw({key: generations[key] for key in extra_values})
+            self.state.finish(generations)
             if self._latest.get(key) is token:
                 del self._latest[key]
 
@@ -530,7 +534,8 @@ class Commands:
         except UnansweredError:
             if ack_each and self._mutation_attempts > attempts and self.link.connected:
                 await self._cancel_light_count(m)
-            self.state.withdraw(generations)  # nothing started it
+            if self._mutation_attempts == attempts or not any(self.state.field(key).pending for key in generations):
+                self.state.withdraw(generations)  # nothing started it
             raise
         except BaseException:
             if self._mutation_attempts == attempts:
@@ -552,8 +557,7 @@ class Commands:
             raise UnansweredError("the swap may have happened but was not acknowledged")
         if acknowledged:
             self._delivered(intent, values, expected)
-        evidence = intents.evidence(m, intent)
-        if evidence == ACK:
+        if (evidence := intents.evidence(m, intent)) == ACK:
             if acknowledged:
                 self.state.confirm(generations)
             return acknowledged
@@ -636,7 +640,13 @@ class Commands:
                 fresh = await self.read(queries)
                 if all(key in fresh and self.state.matches(key, value, fresh[key]) for key, value in values.items()):
                     self.state.confirm(generations)
-                    return True
+                    return (
+                        self.state.confirmed(generations)
+                        if evidence is Read.WHITE_BALANCE
+                        and m.video is not None
+                        and m.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+                        else True
+                    )
         except UnansweredError:
             return False  # the write was sent; the value stays requested until the next connection reads it
         return False

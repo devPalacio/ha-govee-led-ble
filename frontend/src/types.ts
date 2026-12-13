@@ -287,7 +287,7 @@ export interface VideoBlankScreenPolicySpec {
 export type VideoScalarControl =
   | { kind: "switch"; default: boolean }
   | { kind: "select"; default: boolean | string; options: { value: boolean | string; label: string }[] }
-  | { kind: "number"; default: number; min: number; max: number; endpoints?: [string, string] };
+  | { kind: "number"; default: number | null; min: number; max: number; endpoints?: [string, string] };
 export interface VideoScalarField {
   key: string;
   label: string;

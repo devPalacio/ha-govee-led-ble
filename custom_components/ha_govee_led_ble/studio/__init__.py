@@ -26,7 +26,7 @@ from ..defaults import Defaults, catalogue_template, get_defaults
 from ..effect_names import entries, normalise, reserved_template_names
 from ..effects.compiler import Compiled, compile_content, content_route, reported_signatures
 from ..effects.content import STATIC_RGB_KIND, EffectError, Item, canonical_hash, check_document
-from ..models.vocab import Model
+from ..models.vocab import Model, Read, WhiteBalanceScale
 from ..runtime import intents
 from ..runtime.commands import RejectedError
 from ..storage import Document, StorageError
@@ -80,6 +80,17 @@ class Session:
     last_music: intents.MusicIntent | None = None
     last_music_model: Model | None = None
     last_music_observation: int | None = None
+
+
+def _require_restorable_white_balance(model: Model, intent: intents.Intent, snapshot: intents.Snapshot | None) -> None:
+    if (
+        model.video is not None
+        and model.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+        and isinstance(intent, intents.VideoIntent)
+        and any(isinstance(setting, intents.WhiteBalance) for setting in intent.settings)
+        and (snapshot is None or Read.WHITE_BALANCE.value not in snapshot.settings)
+    ):
+        raise SessionError("recovery_not_ready", "the light's white-balance position is not known yet")
 
 
 def _music_update(session: Session, model: Model, revision: int, intent: intents.Intent) -> intents.Intent:
@@ -341,7 +352,10 @@ class Studio:
         }
         if confirmed:
             completed = intents.complete(
-                compiled.intent, coordinator.device.state.reported, coordinator.device.commands.saved
+                compiled.intent,
+                coordinator.device.state.reported,
+                coordinator.device.commands.saved,
+                model=coordinator.resolved,
             )
             self._retain_music(entry, completed)
         await self._observe(entry, compiled, record, confirmed)
@@ -481,6 +495,7 @@ class Studio:
                         raise SessionError("recovery_not_ready", "the light's static appearance is not known yet")
             elif device.commands.owner is not session:
                 return  # something else changed the light since our last write: Live is over
+            _require_restorable_white_balance(coordinator.resolved, compiled.intent, session.snapshot)
             self._status(
                 session,
                 "writing",
@@ -499,8 +514,8 @@ class Studio:
                     and (first_write or device.commands.owner is session)
                 )
 
-            intent = intents.complete(compiled.intent, device.state.reported, device.commands.saved)
             model = coordinator.resolved
+            intent = intents.complete(compiled.intent, device.state.reported, device.commands.saved, model=model)
             revision = device.observation_revision
             outgoing = _music_update(session, model, revision, intent)
             session.last_music = None
@@ -557,7 +572,10 @@ class Studio:
                 return
         if confirmed:
             completed = intents.complete(
-                compiled.intent, coordinator.device.state.reported, coordinator.device.commands.saved
+                compiled.intent,
+                coordinator.device.state.reported,
+                coordinator.device.commands.saved,
+                model=coordinator.resolved,
             )
             if self._retain_music(entry, completed, session=session) is not None:
                 self._changed(entry.entry_id)

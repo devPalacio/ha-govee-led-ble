@@ -338,7 +338,12 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
         given["softness"] = integer(content, "sound_effects_softness", *softness)
     position = None
     if content.get("white_balance_position") is not None:
-        position = integer(content, "white_balance_position", 1, len(video.white_balance))
+        position = integer(
+            content,
+            "white_balance_position",
+            video.white_balance_positions.start,
+            video.white_balance_positions.stop - 1,
+        )
     zones = None
     if (levels := content.get("relative_brightness")) is not None:
         if not isinstance(levels, Mapping):

@@ -28,11 +28,15 @@ enums:
     0xae: relative_brightness
   display_setting_id:
     0x00: white_balance
+    0x06: white_balance_position
     0x0a: blank_screen
     0x0b: black_border
   blank_screen_detection:
     0x01: low_brightness
     0x02: same_tone
+  white_balance_position_limit:
+    1: minimum
+    100: maximum
 types:
   display_setting:
     seq:
@@ -47,6 +51,7 @@ types:
           switch-on: setting
           cases:
             'display_setting_id::white_balance': white_balance
+            'display_setting_id::white_balance_position': white_balance_position
             'display_setting_id::blank_screen': blank_screen
             'display_setting_id::black_border': black_border
       - id: unknown_tail
@@ -83,11 +88,12 @@ types:
       - id: len
         type: u1
       - id: payload
-        size: 'setting == display_setting_id::black_border ? 1 : len'
+        size: 'setting == display_setting_id::black_border or setting == display_setting_id::white_balance_position ? 1 : len'
         type:
           switch-on: setting
           cases:
             'display_setting_id::white_balance': white_balance_state
+            'display_setting_id::white_balance_position': white_balance_position_state
             'display_setting_id::blank_screen': blank_screen
             'display_setting_id::black_border': black_border
       - id: unknown_tail
@@ -99,6 +105,19 @@ types:
         type: white_balance
       - id: current
         type: white_balance
+  white_balance_position:
+    doc: A directly reported position, independent of manual red and blue gains.
+    seq:
+      - id: position
+        type: u1
+        valid:
+          min: white_balance_position_limit::minimum.to_i
+          max: white_balance_position_limit::maximum.to_i
+  white_balance_position_state:
+    doc: The raw position; a value outside the writable scale stays unknown.
+    seq:
+      - id: position
+        type: u1
   black_border:
     doc: >
       Whether picture borders are ignored. The reply's preceding length byte is not

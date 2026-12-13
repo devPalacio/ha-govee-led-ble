@@ -30,7 +30,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
 )
 from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
 from custom_components.ha_govee_led_ble.protocol.writers import parts
-from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DROP, RejectedError
+from custom_components.ha_govee_led_ble.runtime.commands import MISSES_BEFORE_DROP, RejectedError, UnansweredError
 from custom_components.ha_govee_led_ble.runtime.device import Device
 from custom_components.ha_govee_led_ble.runtime.intents import (
     BlackBorder,
@@ -40,6 +40,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     PaletteDiy,
     PartPower,
     Power,
+    PutBack,
     Query,
     Scene,
     SegmentColour,
@@ -47,12 +48,18 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     SetLightCount,
     SetLowBlueLight,
     SetRegister,
+    Snapshot,
     SwapParts,
+    VideoIntent,
+    WhiteBalance,
+    complete,
     frames,
+    steps,
 )
 from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
+from custom_components.ha_govee_led_ble.studio import SessionError, _require_restorable_white_balance
 from tests.fake_lamp import ADDRESS, Domain, Lamp, Speaks, frame
-from tests.lamps import BORDER_VIDEO, HVIDEO, PAIRED_MUSIC, PARTS
+from tests.lamps import BORDER_VIDEO, DIRECT_VIDEO, HVIDEO, PAIRED_MUSIC, PARTS
 from tests.lamps import HRGBIC as MODEL
 
 LAMP_SKU = MODEL.sku
@@ -589,6 +596,416 @@ def test_black_border_reply_uses_fixed_offset_and_rejects_unknown_boolean(length
         assert event.fields == {"black_border": bool(value)}
     else:
         assert event is None
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(DIRECT_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("response", ["match", "mismatch", "cached", "wrong-selector", "invalid"])
+async def test_direct_white_balance_needs_fresh_position_readback(hass, lamp, response) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    lamp.white_balance_position = bytes([50])
+    try:
+        await device.refresh()
+        lamp.ignore_writes = response == "mismatch"
+        if response == "cached":
+            lamp.drop[Domain.display_setting] = MISSES_BEFORE_DROP + 1
+        reply = lamp._reply
+
+        def read(domain: int, group: int) -> bytes | None:
+            if domain == Domain.display_setting and response == "wrong-selector":
+                return reply(domain, 0)
+            if domain == Domain.display_setting and response == "invalid":
+                return frame(QUERY_PREFIX, domain, group, 1, 101)
+            return reply(domain, group)
+
+        position = 50 if response == "cached" else 100
+        with patch.object(lamp, "_reply", read):
+            assert await device.submit(WhiteBalance(position)) is (response == "match")
+        item = device.state.field("white_balance")
+        assert (item.requested, item.confirmed) == (position, response == "match")
+        assert frame(QUERY_PREFIX, Domain.display_setting, 6) in lamp.written
+    finally:
+        await device.release()
+
+
+def test_direct_white_balance_restore_never_inherits_a_saved_position() -> None:
+    def reported(_key):
+        return None
+
+    def saved(_intent):
+        return VideoIntent("movie", settings=(WhiteBalance(50),))
+
+    intent = VideoIntent("movie")
+    assert complete(intent, reported, saved, model=DIRECT_VIDEO).settings == ()
+    restore = steps(DIRECT_VIDEO, PutBack(Snapshot(None, intent, {})), reported, saved)
+    assert not any(isinstance(step, WhiteBalance) for step in restore)
+    assert not any(
+        packet[:3] == bytes([COMMAND_PREFIX, Domain.display_setting, 6])
+        for step in restore
+        for packet in frames(DIRECT_VIDEO, step)
+    )
+    assert complete(intent, reported, saved, model=HVIDEO).settings == (WhiteBalance(50),)
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(DIRECT_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("response", ["match", "mismatch", "timeout", "unsolicited"])
+async def test_direct_white_balance_queued_reply_cannot_confirm_a_later_write(hass, lamp, response) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    lamp.white_balance_position = bytes([50])
+    try:
+        await device.refresh()
+        lamp.ignore_writes = response != "match"
+        if response == "timeout":
+            lamp.drop[Domain.display_setting] = MISSES_BEFORE_DROP + 1
+        send_step = device.commands._send_step
+
+        async def sent(model, intent, packets, *, ack_each):
+            events = await send_step(model, intent, packets, ack_each=ack_each)
+            if response == "unsolicited":
+                device._frame(frame(QUERY_PREFIX, Domain.display_setting, 6, 1, 100))
+                assert not device.state.field("white_balance").confirmed
+            return events
+
+        async with device.commands._lock:
+            pending = asyncio.create_task(device.submit(WhiteBalance(100)))
+            await asyncio.sleep(0)
+            device._frame(frame(QUERY_PREFIX, Domain.display_setting, 6, 1, 100))
+            item = device.state.field("white_balance")
+            assert item.requested == 100
+            assert not item.confirmed
+        with patch.object(device.commands, "_send_step", sent):
+            assert await pending is (response == "match")
+        assert item.confirmed is (response == "match")
+        if response in ("mismatch", "unsolicited"):
+            assert item.observed == 50
+    finally:
+        await device.release()
+
+
+@pytest.mark.parametrize("observed", [None, 50])
+@pytest.mark.parametrize("reply", [False, True])
+def test_direct_white_balance_snapshot_refuses_an_unconfirmed_position(hass, observed, reply) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    device.state.observe({"mode": ("video", 0), "white_balance": observed})
+    device.state.remembered["white_balance"] = 100
+    generations = device.state.request({"white_balance": 100})
+    if reply:
+        device.state.observe({"white_balance": observed})
+    device.state.settle()
+    assert device.state.reported("white_balance") == 100
+    snapshot = device.snapshot()
+    assert snapshot is not None
+    assert "white_balance" not in snapshot.settings
+    with pytest.raises(SessionError, match="white-balance position"):
+        _require_restorable_white_balance(DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(75),)), snapshot)
+    device.state.confirm(generations)
+    device.state.finish(generations)
+    device.state.observe({"white_balance": observed})
+    snapshot = device.snapshot()
+    assert snapshot is not None
+    if observed is None:
+        assert "white_balance" not in snapshot.settings
+    else:
+        assert snapshot.settings["white_balance"] == observed
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(DIRECT_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("prewrite_reply", [False, True])
+async def test_direct_white_balance_live_refuses_snapshot_while_a_write_awaits_confirmation(
+    hass, lamp, prewrite_reply
+) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    lamp.mode = bytes([0, 0, 0, 30, 0, 40, 70])
+    lamp.white_balance_position = bytes([50])
+    waiting, resume = asyncio.Event(), asyncio.Event()
+    confirm = device.commands._confirm
+
+    async def delayed(model, evidence, generations, values):
+        if evidence is Read.WHITE_BALANCE:
+            waiting.set()
+            await resume.wait()
+        return await confirm(model, evidence, generations, values)
+
+    try:
+        await device.refresh()
+        with patch.object(device.commands, "_confirm", delayed):
+            pending = asyncio.create_task(device.submit(WhiteBalance(100)))
+            await waiting.wait()
+            try:
+                assert lamp.white_balance_position == bytes([100])
+                if prewrite_reply:
+                    device._frame(frame(QUERY_PREFIX, Domain.display_setting, 6, 1, 50))
+                snapshot = device.snapshot()
+                assert snapshot is not None
+                assert "white_balance" not in snapshot.settings
+                with pytest.raises(SessionError, match="white-balance position"):
+                    _require_restorable_white_balance(
+                        DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(75),)), snapshot
+                    )
+            finally:
+                resume.set()
+                assert await pending
+        assert lamp.white_balance_position == bytes([100])
+        snapshot = device.snapshot()
+        assert snapshot is not None and snapshot.settings["white_balance"] == 100
+    finally:
+        await device.release()
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(DIRECT_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("matches", [False, True])
+async def test_direct_white_balance_refresh_cannot_settle_a_queued_or_running_write(hass, lamp, matches) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    lamp.mode = bytes([0, 0, 0, 30, 0, 40, 70])
+    lamp.white_balance_position = bytes([50])
+    refreshing, resume_refresh = asyncio.Event(), asyncio.Event()
+    confirming, resume_confirm = asyncio.Event(), asyncio.Event()
+    confirm = device.commands._confirm
+
+    async def recovery():
+        refreshing.set()
+        await resume_refresh.wait()
+        device.state.observe({"white_balance": 50})
+
+    async def delayed(model, evidence, generations, values):
+        if evidence is Read.WHITE_BALANCE:
+            confirming.set()
+            await resume_confirm.wait()
+        return await confirm(model, evidence, generations, values)
+
+    try:
+        await device.refresh()
+        lamp.ignore_writes = not matches
+        device.commands._reread = True
+        with (
+            patch.object(device.commands, "_recover_state", recovery),
+            patch.object(device.commands, "_confirm", delayed),
+        ):
+            refresh = asyncio.create_task(device.refresh())
+            await refreshing.wait()
+            pending = asyncio.create_task(device.submit(WhiteBalance(100)))
+            await asyncio.sleep(0)
+            item = device.state.field("white_balance")
+            assert item.pending and item.requested == 100
+            resume_refresh.set()
+            await refresh
+            await confirming.wait()
+            try:
+                device.state.settle()
+                assert item.pending and not item.confirmed and item.requested == 100
+                snapshot = device.snapshot()
+                with pytest.raises(SessionError, match="white-balance position"):
+                    _require_restorable_white_balance(
+                        DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(75),)), snapshot
+                    )
+            finally:
+                resume_confirm.set()
+                assert await pending is matches
+        item = device.state.field("white_balance")
+        assert not item.pending
+        assert item.confirmed is matches
+        if not matches:
+            await device.refresh()
+            item = device.state.field("white_balance")
+            assert item.confirmed and item.requested is None
+        snapshot = device.snapshot()
+        assert snapshot is not None and snapshot.settings["white_balance"] == (100 if matches else 50)
+    finally:
+        await device.release()
+
+
+async def test_direct_white_balance_superseded_confirmation_cannot_release_a_newer_guard(hass) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    older = device.state.request({"white_balance": 100})
+    newer = device.state.request({"white_balance": 75})
+
+    async def read(_queries):
+        device.state.observe({"white_balance": 100})
+        return {"white_balance": 100}
+
+    with patch.object(device.commands, "read", read):
+        assert not await device.commands._confirm(DIRECT_VIDEO, Read.WHITE_BALANCE, older, {"white_balance": 100})
+    device.state.finish(older)
+    device.state.withdraw(older)
+    device.state.settle()
+    item = device.state.field("white_balance")
+    assert item.pending and not item.confirmed and item.requested == 75
+    device.state.observe({"white_balance": 75})
+    assert not device.state.confirmed(newer)
+    device.state.confirm(newer)
+    device.state.finish(newer)
+    assert device.state.confirmed(newer)
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(DIRECT_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+async def test_direct_white_balance_cancel_before_lock_withdraws_only_its_generation(hass, lamp) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    lamp.white_balance_position = bytes([50])
+    try:
+        await device.refresh()
+        mark = len(lamp.written)
+        async with device.commands._lock:
+            older = asyncio.create_task(device.submit(WhiteBalance(100)))
+            await asyncio.sleep(0)
+            newer = asyncio.create_task(device.submit(WhiteBalance(75)))
+            await asyncio.sleep(0)
+            older.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await older
+            item = device.state.field("white_balance")
+            assert item.pending and item.requested == 75 and not item.confirmed
+            newer.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await newer
+            item = device.state.field("white_balance")
+            assert not item.pending and item.requested is None
+        assert not any(data[0] == COMMAND_PREFIX for data in lamp.written[mark:])
+    finally:
+        await device.release()
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(DIRECT_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("outcome", ["match", "mismatch", "failure"])
+async def test_direct_white_balance_cancel_newer_request_preserves_an_older_inflight_barrier(
+    hass, lamp, outcome
+) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    lamp.mode = bytes([0, 0, 0, 30, 0, 40, 70])
+    lamp.white_balance_position = bytes([50])
+    confirming, resume = asyncio.Event(), asyncio.Event()
+    confirm = device.commands._confirm
+
+    async def delayed(model, evidence, generations, values):
+        confirming.set()
+        await resume.wait()
+        if outcome == "failure":
+            raise RuntimeError("confirmation failed")
+        return await confirm(model, evidence, generations, values)
+
+    try:
+        await device.refresh()
+        lamp.ignore_writes = outcome == "mismatch"
+        with patch.object(device.commands, "_confirm", delayed):
+            older = asyncio.create_task(device.submit(WhiteBalance(100)))
+            await confirming.wait()
+            older_generation = device.state.field("white_balance").generation
+            try:
+                newer = asyncio.create_task(device.submit(WhiteBalance(75)))
+                await asyncio.sleep(0)
+                device._frame(frame(QUERY_PREFIX, Domain.display_setting, 6, 1, 50))
+                newer.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await newer
+                item = device.state.field("white_balance")
+                assert item.pending == {older_generation} and item.requested is None
+                device.state.settle()
+                with pytest.raises(SessionError, match="white-balance position"):
+                    _require_restorable_white_balance(
+                        DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(25),)), device.snapshot()
+                    )
+            finally:
+                resume.set()
+                if outcome == "failure":
+                    with pytest.raises(RuntimeError, match="confirmation failed"):
+                        await older
+                else:
+                    assert not await older
+        item = device.state.field("white_balance")
+        assert not item.pending and item.stale
+        device.state.settle()
+        snapshot = device.snapshot()
+        assert snapshot is not None and "white_balance" not in snapshot.settings
+        device.commands._reread = True
+        await device.refresh()
+        snapshot = device.snapshot()
+        assert snapshot is not None and snapshot.settings["white_balance"] == (50 if outcome == "mismatch" else 100)
+    finally:
+        await device.release()
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(DIRECT_VIDEO, "synthetic", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError, UnansweredError])
+@pytest.mark.parametrize("phase", ["write", "confirm"])
+async def test_direct_white_balance_error_after_write_keeps_uncertainty_until_later_refresh(
+    hass, lamp, error, phase
+) -> None:
+    device = Device(hass, ADDRESS, DIRECT_VIDEO)
+    lamp.mode = bytes([0, 0, 0, 30, 0, 40, 70])
+    lamp.white_balance_position = bytes([50])
+
+    send_step = device.commands._send_step
+
+    async def failed(*args, **kwargs):
+        if phase == "write":
+            await send_step(*args, **kwargs)
+        device.state.observe({"white_balance": 50})
+        raise error()
+
+    try:
+        await device.refresh()
+        target = "_send_step" if phase == "write" else "_confirm"
+        with patch.object(device.commands, target, failed), pytest.raises(error):
+            await device.submit(WhiteBalance(100))
+        assert lamp.white_balance_position == bytes([100])
+        item = device.state.field("white_balance")
+        assert not item.pending and not item.confirmed and item.requested == 100
+        device.state.settle()
+        assert not device.state.confirmed({"white_balance": item.generation})
+        snapshot = device.snapshot()
+        assert snapshot is not None and "white_balance" not in snapshot.settings
+        device.commands._reread = True
+        await device.refresh()
+        item = device.state.field("white_balance")
+        assert item.confirmed and item.requested is None
+        snapshot = device.snapshot()
+        assert snapshot is not None and snapshot.settings["white_balance"] == 100
+    finally:
+        await device.release()
+
+
+@pytest.mark.parametrize("length", [0, 1, 255])
+@pytest.mark.parametrize("position", [0, 1, 50, 100, 101, 255])
+def test_direct_white_balance_reply_is_fixed_offset_and_isolated_from_gains(length, position) -> None:
+    packet = frame(QUERY_PREFIX, Domain.display_setting, 6, length, position)
+    event = decode(DIRECT_VIDEO, packet)
+    assert isinstance(event, Reply)
+    assert event.key == ("display_setting", 6)
+    if 1 <= position <= 100:
+        assert event.fields == {"white_balance": position}
+    else:
+        assert event.fields == {"white_balance": None}
+    gains_event = decode(HVIDEO, packet)
+    assert not isinstance(gains_event, Reply) or "white_balance" not in gains_event.fields
+    gain_packet = frame(QUERY_PREFIX, Domain.display_setting, 0, 6, bytes([0, 0, 0, 1, 255, 255]))
+    direct_event = decode(DIRECT_VIDEO, gain_packet)
+    assert not isinstance(direct_event, Reply) or "white_balance" not in direct_event.fields
 
 
 async def test_ack_and_colour_mode_echo_do_not_confirm_segment_kelvin(device, lamp) -> None:

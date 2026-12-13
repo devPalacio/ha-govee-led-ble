@@ -2,6 +2,7 @@
 
 import copy
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
@@ -40,6 +41,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Transfer,
     VideoSetting,
     When,
+    WhiteBalanceScale,
     build,
     outcomes,
     resolve,
@@ -52,11 +54,12 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     MusicIntent,
     SegmentColour,
     VideoIntent,
+    WhiteBalance,
     complete,
     frames,
 )
 from custom_components.ha_govee_led_ble.studio import projection
-from tests.lamps import BORDER_VIDEO, HRGBIC, PAIRED_MUSIC
+from tests.lamps import BORDER_VIDEO, DIRECT_VIDEO, HRGBIC, PAIRED_MUSIC
 from tests.lamps import HVIDEO as VIDEO_MODEL
 from tests.models.check import check
 
@@ -107,6 +110,39 @@ def test_black_border_profile_is_optional_typed_and_admitted_by_wifi_firmware() 
         else:
             with pytest.raises(ValueError, match="black_border"):
                 frames(model, BlackBorder(False))
+
+
+def test_direct_white_balance_uses_one_scale_without_gains_or_an_assumed_position() -> None:
+    assert video_template(DIRECT_VIDEO, "movie")["white_balance_position"] is None
+    descriptor = next(
+        setting
+        for setting in projection.catalogue(DIRECT_VIDEO)["video"]["settings"]
+        if setting["id"] == "white_balance"
+    )
+    assert descriptor["fields"][0]["control"] == {"kind": "number", "default": None, "min": 1, "max": 100}
+    for position in (1, 50, 100):
+        compiled = compile_content(DIRECT_VIDEO, {"kind": "video", "mode": "movie", "white_balance_position": position})
+        assert isinstance(compiled.intent, VideoIntent)
+        assert compiled.intent.settings == (WhiteBalance(position),)
+        assert frames(DIRECT_VIDEO, compiled.intent.settings[0])[0][:5] == bytes([0x33, 0xA9, 6, 1, position])
+    for invalid_position in (0, 101, -1, True, 1.5):
+        with pytest.raises(EffectError):
+            compile_content(
+                DIRECT_VIDEO, {"kind": "video", "mode": "movie", "white_balance_position": invalid_position}
+            )
+        with pytest.raises(ValueError, match="white balance must be a position"):
+            frames(DIRECT_VIDEO, WhiteBalance(cast(int, invalid_position)))
+    for omitted in ({}, {"white_balance_position": None}):
+        intent = compile_content(DIRECT_VIDEO, {"kind": "video", "mode": "movie", **omitted}).intent
+        assert isinstance(intent, VideoIntent)
+
+        def default(_intent):
+            return VideoIntent("movie", settings=(WhiteBalance(50),))
+
+        assert complete(intent, lambda _key: None, default, model=DIRECT_VIDEO).settings == ()
+        assert complete(intent, lambda _key: None, default, model=VIDEO_MODEL).settings == (WhiteBalance(50),)
+    assert DIRECT_VIDEO.video is not None
+    assert DIRECT_VIDEO.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
 
 
 def test_compact_music_uses_identity_format_and_mode_specific_palette_limits() -> None:

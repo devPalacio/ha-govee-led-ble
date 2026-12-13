@@ -31,6 +31,7 @@ from ..models.vocab import (
     VideoSetting,
     VideoSettings,
     VideoSubmode,
+    WhiteBalanceScale,
     part_mask_bits,
 )
 from ..protocol.converters import PERCENT_MAX, Rgb
@@ -432,7 +433,7 @@ def resumed(
             slug = next((each.slug for each in m.video.modes if each.source == source), None)
             if slug is None:
                 return None
-            return VideoIntent(slug) if m.video.inline_zones else complete(VideoIntent(slug), reported)
+            return VideoIntent(slug) if m.video.inline_zones else complete(VideoIntent(slug), reported, model=m)
     return None
 
 
@@ -563,6 +564,12 @@ def evidence(m: Model, intent: Intent) -> Evidence | None:
         return intent.register.read
     if isinstance(intent, BlackBorder):
         return Read.BLACK_BORDER
+    if (
+        isinstance(intent, WhiteBalance)
+        and m.video is not None
+        and m.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+    ):
+        return Read.WHITE_BALANCE
     if isinstance(intent, SetLightCount):
         return Read.PHYSICAL_IC_COUNT
     if isinstance(intent, PartPower) and m.status.part_dialect is PartDialect.INDEXED:
@@ -583,7 +590,9 @@ def unsaved(_intent: Intent) -> Intent | None:
     return None
 
 
-def complete[I: Intent](intent: I, reported: Callable[[FieldKey], object], saved: Saved = unsaved) -> I:
+def complete[I: Intent](
+    intent: I, reported: Callable[[FieldKey], object], saved: Saved = unsaved, *, model: Model | None = None
+) -> I:
     """What a named effect means on this lamp (architecture §4): each setting the request leaves open comes from what
     the lamp last reported, then from the lamp's saved default, else stays open for the catalogue's."""
     match intent:
@@ -599,9 +608,16 @@ def complete[I: Intent](intent: I, reported: Callable[[FieldKey], object], saved
                 given = tuple(
                     each
                     for each in default.settings
-                    if not isinstance(each, BlackBorder) and reported(_SETTING_READS[type(each)].value) is None
+                    if not isinstance(each, BlackBorder)
+                    and not (
+                        isinstance(each, WhiteBalance)
+                        and model is not None
+                        and model.video is not None
+                        and model.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+                    )
+                    and reported(_SETTING_READS[type(each)].value) is None
                 )
-            settings = tuple(complete(setting, reported) for setting in given)
+            settings = tuple(complete(setting, reported, model=model) for setting in given)
             return replace(intent, **kept, settings=settings)  # type: ignore[arg-type]
         case Scene(_key, speed, None) if isinstance(default := saved(intent), Scene):
             return replace(intent, speed=default.speed if speed is None else speed, body=default.body)
@@ -641,7 +657,9 @@ def steps(
     """The intents run in turn, each with its own evidence."""
     if isinstance(intent, PutBack):
         writes = put_back(m, intent.snapshot, reported)
-        return tuple(step for write in writes for step in steps(m, complete(write, reported, saved), reported, saved))
+        return tuple(
+            step for write in writes for step in steps(m, complete(write, reported, saved, model=m), reported, saved)
+        )
     if isinstance(intent, VideoIntent) and intent.settings:
         return (replace(intent, settings=()), *intent.settings)
     return (intent,)
@@ -758,8 +776,11 @@ def _video_setting(m: Model, intent: VideoSettingIntent) -> bytes:
         case WhiteBalance(position):
             assert m.video is not None
             _require(m, VideoSetting.WHITE_BALANCE)
-            if not 1 <= position <= len(m.video.white_balance):
-                raise ValueError(f"white balance must be a position from 1 to {len(m.video.white_balance)}")
+            positions = m.video.white_balance_positions
+            if not isinstance(position, int) or isinstance(position, bool) or position not in positions:
+                raise ValueError(f"white balance must be a position from {positions.start} to {positions.stop - 1}")
+            if isinstance(m.video.white_balance, WhiteBalanceScale):
+                return video_settings.white_balance_position(position)
             return video_settings.white_balance(*m.video.white_balance[position - 1])
         case EdgeBrightness(levels):
             assert m.video is not None
@@ -860,6 +881,12 @@ def _query(m: Model, read: Read, group: int) -> bytes:
     if read is Read.POWER_ON_BEHAVIOUR:
         return queries.power_on_behaviour()
     if read in DISPLAY_SETTING_READS:
+        if (
+            read is Read.WHITE_BALANCE
+            and m.video is not None
+            and m.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+        ):
+            return standard_queries.query(DISPLAY_SETTING, setting="white_balance_position")
         return standard_queries.query(DISPLAY_SETTING, setting=read.value)
     if read is Read.DREAMVIEW_SAME_BRIGHTNESS:
         return standard_queries.query(DREAMVIEW_MODULE, setting=DREAMVIEW_SAME_BRIGHTNESS)

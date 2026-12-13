@@ -16,6 +16,7 @@ from ..models.vocab import (
     SectionLayout,
     VideoSettings,
     VideoSubmode,
+    WhiteBalanceScale,
     part_mask_bits,
 )
 from ..protocol.converters import PAIR_SIZE
@@ -329,16 +330,27 @@ def _video_settings(model: Model, data: Any) -> dict[FieldKey, object]:
 
 def _display_setting(model: Model, data: Any) -> dict[FieldKey, object]:
     payload, name = data.payload, getattr(data.setting, "name", None)
+    scale = model.video.white_balance if model.video is not None else ()
+    if (
+        name == "white_balance_position"
+        and scale is WhiteBalanceScale.DIRECT_POSITION
+        and Read.WHITE_BALANCE in model.reads
+    ):
+        assert model.video is not None
+        return {
+            Read.WHITE_BALANCE.value: payload.position
+            if payload.position in model.video.white_balance_positions
+            else None
+        }
     if name == "black_border" and Read.BLACK_BORDER in model.reads:
         return {name: bool(payload.is_on)}
     if name == "blank_screen":
         policy = BlankScreenPolicy(int(payload.detection), payload.low_brightness_seconds, payload.same_tone_seconds)
         return {name: (bool(payload.is_on), policy)}
-    if name == "white_balance" and model.video is not None:
+    if name == "white_balance" and model.video is not None and isinstance(scale, tuple):
         # Gains the lamp chose itself, or off the model's scale, have no position.
         current = payload.current
         gains = (current.red, current.blue)
-        scale = model.video.white_balance
         return {name: scale.index(gains) + 1 if current.manual and gains in scale else None}
     return {}
 

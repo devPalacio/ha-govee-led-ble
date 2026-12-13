@@ -8,6 +8,9 @@ from ..frame import child, serialize_frame
 from ..transport import COMMAND_PREFIX
 
 Video = load_generated_class("video_settings", "VideoSettings")
+WHITE_BALANCE_POSITIONS = range(
+    int(Video.WhiteBalancePositionLimit.minimum), int(Video.WhiteBalancePositionLimit.maximum) + 1
+)
 _BODY_SIZE = 17  # every command body, up to the checksum
 _DISPLAY_SETTING_HEAD = 2  # setting id and payload length
 _WHITE_BALANCE_SIZE = 3
@@ -37,6 +40,12 @@ def _display_setting(setting: Any, payload_type: Any, size: int) -> tuple[Any, A
 def white_balance(red: int, blue: int) -> bytes:
     root, payload = _display_setting(Video.DisplaySettingId.white_balance, Video.WhiteBalance, _WHITE_BALANCE_SIZE)
     payload.manual, payload.red, payload.blue = _MANUAL, red, blue
+    return serialize_frame(root)
+
+
+def white_balance_position(position: int) -> bytes:
+    root, payload = _display_setting(Video.DisplaySettingId.white_balance_position, Video.WhiteBalancePosition, 1)
+    payload.position = position
     return serialize_frame(root)
 
 

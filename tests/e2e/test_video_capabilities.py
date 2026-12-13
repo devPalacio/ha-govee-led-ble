@@ -27,7 +27,7 @@ from custom_components.ha_govee_led_ble.protocol.transport import (
 )
 from tests.conftest import call, govee_entry, setup_loaded
 from tests.fake_lamp import HEALTHY, Domain, Lamp, Speaks, frame
-from tests.lamps import BORDER_VIDEO
+from tests.lamps import BORDER_VIDEO, DIRECT_VIDEO
 from tests.lamps import HVIDEO as MODEL
 from tests.studio_client import apply_custom_effect, cancel, live, saved, ws
 
@@ -609,6 +609,65 @@ async def test_black_border_profile_omission_and_cancel_preserve_independent_set
         assert (await cancel(client))[0]["outcome"] == "restored"
         assert lamp.black_border == original[1]
         assert lamp.blank_screen == original[2]
+
+
+@pytest.mark.parametrize(
+    "lamp",
+    [Speaks(DIRECT_VIDEO, "ihoment_HVIDEO_EEFF", b"1.10.04", b"3.02.01", "segments", 4)],
+    indirect=True,
+)
+@pytest.mark.parametrize("initial", [None, 1, 50, 100])
+@pytest.mark.parametrize("pending", [False, True])
+async def test_direct_white_balance_profiles_leave_unknowns_unset_and_restore_known_positions(
+    hass, setup_entry, lamp: Lamp, hass_ws_client, initial: int | None, pending: bool
+) -> None:
+    lamp.power = True
+    lamp.mode = bytes([0, 0, 0, 30, 0, 40, 70])
+    original = bytes([0 if initial is None else initial])
+    lamp.white_balance_position = original
+    with patch.dict(MODELS, {DIRECT_VIDEO.sku: DIRECT_VIDEO}):
+        entry = await setup_entry(DIRECT_VIDEO.sku)
+        client = await hass_ws_client(hass)
+        device = entry.runtime_data.device
+        assert device.state.reported("white_balance") == initial
+        if pending:
+            generations = device.state.request({"white_balance": 75})
+            device.state.observe({"white_balance": initial})
+        content = {"kind": "video", "mode": "movie"}
+        mark = len(lamp.written)
+        assert (await live(client, entry, 1, content))["success"]
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert lamp.white_balance_position == original
+        assert not any(
+            packet[:3] == bytes([COMMAND_PREFIX, Domain.display_setting, 6]) for packet in lamp.written[mark:]
+        )
+        assert (await cancel(client))[0]["outcome"] == "restored"
+        target = 50 if initial != 50 else 100
+        profile = {**content, "white_balance_position": target}
+        if pending:
+            assert (await live(client, entry, 2, profile))["success"]
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert lamp.white_balance_position == original
+            assert (await cancel(client))[0]["outcome"] == "not_written"
+            device.state.finish(generations)
+            device.commands._reread = True
+            await device.refresh()
+        if initial is None:
+            result = await live(client, entry, 2, profile)
+            assert result["success"]
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert lamp.white_balance_position == original
+            assert (await cancel(client))[0]["outcome"] == "not_written"
+        else:
+            assert (await live(client, entry, 2, profile))["success"]
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert lamp.white_balance_position == bytes([target])
+            assert device.state.field("white_balance").confirmed
+            assert (await cancel(client))[0]["outcome"] == "restored"
+            assert lamp.white_balance_position == original
+        await saved(client, "Position profile", profile)
+        await apply_custom_effect(hass, ENTITY, effect="position profile")
+        assert lamp.white_balance_position == bytes([target])
 
 
 @_lamps(UPLOADS)

@@ -70,6 +70,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     VideoSettings,
     When,
     WhiteBalanceGains,
+    WhiteBalanceScale,
     Writers,
 )
 from custom_components.ha_govee_led_ble.protocol.writers import native_bodies, paired_colour, parts
@@ -444,6 +445,18 @@ BORDER_VIDEO = replace(
     video=replace(
         HVIDEO.video,
         registers=frozenset({VideoSetting.BLACK_BORDER, VideoSetting.BLANK_SCREEN}),
+    ),
+    pacing=replace(HVIDEO.pacing, reply=0.02, read=0.02),
+)
+
+assert HVIDEO.video is not None
+DIRECT_VIDEO = replace(
+    HVIDEO,
+    rules=(),
+    video=replace(
+        HVIDEO.video,
+        white_balance=WhiteBalanceScale.DIRECT_POSITION,
+        registers=frozenset({VideoSetting.WHITE_BALANCE}),
     ),
     pacing=replace(HVIDEO.pacing, reply=0.02, read=0.02),
 )

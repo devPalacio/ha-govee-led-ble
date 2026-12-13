@@ -175,6 +175,26 @@ test("partial multi-field video overrides count as included and keep existing va
   expect(content).toEqual({ kind: "video", mode: "movie", sound_effects: null, sound_effects_softness: null });
 });
 
+test("direct white balance keeps an unknown default through decoding and profile edits", () => {
+  const setting: VideoSettingDescriptor = {
+    id: "white_balance", label: "White balance", kind: "scalar", blank_screen_policy: null,
+    fields: [{ key: "white_balance_position", label: "White balance", section: "image",
+      control: { kind: "number", default: null, min: 1, max: 100 } }],
+  };
+  const catalogue = {
+    custom_kinds: [], destinations: {}, painted: null, palette: null, layered: null, music: null,
+    video: { modes: [], settings: [setting] },
+  };
+  expect(decodeModelEffectCatalogue(catalogue).video?.settings).toEqual([setting]);
+  const content: VideoProfileContent = { kind: "video", mode: "movie", white_balance_position: null };
+  updateVideoSetting(content, setting, true);
+  expect(content.white_balance_position).toBeNull();
+  content.white_balance_position = 50;
+  expect(cloneVideoProfileContent(decodeEffectContent(content) as VideoProfileContent)).toEqual(content);
+  updateVideoSetting(content, setting, false);
+  expect(content.white_balance_position).toBeNull();
+});
+
 test("model catalogues require the optional capability block shape", () => {
   const catalogue = {
     custom_kinds: [],
