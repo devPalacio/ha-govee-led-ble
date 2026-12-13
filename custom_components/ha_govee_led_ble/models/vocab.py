@@ -29,6 +29,7 @@ from ..protocol.writers import (
 )
 from ..protocol.writers import light_count as _light_count
 from ..protocol.writers.early_whole_colour import static_colour as FLAGGED_WHOLE_COLOUR  # noqa: N812 - model data names the selected callable.
+from ..protocol.writers.legacy_segment_colour import static_colour as LEGACY_SEGMENT_COLOUR  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.masked_colour import static_colour as MASKED_COLOUR  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.masked_music import music_selector as MASKED_MUSIC  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.plain_music import music_selector as PLAIN_MUSIC  # noqa: N812 - model data names the selected callable.
@@ -918,6 +919,7 @@ __all__ = [
     "GREEN",
     "INLINE_VIDEO_ZONES",
     "LAYERED_ROUTE",
+    "LEGACY_SEGMENT_COLOUR",
     "MASKED_COLOUR",
     "MASKED_MUSIC",
     "MUSIC_PALETTE",
