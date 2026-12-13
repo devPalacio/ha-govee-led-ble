@@ -8,6 +8,7 @@ from kaitaistruct import ConsistencyError, KaitaiStructError
 from .. import load_generated_class
 from ..converters import Rgb
 from ..frame import child, parse, rgb_node, serialize
+from . import single_palette_diy as single
 
 Layers = load_generated_class("native_layers", "NativeLayers")
 Points = load_generated_class("point_layers", "PointLayers")
@@ -183,7 +184,21 @@ class AccumulationBody:
     palette: tuple[Rgb, ...]
 
 
-type Body = DiyBody | PaintBody | AccumulationBody
+@dataclass(frozen=True)
+class SizedPaletteBody:
+    variant: single.SizedVariant
+    speed: int
+    palette: tuple[Rgb, ...]
+    direction: single.SizedDirection | None = None
+
+    def __post_init__(self) -> None:
+        if not single.SIZED_SPEED_MIN <= self.speed <= single.SIZED_SPEED_MAX:
+            raise ValueError("sized palette speed is outside the authoring range")
+        if not 1 <= len(self.palette) <= single.SIZED_PALETTE_MAX:
+            raise ValueError("sized palette colour count is outside the authoring range")
+
+
+type Body = DiyBody | PaintBody | AccumulationBody | SizedPaletteBody
 
 
 def decode(data: bytes, *, body_type: type[DiyBody] | type[PaintBody] | type[AccumulationBody]) -> Body:
@@ -314,6 +329,8 @@ def _rgb(value: Any) -> Rgb:
 
 def encode(content: Body) -> bytes:
     try:
+        if isinstance(content, SizedPaletteBody):
+            return single.sized_body(content.variant, content.speed, content.palette, direction=content.direction)
         if isinstance(content, AccumulationBody):
             root = Accumulation()
             root.effect = b"\x22"

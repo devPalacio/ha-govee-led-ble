@@ -17,6 +17,7 @@ export type CustomEffectListEntry =
   | { kind: "saved"; key: string; label: string; category: Exclude<CustomEffectCategory, "all">; item: LibrarySummary }
   | { kind: "preset"; key: string; label: string; category: "single-layer" | "multi-layer" | "advanced" }
   | { kind: "single"; key: string; label: string; category: "single-layer"; family: number; variant: number }
+  | { kind: "sized_palette"; key: string; label: string; category: "single-layer"; family: number; variant: number }
   | { kind: "music"; key: string; label: string; category: "music"; mode: string };
 
 export function buildCustomEffectEntries(context: CustomEffectListContext, category: CustomEffectCategory): CustomEffectListEntry[] {
@@ -40,6 +41,14 @@ export function buildCustomEffectEntries(context: CustomEffectListContext, categ
       category: "single-layer" as const,
       family: effect.family,
       variant: effect.variations[0].variant,
+    })) ?? []),
+    ...(catalogue?.sized_palette?.variants.map(variant => ({
+      kind: "sized_palette" as const,
+      key: `draft:sized-palette:${variant.family}:${variant.variant}`,
+      label: variant.label,
+      category: "single-layer" as const,
+      family: variant.family,
+      variant: variant.variant,
     })) ?? []),
     ...(catalogue?.music?.modes.map(mode => ({
       kind: "music" as const,
@@ -72,9 +81,11 @@ export function customEffectCategoryAvailable(context: CustomEffectListContext, 
   if (category === "all") return Boolean(context.catalogue &&
     (context.catalogue.painted?.effects.length || context.catalogue.palette?.effects.length ||
       context.catalogue.music?.modes.length || context.catalogue.layered?.templates.length || context.catalogue.accumulation?.length ||
+      context.catalogue.sized_palette?.variants.length ||
       context.catalogue.custom_kinds.includes("layered")));
   if (category === "single-layer") {
-    return Boolean(context.catalogue?.painted?.effects.length || context.catalogue?.palette?.effects.length || context.catalogue?.accumulation?.length);
+    return Boolean(context.catalogue?.painted?.effects.length || context.catalogue?.palette?.effects.length ||
+      context.catalogue?.accumulation?.length || context.catalogue?.sized_palette?.variants.length);
   }
   if (category === "multi-layer") return context.catalogue?.custom_kinds.includes("palette_combined") === true;
   if (category === "advanced") return context.catalogue?.custom_kinds.includes("layered") === true;
@@ -96,6 +107,7 @@ export function newEffectKindForCategory(
   if (category === "static") return customEffectKindAvailable(context, "static_rgb") ? "static_rgb" : undefined;
   if (category === "single-layer") {
     if (customEffectKindAvailable(context, "palette")) return "palette";
+    if (customEffectKindAvailable(context, "sized_palette")) return "sized_palette";
     return customEffectKindAvailable(context, "painted") ? "painted" : undefined;
   }
   if (category === "multi-layer") return customEffectKindAvailable(context, "palette_combined") ? "palette_combined" : undefined;
@@ -108,5 +120,6 @@ function customEffectEntryAvailable(context: CustomEffectListContext, entry: Cus
   if (entry.kind === "music") return customEffectKindAvailable(context, "music");
   if (entry.kind === "paint") return customEffectKindAvailable(context, "painted");
   if (entry.kind === "single") return customEffectKindAvailable(context, "palette");
+  if (entry.kind === "sized_palette") return customEffectKindAvailable(context, "sized_palette");
   return customEffectCategoryAvailable(context, entry.category);
 }

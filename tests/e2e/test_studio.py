@@ -22,6 +22,7 @@ from custom_components.ha_govee_led_ble.protocol.transport import QUERY_PREFIX, 
 from custom_components.ha_govee_led_ble.studio import LIVE_IDLE_SECONDS, get_studio
 from tests.fake_lamp import WHITE, Domain, frame, lamp_for
 from tests.lamps import HRGBIC as MODEL
+from tests.lamps import SIZED_PALETTE
 from tests.studio_client import SESSION, apply_custom_effect, cancel, live, saved, ws
 
 LAMP_SKU = MODEL.sku
@@ -47,6 +48,15 @@ COMPACT = replace(
     ),
 )
 COMPACT_LAMP = replace(lamp_for(MODEL.sku), model=COMPACT, name="ihoment_HZCOMPACT_EEFF")
+SIZED_LAMP = replace(lamp_for(MODEL.sku), model=SIZED_PALETTE, native=True)
+SIZED_DRAFT = {
+    "kind": "sized_palette",
+    "family": 7,
+    "variant": 4,
+    "speed": 75,
+    "palette": [[1, 2, 3], [4, 5, 6]],
+    "direction": 14,
+}
 
 
 async def compact_live_status(hass) -> dict[str, Any]:
@@ -83,6 +93,59 @@ async def test_apply_custom_effect_uploads_activates_and_confirms(hass, setup_en
     active = devices["result"]["devices"][0]["active_state"]
     assert active["active_effect"]["content_hash"] == record["source_content_hash"]
     assert set(active) == {"mode", "diy_code", "active_effect"}
+
+
+@pytest.mark.parametrize("lamp", [SIZED_LAMP], indirect=True)
+async def test_sized_palette_studio_saves_previews_and_applies(hass, setup_entry, lamp, hass_ws_client) -> None:
+    lamp.power = True
+    with patch.dict(MODELS, {MODEL.sku: SIZED_PALETTE}):
+        entry = await setup_entry(MODEL.sku)
+        client = await hass_ws_client(hass)
+        catalogue = (await ws(client, "devices"))["result"]["devices"][0]["catalogue"]
+        assert catalogue["sized_palette"]["variants"][1] == {
+            "family": 7,
+            "variant": 4,
+            "label": "Sweep",
+            "palette_min": 2,
+            "directions": [13, 14],
+        }
+        item = await saved(client, "Sweep draft", SIZED_DRAFT)
+        assert item["content"] == SIZED_DRAFT
+        mark = len(lamp.written)
+        assert (await live(client, entry, 1, SIZED_DRAFT))["success"]
+        assert (await compact_live_status(hass))["phase"] == "confirmed"
+        expected = [
+            frame(bytes.fromhex("a3000102580a00040e4b02010203040506")),
+            frame(0xA3, 0xFF),
+            frame(0x33, 5, 0x0A, 0xFE, 0),
+        ]
+        assert [packet for packet in lamp.written[mark:] if packet[0] != QUERY_PREFIX] == expected
+        await cancel(client)
+        mark = len(lamp.written)
+        record = await apply_custom_effect(hass, ENTITY, effect="sweep draft")
+        assert (record["item_id"], record["diy_code"], record["phase"]) == (item["id"], 254, "confirmed")
+        assert [packet for packet in lamp.written[mark:] if packet[0] != QUERY_PREFIX] == expected
+
+
+async def test_sized_palette_not_offered_or_sent_by_an_unsupported_lamp(
+    hass, setup_entry, lamp, hass_ws_client
+) -> None:
+    entry = await setup_entry(MODEL.sku)
+    client = await hass_ws_client(hass)
+    catalogue = (await ws(client, "devices"))["result"]["devices"][0]["catalogue"]
+    assert "sized_palette" not in catalogue["custom_kinds"] and "sized_palette" not in catalogue
+    item = await saved(client, "Sweep draft", SIZED_DRAFT)
+    mark = len(lamp.written)
+    result = await ws(
+        client,
+        "apply",
+        config_entry_id=entry.entry_id,
+        item_id=item["id"],
+        expected_version=item["version"],
+        updated_at=item["updated_at"],
+    )
+    assert result["error"]["code"] == "unsupported_model"
+    assert not [packet for packet in lamp.written[mark:] if packet[0] != QUERY_PREFIX]
 
 
 async def test_a_saved_effect_is_listed_and_selected_from_the_light(hass, setup_entry, lamp, hass_ws_client) -> None:

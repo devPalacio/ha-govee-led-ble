@@ -21,6 +21,7 @@ from .effects.content import (
     PAINTED_KIND,
     PALETTE_COMBINED_KIND,
     PALETTE_KIND,
+    SIZED_PALETTE_KIND,
     VIDEO_KIND,
 )
 from .models.vocab import Capability, EffectKind, Model, outcomes
@@ -40,6 +41,7 @@ _EFFECT_CATEGORIES = {
     EffectKind.PALETTE_COMBINED: "multi_layered",
     EffectKind.LAYERED: "advanced",
     EffectKind.ACCUMULATION: "effects",
+    EffectKind.SIZED_PALETTE: "effects",
 }
 # Saved content kinds by category; kinds missing here (typed DIY) have no category and are never listed.
 _KIND_CATEGORIES = {
@@ -56,6 +58,7 @@ _KIND_CATEGORIES = {
     NATIVE_DIY_KIND: "advanced",
     NATIVE_PAINT_KIND: "advanced",
     ACCUMULATION_KIND: "effects",
+    SIZED_PALETTE_KIND: "effects",
 }
 _ORDER = {category: index for index, category in enumerate(EFFECT_CATEGORIES)}
 _SAVED_ID_CHARS = 8  # enough of a saved effect's id to tell two of the same name apart

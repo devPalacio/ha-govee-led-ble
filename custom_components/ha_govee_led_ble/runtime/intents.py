@@ -33,6 +33,7 @@ from ..models.vocab import (
     VideoSettings,
     VideoSubmode,
     WhiteBalanceScale,
+    native_body_kind,
     part_mask_bits,
 )
 from ..protocol.converters import PERCENT_MAX, Rgb
@@ -382,9 +383,7 @@ def effect_kind(intent: Intent) -> EffectKind | None:
         case NativeEffect(scene=True):
             return None
         case NativeEffect(body):
-            if isinstance(body, native_bodies.AccumulationBody):
-                return EffectKind.ACCUMULATION
-            return EffectKind.NATIVE_PAINT if isinstance(body, native_bodies.PaintBody) else EffectKind.NATIVE_DIY
+            return native_body_kind(body)
         case PaintDiy():
             return EffectKind.PAINTED
         case PaletteDiy(combined=combined):
@@ -992,7 +991,7 @@ def _scene(m: Model, key: str, speed_option: int | None = None, body: bytes | No
         upload = effect_bodies.layered_scene(param, scene.speed_pages, layer_speed)
     elif param and scene.scene_type is SceneType.NATIVE:
         family = m.native_families.get(scene.native_family) if scene.native_family is not None else None
-        if family is None:
+        if family is None or family.body is EffectKind.SIZED_PALETTE:
             raise ValueError("native scene has no family route on this identity")
         if scene.native_speeds and speed is not None:
             param = native_bodies.layer_speeds(param, scene.native_speeds[speed])
@@ -1407,18 +1406,26 @@ def _native(m: Model, intent: NativeEffect) -> list[bytes]:
     family = m.native_families.get(intent.family)
     if family is None:
         raise ValueError(f"{m.sku} with this identity has no native family {intent.family}")
-    if isinstance(intent.body, native_bodies.AccumulationBody) != (family.body is EffectKind.ACCUMULATION):
+    if native_body_kind(intent.body) is not family.body:
         raise ValueError("native body does not match its family")
+    if isinstance(intent.body, native_bodies.SizedPaletteBody):
+        body = intent.body
+        if intent.scene or intent.speeds:
+            raise ValueError("sized palette families take only authored content")
+        if not any(
+            variant.variant == body.variant and len(body.palette) >= variant.palette_min for variant in family.variants
+        ):
+            raise ValueError("sized palette body is outside the family's variant bounds")
     if intent.scene:
         route = EffectRoute(family.transfer, Start.SCENE)
     elif (authored := m.effects.get(family.body)) is not None:
         route = authored
     else:
         raise ValueError(f"{m.sku} with this identity takes no authored content of family {intent.family}")
-    body = native_bodies.encode(intent.body)
+    encoded = native_bodies.encode(intent.body)
     if intent.speeds:
-        body = native_bodies.layer_speeds(body, intent.speeds)
-    return [*_native_upload(family, body), _start(m, route, intent)]
+        encoded = native_bodies.layer_speeds(encoded, intent.speeds)
+    return [*_native_upload(family, encoded), _start(m, route, intent)]
 
 
 def _native_upload(family: NativeFamily, body: bytes) -> list[bytes]:

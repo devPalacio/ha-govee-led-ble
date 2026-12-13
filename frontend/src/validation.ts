@@ -64,7 +64,7 @@ function decodeDevice(value: unknown, name = "device"): DeviceCapabilities {
 
 export function decodeModelEffectCatalogue(value: unknown, name = "model catalogue"): DeviceCatalogue {
   const catalogue = record(value, name);
-  const kindChoices = ["static_rgb", "painted", "palette", "palette_combined", "layered", "native_diy", "native_paint", "accumulation"] as const;
+  const kindChoices = ["static_rgb", "painted", "palette", "palette_combined", "layered", "native_diy", "native_paint", "accumulation", "sized_palette"] as const;
   const destinations = record(catalogue.destinations, `${name}.destinations`);
   for (const [kind, destination] of Object.entries(destinations)) {
     choice(kind, kindChoices, `${name}.destinations kind`);
@@ -85,8 +85,35 @@ export function decodeModelEffectCatalogue(value: unknown, name = "model catalog
         return { id: string(item.id, "accumulation template ID"), label: string(item.label, "accumulation template label") };
       }),
     }),
+    ...(catalogue.sized_palette === undefined ? {} : {
+      sized_palette: decodeSizedPaletteCatalogue(catalogue.sized_palette, `${name}.sized_palette`),
+    }),
     music: catalogue.music === null ? null : decodeMusicCatalogue(catalogue.music, `${name}.music`),
     video: catalogue.video === null ? null : decodeVideoCatalogue(catalogue.video, `${name}.video`),
+  };
+}
+
+function decodeSizedPaletteCatalogue(value: unknown, name: string): NonNullable<DeviceCatalogue["sized_palette"]> {
+  const catalogue = record(value, name);
+  return {
+    variants: array(catalogue.variants, `${name}.variants`).map((value, index) => {
+      const itemName = `${name}.variants[${index}]`;
+      const item = record(value, itemName);
+      return {
+        family: number(item.family, `${itemName}.family`),
+        variant: number(item.variant, `${itemName}.variant`),
+        label: string(item.label, `${itemName}.label`),
+        palette_min: number(item.palette_min, `${itemName}.palette_min`),
+        directions: array(item.directions, `${itemName}.directions`).map(direction => {
+          if (direction === 13 || direction === 14) return direction;
+          throw new Error(`Malformed Effect Studio server payload: ${itemName}.direction is invalid.`);
+        }),
+      };
+    }),
+    palette_max: number(catalogue.palette_max, `${name}.palette_max`),
+    speed_min: number(catalogue.speed_min, `${name}.speed_min`),
+    speed_max: number(catalogue.speed_max, `${name}.speed_max`),
+    default_speed: number(catalogue.default_speed, `${name}.default_speed`),
   };
 }
 
@@ -574,7 +601,7 @@ export function decodeEffectContent(value: unknown): EffectContent {
     };
   }
   if (kind === "video") return decodeVideoProfileContent(content);
-  if (["static_rgb", "painted", "palette", "palette_combined", "layered", "native_diy", "native_paint", "accumulation",
+  if (["static_rgb", "painted", "palette", "palette_combined", "layered", "native_diy", "native_paint", "accumulation", "sized_palette",
     "scene_builtin", "scene_palette", "scene_layered"].includes(kind)) {
     return content as unknown as EffectContent;
   }

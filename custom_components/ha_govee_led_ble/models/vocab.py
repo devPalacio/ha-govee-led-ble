@@ -33,6 +33,7 @@ from ..protocol.writers.legacy_segment_colour import static_colour as LEGACY_SEG
 from ..protocol.writers.masked_colour import static_colour as MASKED_COLOUR  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.masked_music import music_selector as MASKED_MUSIC  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.plain_music import music_selector as PLAIN_MUSIC  # noqa: N812 - model data names the selected callable.
+from ..protocol.writers.single_palette_diy import SIZED_PALETTE_MAX, SIZED_VARIANT_MAX, SizedVariant
 from ..protocol.writers.whole_colour import companion_static_colour as COMPANION_WHOLE_COLOUR  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.whole_music import music_selector as WHOLE_MUSIC  # noqa: N812 - model data names the selected callable.
 from ..protocol.writers.whole_music import single_music_selector as SINGLE_WHOLE_MUSIC  # noqa: N812 - model data names the selected callable.
@@ -144,6 +145,7 @@ class EffectKind(StrEnum):
     NATIVE_DIY = "native_diy"
     NATIVE_PAINT = "native_paint"
     ACCUMULATION = "accumulation"
+    SIZED_PALETTE = "sized_palette"
     PAINTED = "painted"  # a colour for each segment
     PALETTE = "palette"  # one palette DIY effect
     PALETTE_COMBINED = "palette_combined"  # several palette DIY effects at once
@@ -171,12 +173,49 @@ class EffectRoute:
 
 
 @dataclass(frozen=True)
+class SizedPaletteVariant:
+    variant: SizedVariant
+    label: str
+    palette_min: int
+
+    def __post_init__(self) -> None:
+        if (
+            not 0 <= self.variant <= SIZED_VARIANT_MAX
+            or not self.label.strip()
+            or not 1 <= self.palette_min <= SIZED_PALETTE_MAX
+        ):
+            raise ValueError("a sized palette variant needs a label and a valid palette minimum")
+
+
+@dataclass(frozen=True)
 class NativeFamily:
     """How one native effect family's body travels, for the lamp's own scenes and for content authored for it."""
 
     body: EffectKind  # the body's format
     transfer: Transfer
     subtype: int  # the upload subtype the body travels under
+    variants: tuple[SizedPaletteVariant, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.body is EffectKind.SIZED_PALETTE:
+            if self.transfer is not Transfer.A3 or self.subtype != native_bodies.SUBTYPE:
+                raise ValueError("sized palette families use A3/58")
+            if not self.variants or len({variant.variant for variant in self.variants}) != len(self.variants):
+                raise ValueError("sized palette families need distinct variants")
+        elif self.variants:
+            raise ValueError("only sized palette families take variant metadata")
+
+
+def native_body_kind(body: native_bodies.Body) -> EffectKind:
+    match body:
+        case native_bodies.SizedPaletteBody():
+            return EffectKind.SIZED_PALETTE
+        case native_bodies.AccumulationBody():
+            return EffectKind.ACCUMULATION
+        case native_bodies.PaintBody():
+            return EffectKind.NATIVE_PAINT
+        case native_bodies.DiyBody():
+            return EffectKind.NATIVE_DIY
 
 
 DIY_ROUTE = EffectRoute(Transfer.A3, Start.DIY)

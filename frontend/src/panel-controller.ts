@@ -423,7 +423,7 @@ export class PanelController {
     entry: CustomEffectListEntry,
     returnFocus?: HTMLElement,
   ): Promise<void> {
-    if (entry.kind !== "saved") {
+    if (entry.kind !== "saved" && entry.kind !== "sized_palette") {
       await this.requestTransition(
         async () => {
           const owner: EditorOwner = {
@@ -453,7 +453,8 @@ export class PanelController {
     returnFocus?: HTMLElement,
   ): Promise<void> {
     const catalogue = this.model.modelCatalogue;
-    if (category === "single-layer" && !catalogue?.painted?.effects.length && !catalogue?.palette?.effects.length) {
+    if (category === "single-layer" && !catalogue?.painted?.effects.length && !catalogue?.palette?.effects.length &&
+        !catalogue?.sized_palette?.variants.length) {
       const preset = catalogue?.accumulation?.[0];
       if (preset) {
         await this.requestTransition(async () => {

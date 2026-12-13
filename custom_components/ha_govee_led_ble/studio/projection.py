@@ -8,6 +8,7 @@ from ..effects.native import content as native_content
 from ..effects.templates import layered_template, native_template_id
 from ..models.music import MUSIC_PALETTE_MAX, MusicParameterSpec
 from ..models.vocab import DEFAULT_BLANK_LAYER, Capability, EffectKind, Model, VideoSetting, WhiteBalanceScale
+from ..protocol.writers import single_palette_diy as single
 
 _DEFAULT_PERCENT = 100
 _BLANK_DURATION_MAX = 0xFFFF
@@ -23,10 +24,13 @@ _VIDEO_SETTINGS = (
 
 
 def catalogue(model: Model) -> dict[str, Any]:
+    sized_palette = _sized_palette(model)
     custom_kinds = [
         kind.value
         for kind in EffectKind
-        if kind in model.effects and kind not in {EffectKind.NATIVE_DIY, EffectKind.NATIVE_PAINT}
+        if kind in model.effects
+        and kind not in {EffectKind.NATIVE_DIY, EffectKind.NATIVE_PAINT}
+        and (kind is not EffectKind.SIZED_PALETTE or sized_palette is not None)
     ]
     if Capability.SEGMENT_RGB in model.capabilities and model.segments > 0:
         custom_kinds.append(STATIC_RGB_KIND)
@@ -48,9 +52,38 @@ def catalogue(model: Model) -> dict[str, Any]:
         "palette": _palette(model),
         "layered": _layered(model),
         **({"accumulation": accumulation} if accumulation else {}),
+        **({"sized_palette": sized_palette} if sized_palette is not None else {}),
         "music": _music(model),
         "video": _video(model),
     }
+
+
+def _sized_palette(model: Model) -> dict[str, Any] | None:
+    if EffectKind.SIZED_PALETTE not in model.effects:
+        return None
+    variants = [
+        {
+            "family": family_id,
+            "variant": variant.variant,
+            "label": variant.label,
+            "palette_min": variant.palette_min,
+            "directions": list(single.sized_directions(variant.variant)),
+        }
+        for family_id, family in model.native_families.items()
+        if family.body is EffectKind.SIZED_PALETTE
+        for variant in family.variants
+    ]
+    return (
+        {
+            "variants": variants,
+            "palette_max": single.SIZED_PALETTE_MAX,
+            "speed_min": single.SIZED_SPEED_MIN,
+            "speed_max": single.SIZED_SPEED_MAX,
+            "default_speed": single.SIZED_SPEED_DEFAULT,
+        }
+        if variants
+        else None
+    )
 
 
 def templates(model: Model) -> dict[str, dict[str, Any]]:

@@ -4,9 +4,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
 
-from ..models.vocab import EffectKind, Model
+from ..models.vocab import EffectKind, Model, NativeFamily
 from ..protocol.writers import native_bodies as bodies
-from .content import ACCUMULATION_KIND, NATIVE_DIY_KIND, NATIVE_PAINT_KIND, EffectError, integer, rgb
+from ..protocol.writers import single_palette_diy as single
+from .content import (
+    ACCUMULATION_KIND,
+    NATIVE_DIY_KIND,
+    NATIVE_PAINT_KIND,
+    SIZED_PALETTE_KIND,
+    EffectError,
+    integer,
+    rgb,
+)
 
 _BYTE = 0xFF
 _WORD = 0xFFFF
@@ -25,6 +34,10 @@ def decode(model: Model, content: Mapping[str, Any], *, scene: bool = False) -> 
     if family is None or not (scene or family.body in model.effects):
         raise EffectError("native effect family is not supported by this identity")
     kind = family.body
+    if kind is EffectKind.SIZED_PALETTE:
+        if scene:
+            raise EffectError("sized palette authoring does not replace a catalogue scene")
+        return _sized_palette(family, content)
     if kind is EffectKind.ACCUMULATION:
         if content.get("kind") != ACCUMULATION_KIND:
             raise EffectError("native family requires accumulation content")
@@ -65,6 +78,30 @@ def decode(model: Model, content: Mapping[str, Any], *, scene: bool = False) -> 
     )
 
 
+def _sized_palette(family: NativeFamily, content: Mapping[str, Any]) -> bodies.SizedPaletteBody:
+    required = {"kind", "family", "variant", "speed", "palette"}
+    if content.get("kind") != SIZED_PALETTE_KIND or not required <= content.keys() <= required | {"direction"}:
+        raise EffectError("native family requires closed sized palette content")
+    variant = integer(content, "variant", 0, single.SIZED_VARIANT_MAX)
+    selected = next((option for option in family.variants if option.variant == variant), None)
+    if selected is None:
+        raise EffectError("sized palette variant is not supported by this family")
+    options = single.sized_directions(selected.variant)
+    direction = None
+    if options:
+        value = integer(content, "direction", single.SIZED_DIRECTIONS[0], single.SIZED_DIRECTIONS[1])
+        direction = next(option for option in options if option == value)
+    elif "direction" in content:
+        raise EffectError("this sized palette variant does not take a direction")
+    palette = _sequence(content.get("palette"), "palette", selected.palette_min, single.SIZED_PALETTE_MAX)
+    return bodies.SizedPaletteBody(
+        selected.variant,
+        integer(content, "speed", single.SIZED_SPEED_MIN, single.SIZED_SPEED_MAX),
+        tuple(rgb(c, "palette") for c in palette),
+        direction,
+    )
+
+
 def content(
     body: bodies.Body,
     family: int,
@@ -73,6 +110,15 @@ def content(
     *,
     preset_id: int | None = None,
 ) -> dict[str, Any]:
+    if isinstance(body, bodies.SizedPaletteBody):
+        return {
+            "kind": SIZED_PALETTE_KIND,
+            "family": family,
+            "variant": body.variant,
+            "speed": body.speed,
+            "palette": [list(colour) for colour in body.palette],
+            **({"direction": body.direction} if body.direction is not None else {}),
+        }
     if isinstance(body, bodies.AccumulationBody):
         return {
             "kind": ACCUMULATION_KIND,

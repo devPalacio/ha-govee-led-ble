@@ -60,6 +60,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     Rule,
     Scenes,
     SceneType,
+    SizedPaletteVariant,
     StandardCommands,
     StandardStatus,
     Start,
@@ -670,6 +671,19 @@ ACCUMULATION = replace(
         )
         for index in range(2)
     ),
+)
+
+SIZED_PALETTE = replace(
+    HRGBIC,
+    effects={EffectKind.SIZED_PALETTE: replace(DIY_ROUTE, fixed_code=254)},
+    native_families={
+        7: NativeFamily(
+            EffectKind.SIZED_PALETTE,
+            Transfer.A3,
+            native_bodies.SUBTYPE,
+            (SizedPaletteVariant(0, "Blend", 1), SizedPaletteVariant(4, "Sweep", 2)),
+        )
+    },
 )
 
 SYNTHETIC_MODELS = {model.sku: model for model in (HRGBIC, HEARLY, HPAGES, HVIDEO, PARTS, BULK, NATIVE)}

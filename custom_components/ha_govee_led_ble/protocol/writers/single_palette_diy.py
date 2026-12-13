@@ -55,6 +55,17 @@ type DirectParameters = Retrace | Spray | Streamer | Glimmer | StarFlash | PileU
 type SizedVariant = Literal[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 type SizedDirection = Literal[0x0D, 0x0E]
 
+SIZED_DIRECTIONS: tuple[SizedDirection, ...] = (0x0D, 0x0E)
+SIZED_VARIANT_MAX = 9
+SIZED_SPEED_MIN = 1
+SIZED_SPEED_MAX = 100
+SIZED_SPEED_DEFAULT = 50
+SIZED_PALETTE_MAX = 8
+
+
+def sized_directions(variant: SizedVariant) -> tuple[SizedDirection, ...]:
+    return SIZED_DIRECTIONS if variant in (4, 6, 7) else ()
+
 
 def direct_body(speed: int, palette: Sequence[Rgb], parameters: DirectParameters) -> bytes:
     root = Direct()

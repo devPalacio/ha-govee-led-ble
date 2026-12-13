@@ -161,6 +161,9 @@ and you extend it with what you learn. It stays outside the repository.
   transfer and upload subtype, as the reference routes it. Its own scenes need only that. Content authored for a
   family is offered only where the family's body format is also in `effects`, with its start; Studio's categories for
   it come from the templates whose family the identity runs, never granted wholesale.
+  For `EffectKind.SIZED_PALETTE`, the family instead lists its named `SizedPaletteVariant` options and minimum palette
+  sizes. Studio derives speed and conditional direction from the sized format; the lamp's schema still admits the
+  upload and its selector independently.
 - **Schema:** `write` admits the commands and `Read` queries the model may send (as `guard()` enforces it); standalone
   `0xaa` `status_reply` reuses `standard_status::domain` and `standard_status::colour_mode_body` for the domains the
   model reads, and `notify` documents the lamp's unsolicited `lamp_reports` and combined `bulk_status` records (leaving

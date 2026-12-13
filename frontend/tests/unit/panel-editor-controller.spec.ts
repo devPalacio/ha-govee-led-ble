@@ -5,7 +5,7 @@ import { PanelPreviewController } from "../../src/panel-preview-controller";
 import type { LivePreviewInteraction } from "../../src/live-preview-controller";
 import { blankAdvancedContent } from "../../src/advanced-effect-model";
 import { buildCustomEffectEntries } from "../../src/custom-effect-list";
-import { blankCustomEffect, cloneEditableEffect, isEditableEffectContent } from "../../src/effect-editor-model";
+import { blankCustomEffect, cloneEditableEffect, isEditableEffectContent, selectSizedPaletteVariant } from "../../src/effect-editor-model";
 import { decodeEffectContent, decodeModelEffectCatalogue } from "../../src/validation";
 import type { LibraryItem, MusicProfileContent } from "../../src/types";
 import { device, painted, testCatalogue, installTestCatalogue, item, panelModal, panelControllerHarness } from "./panel-test-support";
@@ -82,6 +82,54 @@ test("direct accumulation presets are listed, decoded and remain editable in bot
     controller.customContentChanged({ ...copy, speed: 100, direction: 2, palette: [[4, 5, 6]] }, "committed");
     expect(model.content).toMatchObject({ speed: 100, direction: 2, return_flag: returning, palette: [[4, 5, 6]] });
   }
+});
+
+test("sized palette authoring follows advertised variants and removes direction when inapplicable", async () => {
+  const target = device("palette", "TEST");
+  target.catalogue = decodeModelEffectCatalogue({
+    ...testCatalogue(),
+    custom_kinds: ["sized_palette"], painted: null, palette: null, layered: null,
+    sized_palette: {
+      variants: [
+        { family: 7, variant: 0, label: "Blend", palette_min: 1, directions: [] },
+        { family: 7, variant: 4, label: "Sweep", palette_min: 2, directions: [13, 14] },
+      ],
+      palette_max: 8, speed_min: 1, speed_max: 100, default_speed: 50,
+    },
+  });
+  const model = new PanelModel(() => undefined);
+  model.devices = [target];
+  model.selectedDeviceId = target.config_entry_id;
+  const controller = editor(model);
+  controller.newCustomEffect("single-layer");
+  const content = model.content;
+  if (content.kind !== "sized_palette") throw new Error("not sized palette");
+  const variants = target.catalogue.sized_palette!.variants;
+  expect(content).toMatchObject({ family: 7, variant: 0, speed: 50 });
+  const directional = selectSizedPaletteVariant({ ...content, palette: [[1, 2, 3]] }, variants[1], 8);
+  controller.customContentChanged({ ...directional, direction: 14, speed: 75 }, "committed");
+  expect(directional.palette).toHaveLength(2);
+  expect(directional.direction).toBe(13);
+  expect(decodeEffectContent(model.content)).toMatchObject({ variant: 4, speed: 75, direction: 14 });
+  expect(selectSizedPaletteVariant(directional, variants[0], 8)).not.toHaveProperty("direction");
+
+  target.catalogue.custom_kinds.push("palette");
+  target.catalogue.palette = structuredClone(testCatalogue().palette);
+  const { controller: panel } = panelControllerHarness(model);
+  await panel.newCustomEffect("single-layer");
+  expect(model.content.kind).toBe("palette");
+  const entries = buildCustomEffectEntries(model.customEffectListContext, "single-layer");
+  expect(entries.some(entry => entry.kind === "single")).toBe(true);
+  const sweep = entries.find(entry => entry.kind === "sized_palette" && entry.variant === 4);
+  if (!sweep) throw new Error("mixed catalogue does not offer sized variants");
+  await panel.selectCustomEffectEntry(sweep);
+  expect(model.content).toMatchObject({ kind: "sized_palette", family: 7, variant: 4, direction: 13 });
+
+  target.catalogue = decodeModelEffectCatalogue({
+    ...testCatalogue(), custom_kinds: [], painted: null, palette: null, layered: null, music: null,
+  });
+  expect(model.customEffectCategoryAvailable("single-layer")).toBe(false);
+  expect(buildCustomEffectEntries(model.customEffectListContext, "single-layer")).toEqual([]);
 });
 
 test("painted light addressing uses the catalogue's painted count", () => {

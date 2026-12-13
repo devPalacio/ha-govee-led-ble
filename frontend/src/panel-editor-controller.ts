@@ -93,6 +93,15 @@ export class PanelEditorController {
     }
     const catalogue = this.model.modelCatalogue;
     if (!catalogue) return;
+    if (entry.kind === "sized_palette") {
+      if (!this.model.customEffectKindAvailable("sized_palette") || !catalogue.sized_palette?.variants.some(
+        option => option.family === entry.family && option.variant === entry.variant,
+      )) return;
+      this.openEditableDraft(entry.label,
+        blankCustomEffect("sized_palette", catalogue, entry.family, entry.variant),
+        entry.key, { section: "custom", category: "single-layer" });
+      return;
+    }
     if (entry.kind === "paint") {
       this.openEditableDraft("Paint", blankCustomEffect(
         "painted", catalogue, this.model.paintedSegmentCount), entry.key,

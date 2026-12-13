@@ -209,6 +209,86 @@ for (const variant of [0, 1]) {
   });
 }
 
+test("Studio can create either palette format when a device advertises both", async ({ page }) => {
+  await page.evaluate(async () => {
+    localStorage.setItem("ha_govee_led_ble/effect_studio/live_apply", "false");
+    const modulePath = "/src/panel.ts";
+    const { GoveeLedEffectStudio } = await import(modulePath);
+    const contracts = (window as unknown as { studioContracts: typeof testContracts }).studioContracts;
+    const source = contracts.responses.devices[0];
+    const mixed = {
+      ...source, display_name: "Mixed lamp", effect_categories: ["effects"], catalogue: {
+        ...source.catalogue, painted: null, layered: null, video: null, custom_kinds: ["palette", "sized_palette"],
+        sized_palette: {
+          variants: [
+            { family: 7, variant: 0, label: "Blend", palette_min: 1, directions: [] },
+            { family: 7, variant: 4, label: "Sweep", palette_min: 2, directions: [13, 14] },
+          ],
+          palette_max: 8, speed_min: 1, speed_max: 100, default_speed: 50,
+        },
+      },
+    };
+    const regular = {
+      ...mixed, config_entry_id: "entry-regular", display_name: "Regular lamp", light_entity_id: "light.regular",
+      catalogue: { ...mixed.catalogue, custom_kinds: ["palette"], sized_palette: undefined },
+    };
+    const devices = [mixed, regular];
+    const userState = {
+      owner_id: "test-owner", recent_colours: [], selected_config_entry_id: mixed.config_entry_id,
+      navigation: { section: "custom", custom_category: "single-layer", auto_save: false },
+    };
+    const panel = new GoveeLedEffectStudio();
+    panel.hass = {
+      user: { is_admin: true },
+      async callWS<T>(message: Record<string, unknown>): Promise<T> {
+        const type = String(message.type).replace("ha_govee_led_ble/editor/", "");
+        if (type === "library/create") {
+          const item = {
+            ...contracts.responses.library_item, name: message.name, content: structuredClone(message.content),
+          };
+          panel.dataset.saved = JSON.stringify(item.content);
+          return { item, library: { generation: 1, items: [] } } as T;
+        }
+        const responses: Record<string, unknown> = {
+          devices: { integration_version: contracts.integration_version, devices },
+          device: { device: devices.find(device => device.config_entry_id === message.config_entry_id) },
+          "library/list": { generation: 0, items: [] },
+          "user_state/get": { user_state: userState }, "user_state/update": { user_state: userState },
+          "preview/cancel": { cancelled: true, devices: [] },
+          validate: { compatibility: { state: "compatible", reasons: [], version: 1 } },
+        };
+        if (!(type in responses)) throw new Error(`Unexpected WebSocket call: ${type}`);
+        return structuredClone(responses[type]) as T;
+      },
+      async callService() { throw new Error("Saving must not control a light"); },
+      connection: { async subscribeMessage() { return () => undefined; } },
+    } as HomeAssistant;
+    document.body.replaceChildren(panel);
+  });
+  const panel = page.locator("ha-govee-led-ble-editor");
+  await panel.getByRole("button", { name: "New", exact: true }).click();
+  await panel.getByRole("textbox", { name: "Effect name" }).fill("My regular palette");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel).toHaveAttribute("data-saved", /"kind":"palette"/);
+
+  await panel.getByRole("button", { name: "Blend", exact: true }).click();
+  await expect(panel.getByRole("combobox", { name: "Direction", exact: true })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Sweep", exact: true }).click();
+  const direction = panel.getByRole("combobox", { name: "Direction", exact: true });
+  await expect(direction).toHaveValue("13");
+  await direction.selectOption("14");
+  await panel.getByRole("textbox", { name: "Effect name" }).fill("My sized palette");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(panel).toHaveAttribute("data-saved", /"kind":"sized_palette"/);
+  expect(JSON.parse((await panel.getAttribute("data-saved"))!)).toMatchObject({ family: 7, variant: 4, direction: 14 });
+
+  await panel.getByRole("combobox", { name: "Light", exact: true }).selectOption("entry-regular");
+  await expect(panel.getByRole("combobox", { name: "Light", exact: true })).toHaveValue("entry-regular");
+  await expect(panel.getByRole("button", { name: "New", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Sweep", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Blend", exact: true })).toHaveCount(0);
+});
+
 async function mountFeedbackPanel(page: Page, model = "TEST-FEEDBACK", showFeedback = true): Promise<void> {
   await page.evaluate(async ({ model, showFeedback }) => {
     const modulePath = "/src/panel.ts";

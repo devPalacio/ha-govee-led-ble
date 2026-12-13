@@ -57,13 +57,30 @@ export interface DeviceCatalogue {
   palette: PaletteCatalogue | null;
   layered: LayeredCatalogue | null;
   accumulation?: { id: string; label: string }[];
+  sized_palette?: SizedPaletteCatalogue;
   music: MusicCatalogue | null;
   video: VideoCatalogue | null;
 }
 
 export type ModelEffectCatalogue = DeviceCatalogue;
 export type CustomEffectKind =
-  "static_rgb" | "painted" | "palette" | "palette_combined" | "layered" | "native_diy" | "native_paint" | "accumulation";
+  "static_rgb" | "painted" | "palette" | "palette_combined" | "layered" | "native_diy" | "native_paint" | "accumulation" | "sized_palette";
+
+export interface SizedPaletteVariant {
+  family: number;
+  variant: number;
+  label: string;
+  palette_min: number;
+  directions: (13 | 14)[];
+}
+
+export interface SizedPaletteCatalogue {
+  variants: SizedPaletteVariant[];
+  palette_max: number;
+  speed_min: number;
+  speed_max: number;
+  default_speed: number;
+}
 
 export interface PaintedCatalogue {
   count: number;
@@ -149,7 +166,15 @@ export interface AccumulationContent {
   palette: RGB[];
   preset_id?: number;
 }
-export type CustomEffectContent = PaintedContent | PaletteContent | PaletteCombinedContent | LayeredContent | AccumulationContent;
+export interface SizedPaletteContent {
+  kind: "sized_palette";
+  family: number;
+  variant: number;
+  speed: number;
+  palette: RGB[];
+  direction?: 13 | 14;
+}
+export type CustomEffectContent = PaintedContent | PaletteContent | PaletteCombinedContent | LayeredContent | AccumulationContent | SizedPaletteContent;
 
 export interface Area { start_tenths: number; width_tenths: number }
 export interface Selection { type: number; param_1: number; param_2: number }

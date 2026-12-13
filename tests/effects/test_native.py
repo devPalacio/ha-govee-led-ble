@@ -25,11 +25,21 @@ from custom_components.ha_govee_led_ble.models.vocab import (
 from custom_components.ha_govee_led_ble.protocol.frame import parse, schema_root
 from custom_components.ha_govee_led_ble.protocol.transport import a4_uploads, uploads
 from custom_components.ha_govee_led_ble.protocol.writers import native_bodies
+from custom_components.ha_govee_led_ble.runtime import status
 from custom_components.ha_govee_led_ble.runtime.intents import NativeEffect, Scene, frames
 from custom_components.ha_govee_led_ble.studio import projection
-from tests.lamps import ACCUMULATION, NATIVE
+from tests.fake_lamp import frame
+from tests.lamps import ACCUMULATION, HRGBIC, NATIVE, SIZED_PALETTE
 
 RED = [255, 0, 0]
+SIZED: dict[str, Any] = {
+    "kind": "sized_palette",
+    "family": 7,
+    "variant": 4,
+    "speed": 50,
+    "palette": [RED, [0, 0, 255]],
+    "direction": 14,
+}
 DIY: dict[str, Any] = {
     "kind": "native_diy",
     "family": 1,
@@ -120,6 +130,53 @@ def test_accumulation_editor_boundaries_round_trip(speed, direction, count) -> N
     assert isinstance(intent, NativeEffect)
     body = intent.body
     assert native_bodies.decode(native_bodies.encode(body), body_type=native_bodies.AccumulationBody) == body
+
+
+@pytest.mark.parametrize(("variant", "expected"), [(0, "0600003201ff0000"), (4, "0a00040e3202ff00000000ff")])
+def test_sized_palette_authoring_round_trips_via_the_existing_native_route(variant, expected) -> None:
+    content = SIZED.copy()
+    if not variant:
+        content.update(variant=0, palette=[RED])
+        del content["direction"]
+    compiled = compiler.compile_content(SIZED_PALETTE, content)
+    assert isinstance(compiled.intent, NativeEffect)
+    assert native.content(compiled.intent.body, 7) == content
+    sent = frames(SIZED_PALETTE, compiled.intent)
+    assert sent[-1] == frame(0x33, 5, 0x0A, 0xFE, 0)
+    assert next(uploads(sent))[1].startswith(bytes.fromhex(f"010258{expected}"))
+    assert status.reply_keys(SIZED_PALETTE, sent) == [None, ("ack", 0xA3, 0x58), ("ack", 0x33, 5)]
+    assert status.decode(SIZED_PALETTE, frame(0xA3, 0x58, 0xA5, 0)) == status.Ack(("ack", 0xA3, 0x58), True)
+    assert status.decode(SIZED_PALETTE, frame(0xA3, 0x58, 0, 1)) == status.Ack(("ack", 0xA3, 0x58), False)
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"variant": 2},
+        {"variant": 0},
+        {"direction": 12},
+        {"direction": None},
+        {"speed": 101},
+        {"speed": 0},
+        {"palette": [RED]},
+        {"palette": [RED] * 9},
+        {"opaque": "00"},
+        {"template": {}},
+    ],
+)
+def test_sized_palette_authoring_rejects_unadvertised_content(invalid) -> None:
+    with pytest.raises(EffectError):
+        compiler.compile_content(SIZED_PALETTE, SIZED | invalid)
+
+
+def test_sized_palette_does_not_follow_another_family_with_the_same_subtype() -> None:
+    with pytest.raises(EffectError):
+        compiler.compile_content(ACCUMULATION, SIZED | {"family": 3})
+    intent = NativeEffect(native_bodies.AccumulationBody(50, 1, False, ((1, 2, 3),)), 254, 7)
+    mixed = replace(SIZED_PALETTE, effects={**SIZED_PALETTE.effects, **ACCUMULATION.effects})
+    with pytest.raises(ValueError, match="does not match its family"):
+        frames(mixed, intent)
+    assert "sized_palette" not in projection.catalogue(HRGBIC)
 
 
 @pytest.mark.parametrize(

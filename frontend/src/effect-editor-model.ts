@@ -19,6 +19,8 @@ import type {
   MusicProfileContent,
   PaintedContent,
   RGB,
+  SizedPaletteContent,
+  SizedPaletteVariant,
   StaticRgbContent,
   VideoProfileContent,
 } from "./types";
@@ -72,6 +74,16 @@ export function blankCustomEffect(
   variant?: number,
 ): CustomEffectContent {
   if (kind === "accumulation") throw new Error("Choose an accumulation template.");
+  if (kind === "sized_palette") {
+    const sized = catalogue.sized_palette;
+    const selected = familyOrSegmentCount === undefined && variant === undefined ? sized?.variants[0] :
+      sized?.variants.find(option => option.family === familyOrSegmentCount && option.variant === variant);
+    if (!sized || !selected) throw new Error("The device catalogue has no sized palette variants.");
+    return selectSizedPaletteVariant({
+      kind, family: selected.family, variant: selected.variant, speed: sized.default_speed,
+      palette: defaultPalette(catalogue),
+    }, selected, sized.palette_max);
+  }
   if (kind === "painted") {
     const segmentCount = familyOrSegmentCount ?? PAINTED_SEGMENT_COUNT;
     const painted = catalogue.painted;
@@ -105,6 +117,20 @@ export function blankCustomEffect(
   return kind === "palette_combined"
     ? { kind, effects: [pair], speed, palette: colours }
     : { kind, ...pair, speed, palette: colours };
+}
+
+export function selectSizedPaletteVariant(
+  content: SizedPaletteContent, variant: SizedPaletteVariant, paletteMax: number,
+): SizedPaletteContent {
+  const palette = clonePalette(content.palette.slice(0, paletteMax));
+  const defaults = defaultPalette();
+  while (palette.length < variant.palette_min) palette.push(cloneRgb(defaults[palette.length % defaults.length]));
+  const { direction, ...body } = content;
+  const nextDirection = direction !== undefined && variant.directions.includes(direction) ? direction : variant.directions[0];
+  return {
+    ...body, family: variant.family, variant: variant.variant, palette,
+    ...(nextDirection === undefined ? {} : { direction: nextDirection }),
+  };
 }
 
 export function defaultPalette(catalogue?: ModelEffectCatalogue): RGB[] {
@@ -147,8 +173,9 @@ export function cloneCustomEffect(content: CustomEffectContent): CustomEffectCon
       segments: content.segments.map(colour => colour ? cloneRgb(colour) : null),
     };
   }
-  if (content.kind === "palette") return { ...content, palette: clonePalette(content.palette) };
-  if (content.kind === "accumulation") return { ...content, palette: clonePalette(content.palette) };
+  if (content.kind === "palette" || content.kind === "accumulation" || content.kind === "sized_palette") {
+    return { ...content, palette: clonePalette(content.palette) };
+  }
   if (content.kind === "palette_combined") {
     return { ...content, effects: content.effects.map(effect => ({ ...effect })), palette: clonePalette(content.palette) };
   }
@@ -157,7 +184,7 @@ export function cloneCustomEffect(content: CustomEffectContent): CustomEffectCon
 
 export function cloneEditableEffect(content: EditableEffectContent): EditableEffectContent {
   if (content.kind === "static_rgb") return { ...content, segments: content.segments.map(colour => colour ? cloneRgb(colour) : null) };
-  if (content.kind === "painted" || content.kind === "palette" || content.kind === "palette_combined" || content.kind === "layered" || content.kind === "accumulation") {
+  if (isCustomEffectContent(content)) {
     return cloneCustomEffect(content);
   }
   if (content.kind === "scene_layered") return cloneLayeredSceneContent(content);
@@ -180,12 +207,12 @@ export function updateAdvancedEditorContent(
 
 export function isCustomEffectContent(content: unknown): content is CustomEffectContent {
   return typeof content === "object" && content !== null && "kind" in content &&
-    ["painted", "palette", "palette_combined", "layered", "accumulation"].includes(String(content.kind));
+    ["painted", "palette", "palette_combined", "layered", "accumulation", "sized_palette"].includes(String(content.kind));
 }
 
 export function isEditableEffectContent(content: unknown): content is EditableEffectContent {
-  return typeof content === "object" && content !== null && "kind" in content &&
-    ["static_rgb", "painted", "palette", "palette_combined", "layered", "accumulation", "music", "video", "scene_layered"].includes(String(content.kind));
+  return isCustomEffectContent(content) || (typeof content === "object" && content !== null && "kind" in content &&
+    ["static_rgb", "music", "video", "scene_layered"].includes(String(content.kind)));
 }
 
 export function isAdvancedEditableContent(content: EffectContent): content is LayeredContent | LayeredSceneContent {
@@ -218,6 +245,7 @@ export function customKindLabel(kind: unknown): string {
     palette_combined: "Multi",
     layered: "Advanced",
     accumulation: "Accumulation",
+    sized_palette: "Palette",
     scene_layered: "Scene",
     music: "Music",
     video: "Video",
@@ -226,7 +254,7 @@ export function customKindLabel(kind: unknown): string {
 
 export function customEffectCategoryForKind(kind: unknown): CustomEffectCategory {
   if (kind === "static_rgb") return "static";
-  if (kind === "painted" || kind === "palette" || kind === "accumulation") return "single-layer";
+  if (kind === "painted" || kind === "palette" || kind === "accumulation" || kind === "sized_palette") return "single-layer";
   if (kind === "palette_combined") return "multi-layer";
   if (kind === "music") return "music";
   if (kind === "layered" || kind === "scene_layered") return "advanced";
@@ -234,7 +262,7 @@ export function customEffectCategoryForKind(kind: unknown): CustomEffectCategory
 }
 
 export function isMyEffectKind(kind: string): boolean {
-  return ["static_rgb", "painted", "palette", "palette_combined", "layered", "accumulation", "music"].includes(kind);
+  return ["static_rgb", "painted", "palette", "palette_combined", "layered", "accumulation", "sized_palette", "music"].includes(kind);
 }
 
 export function customEffectCategoryForItem(item: LibraryItem | LibrarySummary): Exclude<CustomEffectCategory, "all" | "my-effects"> {
