@@ -478,7 +478,7 @@ export interface SceneSummary {
   display_name: string;
   selector_only: boolean;
   parameter_kind: SceneParameterKind;
-  speed: { option_count: number; default_index: number } | null;
+  speed: ({ option_count: number } | { minimum: number; maximum: number }) & { default_index: number } | null;
 }
 export interface SceneCatalogue {
   enabled: boolean;

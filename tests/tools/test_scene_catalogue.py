@@ -19,6 +19,23 @@ from tools.scene_catalogue.__main__ import run
 SKU = "H0001"
 
 
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({"speedType": 2, "speed": {"range": [1, 100], "speeds": [[50, 0], [70, 1], [70, 2]]}}, 70),
+        ({"speedType": 2, "speed": {"range": [1, 100], "speeds": [[80, 1], [60, 1], [70, 2]]}}, 60),
+        ({"speedType": 2, "speed": {"range": [1, 100], "speeds": [[80, 1], [0, 1], [70, 2]]}}, 70),
+        ({"speeds": [{"speeds": [], "defIndex": 0}]}, None),
+    ],
+)
+def test_matrix_catalogue_speed(config, expected) -> None:
+    raw = _raw()
+    entry = raw["data"]["categories"][0]["scenes"][0]["lightEffects"][0]
+    entry.update(sceneType=5, diyEffectCode=[693], speedInfo={"supSpeed": True, "config": json.dumps(config)})
+    speed = build_catalogue(raw, SKU)["effects"][0].get("speed")
+    assert speed == (None if expected is None else {"minimum": 1, "maximum": 100, "default": expected})
+
+
 def _layered_param() -> str:
     layer = Layer(
         0,

@@ -128,6 +128,19 @@ function harness(api: EffectStudioApi) {
 }
 
 describe("SceneBrowserWorkflow", () => {
+  test("ranged scene preview leaves layer speeds alone until the slider is edited", async () => {
+    const scene = { ...firstScene, speed: { minimum: 1, maximum: 100, default_index: 70 } };
+    const api = {
+      sceneCatalogue: vi.fn().mockResolvedValue({ ...catalogue, scenes: [scene] }),
+      sceneDetail: vi.fn().mockResolvedValue(detail(scene)),
+    } as unknown as EffectStudioApi;
+    const { workflow } = harness(api);
+    await workflow.loadCatalogue();
+    await workflow.selectBuiltin(scene);
+    expect(workflow.previewRequest(true, true)).toMatchObject({ kind: "scene", speedIndex: null });
+    workflow.setSpeedIndex(40);
+    expect(workflow.previewRequest(true, true)).toMatchObject({ kind: "scene", speedIndex: 40 });
+  });
   test.each(["native_diy", "native_paint"] as const)(
     "Save As preserves %s scene content",
     async (kind) => {

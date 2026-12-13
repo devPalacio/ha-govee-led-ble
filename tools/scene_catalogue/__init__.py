@@ -52,6 +52,20 @@ def _native_speed(config: dict[str, Any], label: str) -> dict[str, Any]:
     return {"default_index": default, "layer_speeds": [[int(value) for value in row] for row in rows]}
 
 
+def _matrix_speed(config: dict[str, Any], label: str) -> dict[str, Any] | None:
+    if config.get("speedType") != 2:
+        return None  # option rows alone are not a matrix speed control
+    settings = config["speed"]
+    low, high = settings["range"]
+    roles = {role: value for value, role in settings["speeds"]}
+    default = roles.get(1, 0)
+    if default <= 0:
+        default = roles.get(2)
+    if not all(type(n) is int for n in (low, high, default)) or not 0 <= low <= default <= high <= 255:
+        raise ValueError(f"{label}: invalid matrix speed range or default")
+    return {"minimum": low, "maximum": high, "default": default}
+
+
 def _layered_speed(config: list[dict[str, Any]], param: str, label: str) -> dict[str, Any] | None:
     entries = [entry for entry in config if any(entry.get(key) for key, _ in (*_PAGE_FIELDS, ("bright", "")))]
     if not entries:
@@ -95,6 +109,8 @@ def _speed(effect: dict[str, Any], scene_type: int, label: str) -> dict[str, Any
         return None
     config = json.loads(effect["speedInfo"].get("config") or "[]")
     if scene_type == SceneType.NATIVE and isinstance(config, dict):
+        if effect.get("diyEffectCode") == [693]:
+            return _matrix_speed(config, label)
         return _native_speed(config, label)
     if scene_type == SceneType.LAYERED and isinstance(config, list):
         return _layered_speed(config, str(effect["scenceParam"]), label)

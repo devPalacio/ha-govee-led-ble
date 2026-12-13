@@ -989,7 +989,7 @@ def _scene(m: Model, key: str, speed_option: int | None = None, body: bytes | No
         raise ValueError(f"{m.sku} scene {key!r} needs a scene format this lamp lacks")
     upload: list[bytes] = []
     param = b"" if m.scenes.by_selector(scene) else (body or scene.param)
-    if speed_option is not None and not 0 <= speed_option < scene.speed_options:
+    if speed_option is not None and not scene.accepts_speed(speed_option):
         raise ValueError(f"{m.sku} scene {key!r} has no speed option {speed_option}")
     speed = scene.speed_default if speed_option is None else speed_option
     if param and scene.scene_type is SceneType.LAYERED:
@@ -999,7 +999,9 @@ def _scene(m: Model, key: str, speed_option: int | None = None, body: bytes | No
         family = m.native_families.get(scene.native_family) if scene.native_family is not None else None
         if family is None or family.body is EffectKind.SIZED_PALETTE:
             raise ValueError("native scene has no family route on this identity")
-        if scene.native_speeds and speed is not None:
+        if scene.speed_range is not None and speed_option is not None:
+            param = native_bodies.matrix_speed(param, speed_option)
+        elif scene.native_speeds and speed is not None:
             param = native_bodies.layer_speeds(param, scene.native_speeds[speed])
         upload = _native_upload(family, param)
     elif param and scene.scene_type is SceneType.PALETTE:

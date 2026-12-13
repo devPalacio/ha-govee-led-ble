@@ -437,8 +437,8 @@ def _scene(model: Model, content: Mapping[str, Any], *, editable: bool) -> inten
     if found is None or not model.scenes.accepts(found[1]):
         raise EffectError("the saved scene is not in this lamp's catalogue")
     speed = content.get("speed_index")
-    if speed is not None and (not isinstance(speed, int) or isinstance(speed, bool)):
-        raise EffectError("a scene speed index must be an integer")
+    if speed is not None and (not isinstance(speed, int) or not found[1].accepts_speed(speed)):
+        raise EffectError("scene speed index is outside its catalogue range")
     return intents.Scene(found[0], speed, scenes.encode(model, content, found[1]) if editable else None)
 
 

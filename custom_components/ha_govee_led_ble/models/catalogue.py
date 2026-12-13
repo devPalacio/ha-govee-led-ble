@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from .vocab import Model
 
 MODELS_DIR = Path(__file__).parent
+_BYTE_MAX = 0xFF
 
 
 class SceneType(IntEnum):
@@ -41,6 +42,11 @@ class Scene:
     speed_default: int | None = None
     speed_pages: tuple[SpeedPage, ...] = ()
     native_speeds: tuple[tuple[int, ...], ...] = ()
+    speed_range: tuple[int, int] | None = None
+
+    def accepts_speed(self, value: object) -> bool:
+        low, high = self.speed_range or (0, self.speed_options - 1)
+        return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
 
     @property
     def speed_options(self) -> int:
@@ -107,6 +113,14 @@ def scenes(catalogue: str) -> dict[str, Scene]:
         if key in out:
             raise ValueError(f"duplicate scene name {key!r} in {catalogue}")
         speed = effect.get("speed")
+        ranged = speed is not None and set(speed) == {"minimum", "maximum", "default"}
+        if ranged and (
+            effect.get("diy_effect_codes") != [693]
+            or effect["scene_type"] != SceneType.NATIVE
+            or not all(type(n) is int for n in speed.values())
+            or not 0 <= speed["minimum"] <= speed["default"] <= speed["maximum"] <= _BYTE_MAX
+        ):
+            raise ValueError("invalid matrix speed metadata")
         out[key] = Scene(
             label=name,
             code=effect["code"],
@@ -115,8 +129,9 @@ def scenes(catalogue: str) -> dict[str, Scene]:
             scene_format=effect.get("command_version", 0),
             native_family=effect["diy_effect_codes"][0] if len(effect.get("diy_effect_codes", ())) == 1 else None,
             template=(effect["scene_id"], effect["effect_id"]),
-            speed_default=None if speed is None else speed["default_index"],
-            speed_pages=() if speed is None else _pages(speed),
+            speed_default=None if speed is None else speed["default" if ranged else "default_index"],
+            speed_pages=() if speed is None or ranged else _pages(speed),
+            speed_range=(speed["minimum"], speed["maximum"]) if ranged else None,
             native_speeds=() if speed is None else tuple(tuple(row) for row in speed.get("layer_speeds", ())),
         )
     return out

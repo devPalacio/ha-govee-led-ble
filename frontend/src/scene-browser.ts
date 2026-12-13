@@ -6,6 +6,7 @@ import { effectOriginDescription } from "./effect-editor-model";
 import type { SegmentedControlChange } from "./segmented-control";
 import "./palette-editor";
 import "./segmented-control";
+import "./slider-control";
 import {
   nativeSceneActions,
   sceneBrowserCategories,
@@ -599,11 +600,24 @@ export class GoveeSceneBrowser extends LitElement {
               ></govee-palette-editor>
             `
           : nothing}
-        ${speed && speedIndex === undefined
+        ${speed && "option_count" in speed && speedIndex === undefined
           ? html`<p>Layer speeds are customised.</p>`
           : nothing}
         <div class="parameter-list">
-          ${speed
+          ${speed && "minimum" in speed
+            ? html`<govee-slider-control
+                label="Speed"
+                .value=${speedIndex ?? speed.default_index}
+                .valueText=${String(speedIndex ?? speed.default_index)}
+                .minimum=${speed.minimum}
+                .maximum=${speed.maximum}
+                .disabled=${!this.canControl || this.viewState.saving}
+                @value-changed=${(event: CustomEvent<{ value: number }>) => {
+                  this.workflow.setSpeedIndex(event.detail.value);
+                  this.sceneParameterChanged();
+                }}
+              ></govee-slider-control>`
+            : speed
             ? html`
                 <govee-segmented-control
                   .label=${"Speed"}

@@ -149,9 +149,7 @@ class Defaults:
         if content.get("template") != {"scene_id": scene_id, "effect_id": effect_id}:
             raise EffectError("scene content is not for this catalogue entry")
         speed = content.get("speed_index")
-        if speed is not None and (
-            not isinstance(speed, int) or isinstance(speed, bool) or not 0 <= speed < scene.speed_options
-        ):
+        if speed is not None and not scene.accepts_speed(speed):
             raise EffectError("scene speed index is outside its catalogue range")
         intent = compile_content(model, content).intent
         for step in intents.steps(model, intent, lambda _key: None):
@@ -164,8 +162,7 @@ class Defaults:
             raise EffectError("scene content did not compile as a scene")
         if check is not None:
             check(intent)
-        canonical_speed = scene.speed_default if speed is None else speed
-        if body == scene.param and canonical_speed == scene.speed_default:
+        if body == scene.param and (speed is None or (scene.speed_range is None and speed == scene.speed_default)):
             await self.reset_scene(entry_id, scene_id, effect_id)
             return False
         record = {
@@ -197,13 +194,7 @@ class Defaults:
         speed = requested_speed
         if speed is None:
             saved_speed = record.get("speed_index")
-            speed = (
-                saved_speed
-                if isinstance(saved_speed, int)
-                and not isinstance(saved_speed, bool)
-                and saved_speed in range(scene.speed_options)
-                else None
-            )
+            speed = saved_speed if scene.accepts_speed(saved_speed) else None
         return Scene(key, speed, bytes.fromhex(record["canonical_body"]))
 
     async def reset_scene(self, entry_id: str, scene_id: int, effect_id: int) -> None:

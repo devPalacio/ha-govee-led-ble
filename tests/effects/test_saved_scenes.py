@@ -1,9 +1,11 @@
 """Built-in scenes saved in Effect Studio by an earlier release run as the scene itself, at their saved speed."""
 
+import base64
 from dataclasses import replace
 
 import pytest
 
+from custom_components.ha_govee_led_ble.defaults import Defaults
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import EffectError
 from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content, scene_layer_content
@@ -53,6 +55,49 @@ def _saved(scene_id: int, effect_id: int, speed: int | None = None) -> dict[str,
         "template": {"scene_id": scene_id, "effect_id": effect_id},
         "speed_index": speed,
     }
+
+
+async def test_matrix_scene_speed_is_an_optional_uniform_edit(hass, monkeypatch) -> None:
+    # Sunset Glow's catalogue body: the first layer runs at 50, not the slider default of 70.
+    body = base64.b64decode(
+        "QQEBAWQAA68AA6EABxj7VgcAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcP/38AGBkaYmNkZWZsbW50dXZ3EP+3ABscHR4f"
+        "ICEiIyQlJicoMDEn/588KSorLC0yMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTAv+VBS4vE/+GAFRVVldYWVpb"
+        "XF1eX2BhZ2hpamsR/wAAb3BxcnN4eXp7fH1+f4CBgoMyZAQAAv//AAAAADsAAy0AAhj7VgdISUpLTE1OT1BRUlNUVVZXWFla"
+        "W1xdXl8M/wAAYGFiY2RlZmdoaWprRmQBAAH//wAAAABHAAM5AAIY//8ADA0ODxAREhMUFRYXGBkaGxwdHh8gISIjGP9/ACQl"
+        "JicoKSorLC0uLzAxMjM0NTY3ODk6O0ZkAgAB//8AAAAA"
+    )
+    ids = (11273, 18596)
+    scene = CatalogueScene(
+        "Sunset Glow",
+        8480,
+        SceneType.NATIVE,
+        body,
+        native_family=693,
+        template=ids,
+        speed_default=70,
+        speed_range=(1, 100),
+    )
+    model = replace(LISTED_CEILING_MODEL, sku="HMATRIXSCENE", native_families={693: CEILING_MODEL.native_families[1]})
+    key = "sunset glow"
+    monkeypatch.setattr("custom_components.ha_govee_led_ble.models.vocab.scenes", lambda _: {key: scene})
+    content = catalogue_content(model, scene)
+    assert content == _saved(*ids)
+    defaults = Defaults(hass)
+    await defaults.load()
+    for speed in (None, 40, 1, 100, 70):
+        edited = {**content, "speed_index": speed}
+        sent = frames(model, compile_content(model, edited).intent)
+        [(_, envelope)] = uploads(sent)
+        expected = bytearray(body)
+        if speed is not None:
+            for offset in (173, 234, 307):
+                expected[offset] = speed
+        assert envelope[3 : 3 + len(body)] == expected
+        assert await defaults.set_scene("lamp", model, *ids, edited, "now") == (speed is not None)
+        assert frames(model, defaults.saved_scene("lamp", key, scene) or Scene(key)) == sent
+    for rejected in (0, 101, True, 40.5):
+        with pytest.raises(EffectError, match="speed index"):
+            compile_content(model, {**content, "speed_index": rejected})
 
 
 def test_preset_and_scene_layers_share_one_content_shape() -> None:
