@@ -31,6 +31,8 @@ enums:
     0x06: white_balance_position
     0x0a: blank_screen
     0x0b: black_border
+    0x12: calibrate_white_balance
+    0x13: white_balance_calibrated
   blank_screen_detection:
     0x01: low_brightness
     0x02: same_tone
@@ -88,16 +90,23 @@ types:
       - id: len
         type: u1
       - id: payload
-        size: 'setting == display_setting_id::black_border or setting == display_setting_id::white_balance_position ? 1 : len'
+        size: 'setting == display_setting_id::white_balance_calibrated or setting == display_setting_id::black_border or setting == display_setting_id::white_balance_position ? 1 : len'
         type:
           switch-on: setting
           cases:
+            'display_setting_id::white_balance_calibrated': calibration_state
             'display_setting_id::white_balance': white_balance_state
             'display_setting_id::white_balance_position': white_balance_position_state
             'display_setting_id::blank_screen': blank_screen
             'display_setting_id::black_border': black_border
       - id: unknown_tail
         size-eos: true
+  calibration_state:
+    seq:
+      - id: calibrated
+        type: u1
+        valid:
+          max: 1
   white_balance_state:
     doc: The gains a reset restores, then the gains in use.
     seq:

@@ -54,6 +54,7 @@ _QUERY_SEND_RETRIES = 2
 _QUERY_SEND_RETRY_DELAY = 0.03
 # More unanswered queries in a row than this end the link.
 MISSES_BEFORE_DROP = 10
+_CALIBRATION_COMPLETION_TIMEOUT = 30.0
 _UPLOADS = (
     A3_PREFIX,
     A1_PREFIX,
@@ -67,6 +68,10 @@ class RejectedError(Exception):
 
 class UnansweredError(TimeoutError):
     """The lamp left too many queries in a row unanswered, so the link was ended."""
+
+
+class CalibrationUncertainError(UnansweredError):
+    """The calibration may have started, but completion was not observed."""
 
 
 class Commands:
@@ -577,6 +582,9 @@ class Commands:
         generations: dict[FieldKey, int],
         values: Mapping[FieldKey, object],
     ) -> bool:
+        if isinstance(intent, intents.CalibrateWhiteBalance):
+            await self._calibrate_white_balance(m, frames)
+            return True
         ack_each = isinstance(intent, intents.SetLightCount)
         combined = isinstance(intent, intents.PartPower) and m.commands.writers.part_mask is not None
         if combined:
@@ -627,6 +635,26 @@ class Commands:
         if ack_each and not confirmed and self.link.connected:
             await self._cancel_light_count(m)
         return confirmed
+
+    async def _calibrate_white_balance(self, model: Model, frames: list[bytes]) -> None:
+        key = status.CALIBRATION_COMPLETE
+        completed = self._waiters[key] = asyncio.get_running_loop().create_future()
+        try:
+            (ack,) = await self._send(frames, model.pacing.reply)
+            if isinstance(ack, Ack) and not ack.ok:
+                raise RejectedError("the lamp refused white balance calibration")
+            async with asyncio.timeout(_CALIBRATION_COMPLETION_TIMEOUT):
+                if await completed is not None:
+                    return
+            raise TimeoutError("subscription ended before calibration completed")
+        except (BleakError, TimeoutError) as err:
+            await self.link.release()
+            raise CalibrationUncertainError("white balance calibration completion is unknown") from err
+        except asyncio.CancelledError:
+            await self.link.release()
+            raise
+        finally:
+            self._waiters.pop(key, None)
 
     def _delivered(
         self, intent: Intent, values: Mapping[FieldKey, object], expected: Mapping[FieldKey, object]

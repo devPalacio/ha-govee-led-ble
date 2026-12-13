@@ -265,6 +265,7 @@ class Read(StrEnum):
     POWER_ON_BEHAVIOUR = "power_on_behaviour"
     STRIP_DIRECTION = "strip_direction"
     CAMERA_POSITION = "camera_position"
+    WHITE_BALANCE_CALIBRATED = "white_balance_calibrated"
     CAMERA_STATUS = "camera_status"
     GRADUAL = "gradual"
     CURRENT_LIMIT = "current_limit"
@@ -357,6 +358,7 @@ class Control(StrEnum):
     CURRENT_LIMIT = "current_limit"
     STRIP_DIRECTION = "strip_direction"
     CAMERA_POSITION = "camera_position"
+    WHITE_BALANCE_CALIBRATED = "white_balance_calibrated"
     GRADIENT = "gradient"
     CAMERA_STATUS = "camera_status"
     LIGHT_COUNT = "light_count"
@@ -442,6 +444,7 @@ CONTROL_SPECS: Mapping[Control, ControlSpec] = MappingProxyType(
             (("off", 0), ("on", 1)),
             enabled_default=False,
         ),
+        Control.WHITE_BALANCE_CALIBRATED: SensorSpec(Read.WHITE_BALANCE_CALIBRATED, ("calibrated", "not_calibrated")),
         Control.CAMERA_STATUS: SensorSpec(
             Read.CAMERA_STATUS,
             ("absent", "healthy", "incompatible", "unknown"),
@@ -466,7 +469,9 @@ DREAMVIEW_READS = (
     Read.DREAMVIEW_MEMBERS,
     Read.DREAMVIEW_BRIGHTNESS,
 )
-DISPLAY_SETTING_READS = frozenset({Read.WHITE_BALANCE, Read.BLANK_SCREEN, Read.BLACK_BORDER})
+DISPLAY_SETTING_READS = frozenset(
+    {Read.WHITE_BALANCE, Read.BLANK_SCREEN, Read.BLACK_BORDER, Read.WHITE_BALANCE_CALIBRATED}
+)
 VIDEO_SETTING_READS = {
     VideoSetting.WHITE_BALANCE: Read.WHITE_BALANCE,
     VideoSetting.RELATIVE_BRIGHTNESS: Read.RELATIVE_BRIGHTNESS,
@@ -797,6 +802,7 @@ class Model:
     # needs the family's body format among `effects`.
     native_families: Mapping[int, NativeFamily] = field(default_factory=dict)
     video: Video | None = None
+    calibrate_white_balance: bool = False
     controls: frozenset[Control] = frozenset()
     installation_diagrams: bool = False  # strip direction is an installation diagram rather than a rotation
     dreamview: DreamView | None = None  # DreamView sync-group leadership

@@ -7,7 +7,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, address_id
 from .coordinator import GoveeCoordinator
-from .runtime.commands import RejectedError
+from .runtime.commands import CalibrationUncertainError, RejectedError
 from .runtime.intents import Intent
 from .runtime.status import FieldKey
 
@@ -54,5 +54,7 @@ class GoveeEntity(CoordinatorEntity[GoveeCoordinator]):
                 await self.coordinator.submit(intent)
         except ValueError as err:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key=invalid) from err
+        except CalibrationUncertainError as err:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="calibration_uncertain") from err
         except (BleakError, TimeoutError, RejectedError) as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="device_command_failed") from err

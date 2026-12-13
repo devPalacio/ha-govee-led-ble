@@ -8,7 +8,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import GoveeConfigEntry
 from .coordinator import GoveeCoordinator
 from .entity import GoveeEntity
-from .models.vocab import CONTROL_SPECS, Control, SensorSpec, any_identity
+from .models.vocab import CONTROL_SPECS, Control, Read, SensorSpec, any_identity
 from .runtime.status import CAMERA_UNKNOWN
 
 PARALLEL_UPDATES = 0
@@ -43,7 +43,9 @@ class GoveeDiagnosticSensor(GoveeEntity, SensorEntity):
         return super().available and self._control in self.coordinator.resolved.controls
 
     @property
-    def native_value(self) -> str:
+    def native_value(self) -> str | None:
         """The last reply's status: a poll without one keeps it, as the hardware state has not changed."""
         observed = self.coordinator.device.state.field(self._read.value).observed
+        if self._read is Read.WHITE_BALANCE_CALIBRATED:
+            return ("calibrated" if observed else "not_calibrated") if isinstance(observed, bool) else None
         return observed if isinstance(observed, str) else CAMERA_UNKNOWN

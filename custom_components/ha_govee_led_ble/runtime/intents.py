@@ -157,6 +157,11 @@ VIDEO_MODE_FIELDS = tuple(f.name for f in fields(VideoSettings))
 
 
 @dataclass(frozen=True)
+class CalibrateWhiteBalance:
+    """Start one calibration, not a persistent white-balance setting."""
+
+
+@dataclass(frozen=True)
 class WhiteBalance:
     position: int  # from 1
 
@@ -333,6 +338,7 @@ type Intent = (
     | Scene
     | MusicIntent
     | VideoIntent
+    | CalibrateWhiteBalance
     | WhiteBalance
     | EdgeBrightness
     | BlankScreen
@@ -734,6 +740,10 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
             return [_kelvin(m, segments, kelvin)]
         case PartPower(key, on, mask):
             return [_part_power(m, key, on, mask)]
+        case CalibrateWhiteBalance():
+            if not m.calibrate_white_balance:
+                raise ValueError(f"{m.sku} with this identity does not support white balance calibration")
+            return [video_settings.calibrate_white_balance()]
         case SwapParts():
             return [_swap_parts(m)]
         case Query(read, group):

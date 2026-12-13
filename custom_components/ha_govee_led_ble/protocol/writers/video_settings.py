@@ -37,6 +37,14 @@ def _display_setting(setting: Any, payload_type: Any, size: int) -> tuple[Any, A
     return root, body.payload
 
 
+def calibrate_white_balance() -> bytes:
+    root, body = _frame(Video.CommandOp.display_setting, Video.DisplaySetting)
+    body.setting = Video.DisplaySettingId.calibrate_white_balance
+    body.len, body.payload = 0, b""
+    body.unknown_tail = bytes(_BODY_SIZE - _DISPLAY_SETTING_HEAD)
+    return serialize_frame(root)
+
+
 def white_balance(red: int, blue: int) -> bytes:
     root, payload = _display_setting(Video.DisplaySettingId.white_balance, Video.WhiteBalance, _WHITE_BALANCE_SIZE)
     payload.manual, payload.red, payload.blue = _MANUAL, red, blue

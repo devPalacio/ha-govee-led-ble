@@ -67,6 +67,7 @@ class When:
     protocol_ids: frozenset[ProtocolId] | None = None
     firmware_one_of: frozenset[str] | None = None
     hardware_one_of: frozenset[str] | None = None
+    wifi_firmware_below: str | None = None
     wifi_firmware_at_least: str | None = None
     wifi_hardware_at_least: str | None = None
     wifi_hardware_one_of: frozenset[str] | None = None
@@ -79,7 +80,7 @@ class When:
         return (
             (value.FIRMWARE, seen.firmware, self.firmware_at_least, None, self.firmware_one_of),
             (value.HARDWARE, seen.hardware, self.hardware_at_least, self.hardware_below, self.hardware_one_of),
-            (value.WIFI_FIRMWARE, seen.wifi_firmware, self.wifi_firmware_at_least, None, None),
+            (value.WIFI_FIRMWARE, seen.wifi_firmware, self.wifi_firmware_at_least, self.wifi_firmware_below, None),
             (value.WIFI_HARDWARE, seen.wifi_hardware, self.wifi_hardware_at_least, None, self.wifi_hardware_one_of),
         )
 
@@ -197,6 +198,7 @@ def any_identity(model: Model) -> Model:
     found = outcomes(model)
     return replace(
         model,
+        calibrate_white_balance=any(m.calibrate_white_balance for m in found),
         controls=frozenset().union(*(m.controls for m in found)),
         parts=tuple({part.key: part for m in found for part in m.parts}.values()),
     )

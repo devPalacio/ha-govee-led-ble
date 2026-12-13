@@ -61,6 +61,9 @@
     "kelvin_out_of_range": {
       "message": "Choose a colour temperature between {minimum} K and {maximum} K for this device."
     },
+    "calibration_uncertain": {
+      "message": "White balance calibration may have started, but completion was not reported. The command was not repeated."
+    },
     "device_command_failed": {
       "message": "The device command failed."
     },
@@ -405,7 +408,19 @@
         }
       }
     },
+    "button": {
+      "calibrate_white_balance": {
+        "name": "Calibrate white balance"
+      }
+    },
     "sensor": {
+      "white_balance_calibrated": {
+        "name": "White balance calibration",
+        "state": {
+          "calibrated": "Calibrated",
+          "not_calibrated": "Not calibrated"
+        }
+      },
       "camera_status": {
         "name": "Camera status",
         "state": {

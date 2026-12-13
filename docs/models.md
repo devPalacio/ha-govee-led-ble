@@ -139,6 +139,11 @@ and you extend it with what you learn. It stays outside the repository.
   Direct-command lamps keep their existing schema and dialect.
 - **Blank-screen timers:** select `Video.blank_screen_timer_choices` only where the reachable editor offers those
   delays. This limits explicit profile authoring, not observed values or restoration.
+- **White balance calibration:** `Model.calibrate_white_balance` exposes a one-shot configuration button.
+  A write acknowledgement is not completion; only the separate completion report finishes the request.
+  With no completion after 30 seconds, the result remains unknown and the action is not replayed.
+  Gate `Control.WHITE_BALANCE_CALIBRATED` separately for lamps that can report their calibration status.
+  An unanswered first diagnostic read is unknown, not a negative result.
 - **Black-border removal:** declare `VideoSetting.BLACK_BORDER` in `Video.registers` only where the reference
   exposes it, with any Wi-Fi-firmware gate as a separate rule. It uses the shared `a9/0b` boolean setting,
   independent of blank-screen detection. Studio profiles leave it unchanged when omitted; explicit choices

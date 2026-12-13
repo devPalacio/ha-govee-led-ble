@@ -47,6 +47,7 @@ from ..protocol.writers.standard_commands import music_selector as standard_musi
 type FieldKey = str | tuple[str, int]
 type ReplyKey = tuple[Any, ...]
 REPORT = "report"  # the first part of a ReplyKey for what the lamp sends unasked
+CALIBRATION_COMPLETE = (REPORT, "white_balance_complete")
 _SINGLE_MUSIC_SELECTOR = 0x03
 _VERSION_TRIM = "".join(map(chr, range(0x21)))
 _STYLED_WRITERS = {0x0E: WHOLE_MUSIC, 0x13: standard_music_selector}
@@ -107,6 +108,12 @@ def decode(
         return _decode_bulk(model, notify.body, bulk)
     body = notify.body
     if notify.header == REPORT_PREFIX:
+        if (
+            model.calibrate_white_balance
+            and getattr(body.report, "name", None) == "detail"
+            and getattr(body.body.kind, "name", None) == "white_balance_complete"
+        ):
+            return Reply(CALIBRATION_COMPLETE)
         return Reply((REPORT, int(body.report)), _report(model, body))
     if notify.header != QUERY_PREFIX:
         return Ack(
@@ -423,6 +430,8 @@ def _display_setting(model: Model, data: Any) -> dict[FieldKey, object]:
             if payload.position in model.video.white_balance_positions
             else None
         }
+    if name == Read.WHITE_BALANCE_CALIBRATED.value and Read.WHITE_BALANCE_CALIBRATED in model.reads:
+        return {name: bool(payload.calibrated)}
     if name == "black_border" and Read.BLACK_BORDER in model.reads:
         return {name: bool(payload.is_on)}
     if name == "blank_screen":

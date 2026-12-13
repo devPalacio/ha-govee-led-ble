@@ -29,6 +29,7 @@ enums:
     0x40: members
     0x60: dreamview
   detail_kind:
+    0x12: white_balance_complete
     0x01: light_status
   dreamview_kind:
     0x01: switch
