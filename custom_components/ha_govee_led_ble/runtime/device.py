@@ -72,8 +72,18 @@ class Device:
         no effect a request starts again, and its static appearance is not known or cannot be read back. `static`: its
         static appearance alone, as leaving an effect writes it."""
         m, state = self.identity.current, self.state
+        appearance = state.baseline
+        if appearance is not None and any(
+            isinstance(key, tuple)
+            and key[0] == "colour"
+            and isinstance(value, int)
+            and m.commands.kelvin(value)[0] != value
+            for key, value in appearance.items()
+        ):
+            # A reported temperature outside the writable range/grid cannot be put back exactly.
+            appearance = None
         if static:
-            return None if state.baseline is None else Snapshot(state.baseline)
+            return None if appearance is None else Snapshot(appearance)
         mode = state.field("mode").observed
         if m.video is not None and m.video.fresh_mode and isinstance(mode, tuple) and mode[0] == "video":
             return None
@@ -104,7 +114,7 @@ class Device:
                     whole_colour=observed.colour is not None,
                 )
             )
-        appearance = state.baseline if m.restorable else None
+        appearance = appearance if m.restorable else None
         if effect is None and appearance is None:
             return None
         static = isinstance(mode, tuple) and mode[0] == "static"

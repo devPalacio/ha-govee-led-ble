@@ -1,5 +1,6 @@
 """H6022 whole-lamp temperature survives a catalogue scene preview."""
 
+from custom_components.ha_govee_led_ble.studio import DATA_KEY
 from tests.conftest import call
 from tests.fake_lamp import frame
 from tests.studio_client import SESSION, cancel, ws
@@ -44,3 +45,29 @@ async def test_cancel_restores_temperature_after_scene_preview(hass, setup_entry
     state = hass.states.get(ENTITY)
     assert state.attributes["color_mode"] == "color_temp"
     assert state.attributes["color_temp_kelvin"] == 3500
+
+
+async def test_preview_refuses_unrestorable_reported_temperature(hass, setup_entry, lamp, hass_ws_client) -> None:
+    lamp.power, lamp.brightness = True, 60
+    entry = await setup_entry(LAMP_SKU)
+    await call(hass, ENTITY, color_temp_kelvin=4000)
+    lamp.kelvin = 2400
+    lamp.clients[-1].notify(frame(0xAA, 0x05, 0x0D, 0, 0, 0, 0x09, 0x60, 255, 162, 60))
+    mark = len(lamp.written)
+    client = await hass_ws_client(hass)
+    preview = await ws(
+        client,
+        "preview/apply",
+        session_id=SESSION,
+        sequence=1,
+        config_entry_id=entry.entry_id,
+        updated_at="2026-12-01T00:00:00+00:00",
+        scene_id=11278,
+        effect_id=18598,
+    )
+    assert preview["success"], preview
+    await hass.async_block_till_done(wait_background_tasks=True)
+    session = hass.data[DATA_KEY].sessions[SESSION]
+    assert session.status["error_code"] == "recovery_not_ready"
+    assert not [packet for packet in lamp.written[mark:] if packet[0] in (0x33, 0xA3)]
+    assert (await cancel(client))[0]["outcome"] == "not_written"
