@@ -148,7 +148,7 @@ def _palette(model: Model) -> dict[str, Any] | None:
     return {
         "effects": _effects(model),
         "default_palette": [list(colour) for colour in model.palette.default_colours],
-        "palette_min": 1,
+        "palette_min": min(family.palette_min for family in model.palette.families),
         "palette_max": max((family.palette_max for family in model.palette.families), default=MUSIC_PALETTE_MAX),
         "multi_max": 4,
         "speed_min": 0,
@@ -175,6 +175,7 @@ def _effects(model: Model) -> list[dict[str, Any]]:
             "multi_rate_min": model.palette.combined_speed_min,
             "supports_multi": family.supports_multi,
             "palette_max": family.palette_max,
+            "palette_min": family.palette_min,
             "variations": [
                 {"id": style.key, "label": style.label, "variant": style.code} for style in family.substyles
             ],

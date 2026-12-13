@@ -18,6 +18,8 @@ import type {
   ModelEffectCatalogue,
   MusicProfileContent,
   PaintedContent,
+  PaletteCatalogue,
+  EffectPair,
   RGB,
   SizedPaletteContent,
   SizedPaletteVariant,
@@ -113,18 +115,31 @@ export function blankCustomEffect(
   const pair = { family: selected.family, variant: chosenVariant.variant };
   const minRate = kind === "palette_combined" ? selected.multi_rate_min : selected.rate_min;
   const speed = Math.max(minRate, Math.min(50, selected.rate_max));
-  const colours = defaultPalette(catalogue).slice(0, selected.palette_max ?? palette.palette_max);
+  const bounds = paletteBounds(palette, [pair]);
+  const colours = fitPalette(defaultPalette(catalogue), bounds, palette.default_palette);
   return kind === "palette_combined"
     ? { kind, effects: [pair], speed, palette: colours }
     : { kind, ...pair, speed, palette: colours };
 }
 
+export function paletteBounds(catalogue: PaletteCatalogue, pairs: EffectPair[]) {
+  const families = pairs.map(pair => catalogue.effects.find(effect => effect.family === pair.family));
+  return {
+    min: Math.max(catalogue.palette_min, ...families.map(family => family?.palette_min ?? catalogue.palette_min)),
+    max: Math.min(catalogue.palette_max, ...families.map(family => family?.palette_max ?? catalogue.palette_max)),
+  };
+}
+
+export function fitPalette(colours: RGB[], bounds: { min: number; max: number }, defaults: RGB[]): RGB[] {
+  const palette = clonePalette(colours.slice(0, bounds.max));
+  while (palette.length < bounds.min) palette.push(cloneRgb(defaults[palette.length % defaults.length]));
+  return palette;
+}
+
 export function selectSizedPaletteVariant(
   content: SizedPaletteContent, variant: SizedPaletteVariant, paletteMax: number,
 ): SizedPaletteContent {
-  const palette = clonePalette(content.palette.slice(0, paletteMax));
-  const defaults = defaultPalette();
-  while (palette.length < variant.palette_min) palette.push(cloneRgb(defaults[palette.length % defaults.length]));
+  const palette = fitPalette(content.palette, { min: variant.palette_min, max: paletteMax }, defaultPalette());
   const { direction, ...body } = content;
   const nextDirection = direction !== undefined && variant.directions.includes(direction) ? direction : variant.directions[0];
   return {

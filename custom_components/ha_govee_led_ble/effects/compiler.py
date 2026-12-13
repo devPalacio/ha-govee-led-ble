@@ -226,9 +226,9 @@ def _palette(content: Mapping[str, Any], model: Model, speed: int, code: int) ->
             raise EffectError(f"effect {family_code}/{variant} is not in the catalogue")
         pairs.append((family.code, int(variant)))
     colours_raw = content.get("palette")
-    palette_max = min((families[code].palette_max for code, _variant in pairs), default=0)
-    if not isinstance(colours_raw, Sequence) or not 1 <= len(colours_raw) <= palette_max:
-        raise EffectError(f"palette must contain 1 to {palette_max} colours")
+    palette_min, palette_max = palette.colour_bounds(tuple(pairs))
+    if not isinstance(colours_raw, Sequence) or not palette_min <= len(colours_raw) <= palette_max:
+        raise EffectError(f"palette must contain {palette_min} to {palette_max} colours")
     colours = tuple(rgb(colour, "palette colour") for colour in colours_raw)
     selected_family = families[pairs[0][0]]
     if combined and any(families[family_code].layout != "standard" for family_code, _variant in pairs):

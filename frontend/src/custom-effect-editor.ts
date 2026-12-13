@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
+import { fitPalette, paletteBounds } from "./effect-editor-model";
 import type { LivePreviewInteraction } from "./live-preview-controller";
 import "./palette-editor";
 import type { SliderControlChange } from "./slider-control";
@@ -312,7 +313,7 @@ export class GoveeCustomEffectEditor extends LitElement {
                     Unknown effect ${pair.family}
                   </option>
                 `}
-            ${this.multiFamilies.map(
+            ${this.compatibleFamilies(index).map(
               (effect) => html`
                 <option
                   value=${effect.id}
@@ -406,13 +407,22 @@ export class GoveeCustomEffectEditor extends LitElement {
     return this.catalogue?.palette?.effects.filter((effect) => effect.supports_multi) ?? [];
   }
 
+  private compatibleFamilies(replacing?: number): DiyEffectFamily[] {
+    if (this.content?.kind !== "palette_combined") return [];
+    const others = this.content.effects.filter((_pair, index) => index !== replacing);
+    const bounds = paletteBounds(this.catalogue!.palette!, others);
+    return this.multiFamilies.filter(family =>
+      (family.palette_min ?? bounds.min) <= bounds.max && (family.palette_max ?? bounds.max) >= bounds.min);
+  }
+
   private renderPalette() {
+    const content = this.content!;
+    const bounds = paletteBounds(this.catalogue!.palette!, content.kind === "palette" ? [content] : content.effects);
     return html`
       <govee-palette-editor
         .palette=${this.content!.palette}
-        .minColours=${this.catalogue!.palette!.palette_min}
-        .maxColours=${this.content!.kind === "palette_combined" ? this.catalogue!.palette!.palette_max :
-          this.effectFamily(this.content! as EffectPair)?.palette_max ?? this.catalogue!.palette!.palette_max}
+        .minColours=${bounds.min}
+        .maxColours=${bounds.max}
         .disabled=${this.disabled}
         @palette-changed=${(
           event: CustomEvent<{
@@ -470,9 +480,8 @@ export class GoveeCustomEffectEditor extends LitElement {
     ) {
       return;
     }
-    const next =
-      this.multiFamilies[mixedPairs(this.content).length] ??
-      this.multiFamilies[0];
+    const compatible = this.compatibleFamilies();
+    const next = compatible[mixedPairs(this.content).length] ?? compatible[0];
     const variation = next?.variations[0];
     if (!next || !variation) {
       return;
@@ -716,6 +725,10 @@ export class GoveeCustomEffectEditor extends LitElement {
     content: PaletteContent | PaletteCombinedContent,
     interaction: LivePreviewInteraction = "committed",
   ): void {
+    const catalogue = this.catalogue!.palette!;
+    const bounds = paletteBounds(catalogue, content.kind === "palette" ? [content] : content.effects);
+    if (bounds.min > bounds.max) return;
+    content = { ...content, palette: fitPalette(content.palette, bounds, catalogue.default_palette) };
     this.dispatchEvent(
       new CustomEvent<{
         content: PaletteContent | PaletteCombinedContent;

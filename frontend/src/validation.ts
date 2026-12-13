@@ -298,6 +298,7 @@ function decodeDiyEffectFamily(value: unknown, name: string): import("./types").
     multi_rate_min: number(effect.multi_rate_min, `${name}.multi_rate_min`),
     supports_multi: boolean(effect.supports_multi, `${name}.supports_multi`),
     ...(effect.palette_max === undefined ? {} : { palette_max: number(effect.palette_max, `${name}.palette_max`) }),
+    ...(effect.palette_min === undefined ? {} : { palette_min: number(effect.palette_min, `${name}.palette_min`) }),
     variations: array(effect.variations, `${name}.variations`).map((item, index) => {
       const variation = record(item, `${name}.variations[${index}]`);
       return {

@@ -913,6 +913,11 @@ def _uploaded(m: Model, intent: PaintDiy | PaletteDiy | LayeredEffect) -> list[b
             return [*effect_bodies.paint_diy(effect, speed, level, background, groups), _start(m, route, intent)]
         case PaletteDiy(pairs, speed, palette, combined, _code, layout, tail):
             route = m.effects[EffectKind.PALETTE_COMBINED if combined else EffectKind.PALETTE]
+            if m.palette is None:
+                raise ValueError("model has no palette authoring specification")
+            minimum, maximum = m.palette.colour_bounds(pairs)
+            if not minimum <= len(palette) <= maximum:
+                raise ValueError(f"palette must contain {minimum} to {maximum} colours")
             body = _PALETTE_UPLOADS[route.transfer](pairs, speed, palette, combined=combined, layout=layout, tail=tail)
             return [*body, _start(m, route, intent)]
     route = _transferred(m, EffectKind.LAYERED, Transfer.A3)

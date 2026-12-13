@@ -6,6 +6,7 @@ from typing import Literal
 from .music import MUSIC_PALETTE, Rgb
 
 _FAMILY_CODE_MAX = 0xFF
+_PALETTE_WIRE_MAX = {"standard": 255 // 3, "strike": 24 // 3}  # RGB bytes in each layout's palette field
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class PaletteFamily:
     supports_multi: bool | None = True
     layout: Literal["standard", "strike"] = "standard"
     tail: tuple[int, ...] = ()
+    palette_min: int = 1
     _multi_gated: bool = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -161,6 +163,13 @@ class PaletteSpec:
     default_colours: tuple[Rgb, ...] = MUSIC_PALETTE
     multi_families: frozenset[int] | None = None
 
+    def colour_bounds(self, pairs: tuple[tuple[int, int], ...]) -> tuple[int, int]:
+        by_code = {family.code: family for family in self.families}
+        if not pairs or any(code not in by_code for code, _ in pairs):
+            raise ValueError("palette needs known effect families")
+        selected = [by_code[code] for code, _ in pairs]
+        return max(f.palette_min for f in selected), min(f.palette_max for f in selected)
+
 
 def resolve_palette(palette: PaletteSpec) -> PaletteSpec:
     families = palette.families
@@ -173,6 +182,9 @@ def resolve_palette(palette: PaletteSpec) -> PaletteSpec:
         or not family.key
         or not isinstance(family.label, str)
         or not family.label
+        or type(family.palette_min) is not int
+        or type(family.palette_max) is not int
+        or not 1 <= family.palette_min <= family.palette_max <= _PALETTE_WIRE_MAX.get(family.layout, 0)
         or (family.supports_multi is not None and not isinstance(family.supports_multi, bool))
         for family in families
     ):
@@ -204,6 +216,7 @@ def resolve_palette(palette: PaletteSpec) -> PaletteSpec:
             family.code in admitted,
             family.layout,
             family.tail,
+            family.palette_min,
         )
         if family._multi_gated
         else family

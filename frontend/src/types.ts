@@ -514,6 +514,7 @@ export interface DiyEffectFamily {
   multi_rate_min: number;
   supports_multi: boolean;
   palette_max?: number;
+  palette_min?: number;
   variations: { id: string; label: string; variant: number }[];
 }
 export type PaletteDiyFamily = DiyEffectFamily;

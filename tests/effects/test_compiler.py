@@ -54,6 +54,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     BlankScreen,
     HdrContrast,
     MusicIntent,
+    PaletteDiy,
     SegmentColour,
     VideoIntent,
     WhiteBalance,
@@ -440,6 +441,30 @@ def test_palette_families_parameterises_whole_label_music_and_chase_limit() -> N
     assert compiled.signature == "diy:24"
 
 
+@pytest.mark.parametrize("combined", [False, True])
+def test_selected_palette_family_bounds_reach_compiler_runtime_and_studio(combined: bool) -> None:
+    first, second = STANDARD_PALETTE.families[:2]
+    families = (replace(first, palette_max=3), replace(second, palette_min=2))
+    model = replace(MODEL, palette=PaletteSpec(families=families))
+    catalogue = projection.catalogue(model)["palette"]
+    assert [family["palette_min"] for family in catalogue["effects"]] == [1, 2]
+    pair = {"family": second.code, "variant": second.substyles[0].code}
+    selection = (
+        {"kind": "palette_combined", "effects": [{"family": first.code, "variant": first.substyles[0].code}, pair]}
+        if combined
+        else {"kind": PALETTE_KIND, **pair}
+    )
+    content = {**selection, "speed": 50, "palette": [[255, 0, 0]] * 2}
+    compiled = compile_content(model, content, diy_code=24)
+    assert isinstance(compiled.intent, PaletteDiy)
+    assert frames(model, compiled.intent)
+    for count in (1, 4 if combined else 9):
+        with pytest.raises(EffectError, match="palette must contain 2"):
+            compile_content(model, {**content, "palette": [[255, 0, 0]] * count}, diy_code=24)
+        with pytest.raises(ValueError, match="palette must contain 2"):
+            frames(model, replace(compiled.intent, palette=((255, 0, 0),) * count))
+
+
 def test_palette_family_uses_its_declared_wire_layout() -> None:
     family = PaletteFamily(
         0x8C,
@@ -469,6 +494,15 @@ def test_palette_family_uses_its_declared_wire_layout() -> None:
     ("palette", "message"),
     [
         (replace(STANDARD_PALETTE, families=()), "valid records"),
+        (replace(STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], palette_min=0),)), "valid records"),
+        (replace(STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], palette_min=9),)), "valid records"),
+        (replace(STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], palette_max=86),)), "valid records"),
+        (
+            replace(
+                STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], layout="strike", palette_max=9),)
+            ),
+            "valid records",
+        ),
         (replace(STANDARD_PALETTE, families=(None,)), "valid records"),
         (
             replace(STANDARD_PALETTE, families=(replace(STANDARD_PALETTE.families[0], code=256),)),

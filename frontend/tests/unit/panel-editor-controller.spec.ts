@@ -5,10 +5,22 @@ import { PanelPreviewController } from "../../src/panel-preview-controller";
 import type { LivePreviewInteraction } from "../../src/live-preview-controller";
 import { blankAdvancedContent } from "../../src/advanced-effect-model";
 import { buildCustomEffectEntries } from "../../src/custom-effect-list";
-import { blankCustomEffect, cloneEditableEffect, isEditableEffectContent, selectSizedPaletteVariant } from "../../src/effect-editor-model";
+import { blankCustomEffect, cloneEditableEffect, isEditableEffectContent, paletteBounds, selectSizedPaletteVariant } from "../../src/effect-editor-model";
 import { decodeEffectContent, decodeModelEffectCatalogue } from "../../src/validation";
 import type { LibraryItem, MusicProfileContent } from "../../src/types";
 import { device, painted, testCatalogue, installTestCatalogue, item, panelModal, panelControllerHarness } from "./panel-test-support";
+
+test("family bounds survive decoding and intersect across selected effects", () => {
+  const catalogue = structuredClone(testCatalogue());
+  const palette = catalogue.palette!;
+  const first = { ...palette.effects[0], family: 0, palette_max: 3 };
+  const second = { ...first, family: 1, palette_min: 2, palette_max: 6 };
+  palette.effects = [first, second];
+  palette.default_palette = [[1, 2, 3]];
+  const decoded = decodeModelEffectCatalogue(catalogue);
+  expect(paletteBounds(decoded.palette!, [{ family: 0, variant: 0 }, { family: 1, variant: 0 }])).toEqual({ min: 2, max: 3 });
+  expect(blankCustomEffect("palette", catalogue, 1)).toMatchObject({ palette: [[1, 2, 3], [1, 2, 3]] });
+});
 
 function installFutureCatalogue(
   model: PanelModel,

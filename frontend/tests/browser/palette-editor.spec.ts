@@ -4,6 +4,20 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/tests/browser/fixtures/palette-editor.html");
 });
 
+test("the combined palette editor stops removal at the strictest selected family's minimum", async ({ page }) => {
+  const context = page.getByTestId("multi-context");
+  await context.locator("govee-custom-effect-editor").evaluate(element => {
+    const editor = element as HTMLElementTagNameMap["govee-custom-effect-editor"];
+    const catalogue = structuredClone(editor.catalogue!);
+    catalogue.palette!.effects.find(effect => effect.family === 4)!.palette_min = 3;
+    editor.catalogue = catalogue;
+  });
+  const swatch = context.getByRole("button", { name: /Edit colour 1,/ });
+  await touchItem(swatch);
+  await expect(context.getByRole("dialog", { name: "Edit colour" })).toBeVisible();
+  await expect(context.getByRole("button", { name: "Remove colour 1" })).toHaveCount(0);
+});
+
 test("effect sequences retain their card layout without container-query support", async ({ page }) => {
   await page.route("**/src/custom-effect-editor.ts*", async route => {
     const response = await route.fetch();
