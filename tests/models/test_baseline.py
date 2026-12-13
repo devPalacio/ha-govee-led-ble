@@ -56,10 +56,12 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     Colour,
     ColourTemp,
     DreamviewSameBrightness,
+    DreamviewSample,
     DreamviewSaturation,
     DreamviewSound,
     DreamviewSwitch,
     EdgeBrightness,
+    HdrContrast,
     Intent,
     MusicIntent,
     PartPower,
@@ -90,8 +92,12 @@ VIDEO_SETTINGS = {
     "video.relative_brightness": VideoSetting.RELATIVE_BRIGHTNESS,
     "video.blank_screen.on": VideoSetting.BLANK_SCREEN,
     "video.black_border.on": VideoSetting.BLACK_BORDER,
+    "video.hdr_contrast": VideoSetting.HDR_CONTRAST,
 }
 DREAMVIEW_INTENTS: dict[str, Callable[[dict[str, Any]], Intent]] = {
+    "video_settings": lambda a: DreamviewSample(
+        ("all", "part")[a["values"]["apply_area"]], ("game", "movie")[a["values"]["content_mode"]]
+    ),
     "switch_group": lambda a: DreamviewSwitch(a["values"]["enabled"]),
     "same_brightness": lambda a: DreamviewSameBrightness(a["values"]["enabled"]),
     "saturation": lambda a: DreamviewSaturation(a["values"]["saturation"]),
@@ -695,6 +701,56 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
         "scene.macaron colors",
         "differs",
         "The reference uploads the current stock body unchanged; master recorded an older body for the same effect.",
+    ),
+    (
+        "H66A0",
+        "unidentified",
+        "video.relative_brightness",
+        "refused",
+        "The recorded builder input lacks the current pair the reference retains after the four edge levels.",
+    ),
+    *(
+        (
+            "H66A0",
+            "unidentified",
+            f"{prefix}effect.single-layer.template:{template}",
+            "refused",
+            "The normal palette and paint editors use the saved destination or allocate 1 through 240. "
+            "Master replaced the recorded destination zero with 254.",
+        )
+        for prefix in ("", "geometry.ic1.", "geometry.ic30.", "geometry.ic60.")
+        for template in ("single:0:0", "paint")
+    ),
+    (
+        "H66A0",
+        "unidentified",
+        "video.white_balance",
+        "refused",
+        "The reachable white-balance dialog offers calibration, not master's scalar position.",
+    ),
+    (
+        "H66A0",
+        "unidentified",
+        "video.blank_screen.on",
+        "differs",
+        "Without a current policy the reference normalises the same-tone delay to 300 seconds; master used 120.",
+    ),
+    (
+        "H66A0",
+        "unidentified",
+        "video.mode.",
+        "refused",
+        "Master recorded Boolean capture areas, not the four-style picture selection the reference takes.",
+    ),
+    *(
+        (
+            "H66A0",
+            "unidentified",
+            f"{prefix}effect.video.template:video:movie",
+            "extra",
+            "Master seeded scalar white balance and register defaults; switching movie mode retains those settings.",
+        )
+        for prefix in ("", "geometry.ic1.", "geometry.ic30.", "geometry.ic60.")
     ),
     *(
         (
@@ -1359,7 +1415,24 @@ def _templates(sku: str, lights: int | None = None) -> dict[str, Any]:
     return templates
 
 
-def _ungraded(name: str) -> str | None:
+_DREAMVIEW_QUERY = {
+    "switch_group": Read.DREAMVIEW,
+    "member_brightness": Read.DREAMVIEW_BRIGHTNESS,
+    "same_brightness": Read.DREAMVIEW_SAME_BRIGHTNESS,
+    "member_connect": Read.DREAMVIEW_MEMBERS,
+    "saturation": Read.DREAMVIEW_SATURATION,
+    "video_settings": Read.DREAMVIEW_SAMPLE,
+    "sound": Read.DREAMVIEW_SOUND,
+}
+
+
+def _ungraded(name: str, sku: str = "") -> str | None:
+    if sku == "H66A0" and name.startswith("dreamview."):
+        return {
+            "dreamview.member_brightness": "Master recorded a member index, not a group-brightness request.",
+            "dreamview.member_connect": "No fresh member roster identifies the target of master's connection request.",
+            "dreamview.delete_group": "Destructive group management is excluded.",
+        }.get(name)
     return next((reason for prefix, reason in UNGRADED.items() if name.startswith(prefix)), None)
 
 
@@ -1547,6 +1620,8 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
             return Scene(args["key"])
         case "music", _:
             return MusicIntent(_music_name(model, args["mode"]), args["sensitivity"])
+        case "dreamview", "query":
+            return Query(_DREAMVIEW_QUERY[args["setting"]])
         case "dreamview", _:
             return DREAMVIEW_INTENTS[args["setting"]](args)
         case "effect", _:
@@ -1581,6 +1656,8 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
             return BlankScreen(args["on"])
         case "video", "black_border":
             return BlackBorder(args["on"])
+        case "video", "hdr_contrast":
+            return HdrContrast(args["level"])
         case "video", "white_balance":
             return WhiteBalance(1)
     raise AssertionError(f"unmapped baseline record {name}")
@@ -1590,7 +1667,8 @@ def _frames(model: Model, sent: Intent) -> list[bytes]:
     if (
         isinstance(sent, VideoIntent)
         and model.video
-        and model.video.layout in (VideoLayout.PICTURE_CAPTURE, VideoLayout.PICTURE_CAPTURE_NORMALISED)
+        and model.video.layout
+        in (VideoLayout.PICTURE_CAPTURE, VideoLayout.PICTURE_CAPTURE_NORMALISED, VideoLayout.FOUR_STYLE)
         and not sent.settings
     ):
         # A recorded builder call supplies all four fields. Never invent an observed mode for a partial request.
@@ -1626,15 +1704,15 @@ def _kind(problem: str) -> str:
     return "differs" if problem.startswith("sent [") else "extra"
 
 
-def _graded(record: dict[str, Any], name: str) -> bool:
-    return _ungraded(name) is None and record["outcome"] != "master_fault"
+def _graded(record: dict[str, Any], name: str, sku: str) -> bool:
+    return _ungraded(name, sku) is None and record["outcome"] != "master_fault"
 
 
 def _mismatches(model: Model, sku: str, label: str) -> dict[str, str]:
     """Every record the rebuild gets wrong for this identity, and every request it grants that master never did."""
     found: dict[str, str] = {}
     for name, record in _records(sku, label).items():
-        if not _graded(record, name):
+        if not _graded(record, name, sku):
             continue
         try:
             sent = _graded_frames(model, name, record)
@@ -1653,7 +1731,7 @@ def _mismatches(model: Model, sku: str, label: str) -> dict[str, str]:
         if sent != expected:
             found[name] = f"sent {sent}; master sent {expected}"
     for name, record in _absent(sku, label).items():
-        if _ungraded(name) is not None or name.startswith(VIDEO_TEMPLATES):
+        if _ungraded(name, sku) is not None or name.startswith(VIDEO_TEMPLATES):
             continue
         try:
             target, inner = _geometry_target(model, name, record["args"])
@@ -1677,8 +1755,8 @@ def test_matches_baseline(sku: str, label: str) -> None:
     model = _resolved(sku, label)
     assert model is not None
     found = _mismatches(model, sku, label)
-    checked = {name for name, record in _records(sku, label).items() if _graded(record, name)} | {
-        name for name in _absent(sku, label) if _ungraded(name) is None and not name.startswith(VIDEO_TEMPLATES)
+    checked = {name for name, record in _records(sku, label).items() if _graded(record, name, sku)} | {
+        name for name in _absent(sku, label) if _ungraded(name, sku) is None and not name.startswith(VIDEO_TEMPLATES)
     }
     known = _known_failures(sku, label, checked)
     unexpected = {name: problem for name, problem in sorted(found.items()) if name not in known}
@@ -1748,7 +1826,7 @@ def _video_template(model: Model, name: str, record: dict[str, Any]) -> list[str
         assert WhiteBalance not in given  # untouched gain-table templates do not write white-balance gains
         assert model.video.white_balance[payload["white_balance_position"] - 1] == tuple(payload["white_balance_wire"])
     else:
-        assert model.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+        assert model.video.white_balance is WhiteBalanceScale.DIRECT_POSITION, "template has no scalar white balance"
         assert set(given) == {WhiteBalance, EdgeBrightness, BlankScreen}, "scalar template setting set differs"
         assert given.get(WhiteBalance) == WhiteBalance(*payload["white_balance_wire"]), (
             "scalar white-balance setting differs"
@@ -1828,7 +1906,7 @@ def test_the_rebuild_takes_every_recorded_input() -> None:
 
 
 def _byte_cases(sku: str, label: str) -> list[str]:
-    return [name for name, record in _records(sku, label).items() if _graded(record, name) and "frames" in record]
+    return [name for name, record in _records(sku, label).items() if _graded(record, name, sku) and "frames" in record]
 
 
 def test_every_recorded_identity_and_model_contributes_ready_byte_cases() -> None:

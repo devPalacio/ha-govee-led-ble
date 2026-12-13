@@ -1,0 +1,71 @@
+"""Companion bodies and selectors for the TV backlight's music editor."""
+
+from unittest.mock import Mock
+
+import pytest
+
+from custom_components.ha_govee_led_ble.models.h66a0 import MODEL
+from custom_components.ha_govee_led_ble.models.vocab import resolve
+from custom_components.ha_govee_led_ble.protocol.transport import fragment_a3
+from custom_components.ha_govee_led_ble.runtime.intents import MusicIntent, frames
+from custom_components.ha_govee_led_ble.studio import _music_update
+
+_DEFAULT = bytes.fromhex("07 ff0000 ff7f00 ffff00 00ff00 0000ff 00ffff 8b00ff")
+_EDIT = ((1, 2, 3), (4, 5, 6))
+
+
+@pytest.mark.parametrize("protocol", [(1, 1), (2, 1)])
+def test_fountain_sensitivity_edit_preserves_body(protocol) -> None:
+    model = resolve(MODEL, None, None, protocol)
+    session = Mock(last_music=MusicIntent("fountain", 71), last_music_model=model, last_music_observation=3)
+    change = _music_update(session, model, 3, MusicIntent("fountain", 50))
+    packets = frames(model, change)
+    assert len(packets) == 1 and packets[0][:5] == bytes.fromhex("33 05 13 35 32")
+    direction = MusicIntent("fountain", 50, parameters=(("direction", "clockwise"),))
+    assert any(frame[0] == 0xA3 for frame in frames(model, _music_update(session, model, 3, direction)))
+
+
+def test_windmill_needs_two_colours() -> None:
+    model = resolve(MODEL, None, None)
+    with pytest.raises(ValueError, match="2 to 8"):
+        frames(model, MusicIntent("windmill", palette=(_EDIT[0],)))
+
+
+@pytest.mark.parametrize("lights", [1, 30, 60, None])
+@pytest.mark.parametrize(
+    ("slug", "code", "initial", "edits", "edited"),
+    [
+        ("splash", 132, b"", (), b""),
+        ("spring", 133, b"", (), b""),
+        ("painting", 85, b"\x01", (("colour_change", "single"),), b"\x00"),
+        ("beat", 169, b"\x01\x00", (("direction", "centre"),), b"\x01\x02"),
+        ("windmill", 120, b"", (), b""),
+        ("flowing_light", 83, b"\x01", (("direction", "left"),), b"\x00"),
+    ],
+)
+def test_companion_bytes(lights, slug, code, initial, edits, edited) -> None:
+    model = resolve(MODEL, None, None, lights=lights)
+    for palette, parameters, body in [
+        (None, (), _DEFAULT + initial),
+        (_EDIT, edits, bytes.fromhex("02010203040506") + edited),
+    ]:
+        packets = frames(model, MusicIntent(slug, 71, parameters=parameters, palette=palette, power_on=False))
+        assert packets[:-1] == fragment_a3(0x41, bytes([code]) + body)
+        assert packets[-1][:-1] == bytes((0x33, 5, 0x13, code, 71)) + bytes(14)
+
+
+@pytest.mark.parametrize(
+    ("lights", "two", "one", "speed"), [(1, 0, 0, 80), (30, 3, 5, 85), (60, 6, 10, 85), (None, 9, 15, 85)]
+)
+def test_fountain_direction_geometry(lights, two, one, speed) -> None:
+    model = resolve(MODEL, None, None, lights=lights)
+    for direction, start, length, count in [
+        (None, 1, 2, two),
+        ("clockwise", 0, 3, one),
+        ("counterclockwise", 2, 3, one),
+    ]:
+        edits = (("direction", direction),) if direction else ()
+        packets = frames(model, MusicIntent("fountain", parameters=edits, power_on=False))
+        assert packets[:-1] == fragment_a3(
+            0x41, b"\x35" + _DEFAULT + bytes((start, 1 if lights == 1 else length, count, speed))
+        )
