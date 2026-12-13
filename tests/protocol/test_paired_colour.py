@@ -38,10 +38,20 @@ def test_pair_mask_rejects_invalid_selection(segments: tuple[int, ...], count: i
         (paired_colour.music, 3, True, (1, 2, 3), 16, "330513031e010110010203"),
         (paired_colour.music, 5, False, None, 17, "330513051e00"),
         (paired_colour.music, 73, False, None, 17, "330513491e"),
+        (paired_colour.music, 80, False, None, 17, "330513501e"),
+        (paired_colour.music, 81, False, None, 17, "330513511e"),
+        (paired_colour.music, 82, False, None, 17, "330513521e"),
     ],
 )
 def test_pair_music_writes(writer, mode, calm, colour, mask, expected) -> None:
     assert writer(mode, 30, calm=calm, colour=colour, mask=mask).hex().startswith(expected)
+
+
+@pytest.mark.parametrize("mode", [5, 8, 9])
+@pytest.mark.parametrize("mask", [1, 16, 17])
+def test_pair_music_fixed_colour_targets_for_base_modes(mode: int, mask: int) -> None:
+    packet = paired_colour.music(mode, 30, colour=(1, 2, 3), mask=mask)
+    assert packet[:10] == bytes([0x33, 5, 0x13, mode, 30, 1, mask, 1, 2, 3])
 
 
 def test_pair_music_rejects_invalid_fixed_colour() -> None:

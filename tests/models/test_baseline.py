@@ -39,6 +39,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     SectionLayout,
     VideoSetting,
     outcomes,
+    part_mask_bits,
     required,
     resolve,
 )
@@ -139,6 +140,14 @@ SECTIONS_WITH_LEVELS = (
     "reads brightness and colour three per page on every identity, and the rebuild follows it (decided 2026-12-07)"
 )
 UNLISTED_PROTOCOL = "master narrows an unlisted protocol ID; the rebuild treats it as the newest listed ID"
+H6046_NO_PROTOCOL = (
+    "master withholds these actions without an advertised protocol ID; the rebuild retains the reference's "
+    "product-type controls when no protocol ID is advertised"
+)
+H6046_BAR_KELVIN = (
+    "master writes only the selected section; the reference expands a colour-temperature selection to every section "
+    "of each selected bar"
+)
 H70C2_SECTIONS = (
     "master used 15 segments and five 3-record pages; the reachable H70C2 screen has 10 sections read four per page "
     "(4+4+2), which the rebuild follows"
@@ -367,6 +376,22 @@ H6179_CURRENT_LIMIT = (
     "master withheld it without protocol 1/1."
 )
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
+    ("H6046", "pact", "segment.color_temp.first", "differs", H6046_BAR_KELVIN),
+    ("H6046", "unidentified", "boolean.left_bar_enabled.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "boolean.right_bar_enabled.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "color_temp.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "effect.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "music.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "query.colour_mode", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "query.segments.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "rgb.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "scene.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "segment.brightness.", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "segment.color.all", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "segment.color.first", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "segment.color.half", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "segment.color.two_groups", "extra", H6046_NO_PROTOCOL),
+    ("H6046", "unidentified", "segment.color_temp.", "extra", H6046_NO_PROTOCOL),
     ("H6179", "", "scene.disco", "refused", H6179_LOCAL_SCENES),
     ("H6179", "", "scene.dusk", "refused", H6179_LOCAL_SCENES),
     ("H6179", "", "scene.sunrise", "refused", H6179_LOCAL_SCENES),
@@ -819,6 +844,9 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
 
 
 def _frames(model: Model, sent: Intent) -> list[bytes]:
+    if isinstance(sent, PartPower) and model.commands.writers.part_mask:
+        part = next(part for part in model.parts if part.key == sent.key)
+        sent = replace(sent, mask=part_mask_bits(model.parts) & ~(int(not sent.on) << part.enable))
     return [frame for step in steps(model, sent, lambda _key: None) for frame in frames(model, step)]
 
 

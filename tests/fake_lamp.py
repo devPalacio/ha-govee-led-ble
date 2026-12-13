@@ -176,7 +176,12 @@ class Lamp:
     def __init__(self, speaks: Speaks) -> None:
         self.speaks = speaks
         self._write = schema_root(speaks.model.schema).Write
-        self.power, self.brightness, self.kelvin = False, 100, 0
+        self.power, self.brightness, self.kelvin, self.bar_kelvin = (
+            False,
+            100,
+            0,
+            [0] * len(speaks.model.status.kelvin_bars),
+        )
         self.mode: bytes | None = None  # colour-mode reply body for scene or music; None while static
         sections = speaks.model.geometry.sections
         count = (
@@ -445,6 +450,9 @@ class Lamp:
                 rgb = body.rgb_preview if self.kelvin else body.rgb_direct  # a Kelvin write stores its companion
                 for n in hit:
                     self.segments[n] = (self.segments[n][0], (rgb.red, rgb.green, rgb.blue))
+                for index, bar in enumerate(self.speaks.model.status.kelvin_bars):
+                    if any(n + 1 in bar for n in hit):
+                        self.bar_kelvin[index] = self.kelvin
             else:
                 for n in hit:
                     self.segments[n] = (body.percent, self.segments[n][1])
@@ -456,6 +464,8 @@ class Lamp:
             return bytes([Cmd.MultiSub.whole_static]) + direct + self.kelvin.to_bytes(2) + companion
         if self.speaks.early:
             return bytes([Cmd.MultiSub.early_static_colour]) + self.kelvin.to_bytes(2)
+        if self.bar_kelvin:
+            return bytes([Cmd.MultiSub.static, Cmd.StaticSub.colour]) + b"".join(k.to_bytes(2) for k in self.bar_kelvin)
         return bytes([Cmd.MultiSub.static, Cmd.StaticSub.colour]) + self.kelvin.to_bytes(2)
 
     def _reply(self, domain: int, group: int) -> bytes | None:

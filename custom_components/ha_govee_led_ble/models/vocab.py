@@ -19,6 +19,7 @@ from ..protocol.transport import Transfer
 from ..protocol.writers import (
     early_commands,
     native_bodies,
+    paired_colour,
     parts,
     standard_commands,
     standard_queries,
@@ -94,6 +95,9 @@ from .versions import Version, parse
 
 NATIVE_BODIES = native_bodies
 NATIVE_BODY_SUBTYPE = native_bodies.SUBTYPE
+PAIRED_MUSIC = paired_colour.music
+COMBINED_PARTS = parts.combined
+SWAP_PARTS = parts.swap
 WHOLE_COLOUR = whole_colour.static_colour
 EARLY_COMMANDS = early_commands
 MUSIC_SELECTOR_0F = standard_commands.music_selector_0f
@@ -865,6 +869,7 @@ __all__ = [
     "BLUE",
     "COLOUR_MODE_1",
     "COLOUR_SEGMENTS",
+    "COMBINED_PARTS",
     "COMPANION_WHOLE_COLOUR",
     "CONTROL_SPECS",
     "CYAN",
@@ -886,6 +891,7 @@ __all__ = [
     "NATIVE_BODY_SUBTYPE",
     "NO_COLOUR",
     "ORANGE",
+    "PAIRED_MUSIC",
     "PART_CAPABILITIES",
     "PHYSICAL_IC_PAINT",
     "POWER_ON_QUERY_2",
@@ -901,6 +907,7 @@ __all__ = [
     "STANDARD_POLLED",
     "STANDARD_READS",
     "STATE_READS",
+    "SWAP_PARTS",
     "VERSION_READS",
     "VIDEO_MODE_SETTINGS",
     "VIDEO_SETTING_READS",

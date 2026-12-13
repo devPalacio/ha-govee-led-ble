@@ -671,6 +671,23 @@ async def test_a_held_poll_reads_power_until_power_changes_outside(hass, lamp) -
     await device.release()
 
 
+@COMBINED_LAMP
+async def test_held_poll_refreshes_external_changes_for_combined_parts(hass, lamp) -> None:
+    model = replace(COMBINED_PARTS, pacing=replace(COMBINED_PARTS.pacing, state_poll=0, segment_poll=0))
+    device = Device(hass, ADDRESS, model)
+    device.link.hold = True
+    await device.refresh()
+    lamp.power, lamp.brightness = True, 37
+    lamp.written.clear()
+
+    await device.refresh()
+
+    assert {Domain.power, Domain.brightness, Domain.colour_mode, Domain.segments} <= {data[1] for data in lamp.written}
+    assert device.state.reported("power") is True
+    assert device.state.reported("brightness") == 37
+    await device.release()
+
+
 async def test_a_held_poll_reads_the_segment_pages_when_their_clock_comes_round(hass, lamp) -> None:
     clock = 0.2
     device = Device(hass, ADDRESS, replace(SLOW, pacing=replace(SLOW.pacing, segment_poll=clock)))

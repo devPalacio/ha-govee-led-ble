@@ -63,6 +63,8 @@ Migration from master is deferred and no model carries any of it: see [migration
 
 - **Type-3 scene uploads have no hardware qualification.** Their body walk, framing and activation have structural
   tests only; rendering, acknowledgement and device-specific catalogue availability remain unverified.
+- **H6046 noncanonical bar flags have no device evidence.** The reference reads any flags other than `00`, `01`,
+  `10` or `11` as both bars off; the integration does the same. Their physical meaning is unverified.
 - **H60A6 native uploads have no new hardware qualification.** The message definitions and byte records cover
   their layer fields, A4 framing and acknowledgement. Rendering, timing and upload refusals have only fake-lamp
   coverage.

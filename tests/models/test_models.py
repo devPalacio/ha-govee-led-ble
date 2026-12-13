@@ -62,6 +62,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     When,
     build,
     outcomes,
+    part_mask_bits,
     resolve,
     rgbic_layered_presets,
     rgbic_music,
@@ -92,17 +93,89 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     SetLightCount,
     SetRegister,
     Snapshot,
+    SwapParts,
     VideoIntent,
     cancel_light_count,
     frames,
     put_back,
     settings,
 )
-from tests.fake_lamp import bulk_frames
+from tests.fake_lamp import bulk_frames, frame
 from tests.lamps import HPAGES, HVIDEO, PAIRED_MUSIC, PARTS
 from tests.models.check import _bar_colour_settings, _recipes, _settings, check
 
 MODELS = list(registry.MODELS.values())
+
+
+def test_h6046_held_poll_keeps_state_and_segments_fresh() -> None:
+    model = registry.MODELS["H6046"]
+    assert {
+        PolledRead(Read.POWER, Clock.EVERY_POLL),
+        PolledRead(Read.BRIGHTNESS, Clock.STATE),
+        PolledRead(Read.COLOUR_MODE, Clock.STATE),
+        PolledRead(Read.SEGMENTS, Clock.SEGMENTS),
+    } <= set(model.status.polled)
+
+
+def test_h6046_part_flags_follow_the_reference() -> None:
+    model = registry.MODELS["H6046"]
+    for wire_mask in range(256):
+        packet = frame(QUERY_PREFIX, 0x33, wire_mask)
+        reply = status.decode(model, packet)
+        mask = wire_mask if wire_mask in (0x00, 0x01, 0x10, 0x11) else 0
+        assert reply == status.Reply(("parts", 0), {("part", 0): bool(mask & 0x01), ("part", 4): bool(mask & 0x10)})
+        parsed = parse(schema_root(model.schema).Notify, packet, model.segments, model.status.segment_group_size)
+        assert parsed.body.body.wire_mask == wire_mask
+
+
+def test_h6046_whole_bar_mode_reads_segmented_kelvin() -> None:
+    reply = status.decode(
+        registry.MODELS["H6046"],
+        frame(QUERY_PREFIX, 0x05, 0x0D, bytes.fromhex("000fa00000")),
+    )
+    assert isinstance(reply, status.Reply)
+    assert reply.fields["mode"] == ("static", None)
+    assert reply.fields[("bar_kelvin", 1)] == 4000
+    assert reply.fields[("bar_kelvin", 2)] == 0
+    assert all(reply.fields[("colour", section)] == 4000 for section in range(1, 6))
+    assert all(("colour", section) not in reply.fields for section in range(6, 11))
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param("056301112233445566", id="without-style"),
+        pytest.param("05630001112233445566", id="with-style"),
+    ],
+)
+def test_h6046_music_mode_identity_ignores_ambiguous_style_layout(payload: str) -> None:
+    reply = status.decode(registry.MODELS["H6046"], frame(QUERY_PREFIX, 0x05, 0x13, bytes.fromhex(payload)))
+    assert isinstance(reply, status.Reply) and reply.fields == {"mode": ("music", 5)}
+
+
+def test_h6046_accepts_a_palette_scene_upload_and_its_acknowledgement() -> None:
+    model = registry.MODELS["H6046"]
+    assert model.scenes is not None
+    model = replace(model, scenes=replace(model.scenes, catalogue="h600a"))
+    assert model.scenes is not None
+    key, scene = next((key, scene) for key, scene in model.scenes.by_name.items() if scene.template == (1172, 1234))
+
+    sent = frames(model, Scene(key))
+    assert guard(model.schema, sent) == sent
+    assert sent[0][4] == 0x01
+    assert sent[-1] == standard_commands.scene_selector(scene.code)
+    assert status.reply_keys(model, sent) == [None] * (len(sent) - 2) + [("ack", 0xA3, 0x01), ("ack", 0x33, 5)]
+    assert status.decode(model, frame(0xA3, 0x01, 0, 1)) == status.Ack(("ack", 0xA3, 0x01), True)
+    assert status.decode(model, frame(0xA3, 0x01, 1, 0)) == status.Ack(("ack", 0xA3, 0x01), False)
+
+
+def test_h6046_admits_structural_graffiti_uploads() -> None:
+    model = registry.MODELS["H6046"]
+    sent = effect_bodies.graffiti_scene(bytes.fromhex("01000000000000000100000000"))
+    assert guard(model.schema, sent) == sent
+    assert status.reply_keys(model, sent) == [None] * (len(sent) - 1) + [("ack", 0xA3, 0x07)]
+    with pytest.raises(RefusedFrameError):
+        guard(registry.MODELS["H617A"].schema, sent)
 
 
 @pytest.mark.parametrize(("mode", "accepted"), [(0, True), (1, True), (0x30, False), (0x31, False)])
@@ -241,7 +314,12 @@ def test_every_declared_scene_mode_and_read_builds(model: Model) -> None:
                 assert frames(resolved, SetRegister(register, value))
         for part in resolved.parts:
             for on in (False, True):
-                assert frames(resolved, PartPower(part.key, on))
+                mask = (
+                    part_mask_bits(resolved.parts) & ~(int(not on) << part.enable)
+                    if resolved.commands.writers.part_mask
+                    else None
+                )
+                assert frames(resolved, PartPower(part.key, on, mask))
         if Control.LIGHT_COUNT in resolved.controls:
             capacity = resolved.light_capacity
             assert capacity is not None
@@ -381,7 +459,10 @@ def _used_command_ops(resolved_all: tuple[Model, ...]) -> set[int]:
         ):
             ops.add(0x05)
         for part in m.parts:
-            ops.add(frames(m, PartPower(part.key, True))[0][1])
+            mask = part_mask_bits(m.parts) if m.commands.writers.part_mask else None
+            ops.add(frames(m, PartPower(part.key, True, mask))[0][1])
+        if m.commands.writers.swap_parts:
+            ops.add(frames(m, SwapParts())[0][1])
         for register in m.registers:
             ops.add(frames(m, SetRegister(register, min(m.register_values(register))))[0][1])
         if Control.LIGHT_COUNT in m.controls:
@@ -401,12 +482,11 @@ def _used_upload_subtypes(resolved_all: tuple[Model, ...]) -> set[int]:
     subtypes: set[int] = set()
     for m in resolved_all:
         if m.scenes is not None and Capability.SCENE in m.capabilities and m.scenes.uploads:
+            # A catalogue need not contain every scene type the model can upload.
+            subtypes.update({0x01, 0x07})
             for scene in scenes(m.scenes.catalogue).values():
-                if m.scenes.accepts(scene):
-                    if scene.scene_type is SceneType.PALETTE:
-                        subtypes.add(0x01)
-                    elif scene.scene_type is SceneType.LAYERED:
-                        subtypes.add(0x02)
+                if m.scenes.accepts(scene) and scene.scene_type is SceneType.LAYERED:
+                    subtypes.add(0x02)
         if EffectKind.LAYERED in m.effects:
             subtypes.add(0x02)
         if EffectKind.PAINTED in m.effects:
