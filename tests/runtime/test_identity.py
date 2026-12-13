@@ -62,6 +62,20 @@ def test_a_model_without_such_a_rule_does_not_wait() -> None:
     assert _identified(MODEL).missing == []
 
 
+@pytest.mark.parametrize("require_pair", [False, True])
+def test_pairless_named_record_only_delays_opted_in_models(require_pair: bool) -> None:
+    model = replace(BY_PROTOCOL, protocol_id_names=("GBK_",), require_named_protocol_id=require_pair)
+    identity = _identified(model)
+    identity.advertisement({0x8803: b"\xec"}, "GBK_test")
+    assert identity.advertised is not require_pair
+    identity.advertisement(_advertising(LISTED), "GBK_test")
+    identity.advertisement({}, "GBK_test")
+    assert identity.advertised and identity.protocol_id == LISTED
+    original = _identified(model)
+    original.advertisement({}, "ihoment_test")
+    assert original.advertised and original.protocol_id is None
+
+
 @pytest.mark.parametrize(
     ("advertised", "scenes", "experimental"),
     [

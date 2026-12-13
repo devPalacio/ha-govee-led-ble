@@ -38,6 +38,8 @@ class Identity:
 
     def observe_advertisement(self, found: frozenset[ProtocolId] | frozenset[tuple[int, int]], name: str = "") -> None:
         names = self.model.protocol_id_names
+        if self.model.require_named_protocol_id and names and name.startswith(names) and not found:
+            return  # neither establish an identity nor discard one established by an earlier complete observation
         if (names is None or name.startswith(names)) and found:
             self.protocol_ids = frozenset(ProtocolId(*pid) for pid in found)
         self.advertised = True

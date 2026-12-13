@@ -139,8 +139,7 @@ class Commands:
                             attempts = self._mutation_attempts
                             if new:  # the lamp may have changed while disconnected: read who it is, then build again
                                 await self._read_identity()
-                            if new or deferred:
-                                m = self.identity.current
+                            m, deferred = self._ready_model(m, intent, new, deferred)
                             intent, steps = self._ready_steps(m, intent, steps, new, deferred, selector_when)
                             if (deferred or new) and ((fresh := self._values(m, intent, steps)) != values or deferred):
                                 values, generations = fresh, self._request(m, fresh)
@@ -327,6 +326,13 @@ class Commands:
             self.state.finish(generations)
             if self._latest.get(key) is token:
                 del self._latest[key]
+
+    def _ready_model(self, m: Model, intent: Intent, new: bool, deferred: bool) -> tuple[Model, bool]:
+        if self.model.require_named_protocol_id and not isinstance(intent, Query):
+            if missing := self.identity.missing:
+                raise ValueError(f"incomplete command identity: {', '.join(missing)}")
+            deferred = deferred or m is not self.identity.current
+        return (self.identity.current if new or deferred else m), deferred
 
     def _ready_steps(
         self,

@@ -783,6 +783,7 @@ class Model:
     # Bluetooth name prefixes under which the reference reads the advertised protocol ID; under any other name the lamp
     # counts as advertising none. None: under every name.
     protocol_id_names: tuple[str, ...] | None = None
+    require_named_protocol_id: bool = False  # a pairless matching name cannot establish a fresh identity
     parts: tuple[Part, ...] = ()  # physically separate lights, each its own entity; none: the main light only
     scenes: Scenes | None = None
     music: Music | None = None
