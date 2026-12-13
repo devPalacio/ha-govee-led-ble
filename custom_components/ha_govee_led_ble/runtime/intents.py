@@ -10,6 +10,7 @@ from ..models.music import check_music_palette, check_music_parameters
 from ..models.vocab import (
     ACK,
     DISPLAY_SETTING_READS,
+    DREAMVIEW_READS,
     INLINE_VIDEO_ZONES,
     NO_COLOUR,
     BlankScreenPolicy,
@@ -45,6 +46,7 @@ from ..protocol.writers import (
     compact_music,
     counted_palette_music,
     dreamview,
+    dreamview_module,
     effect_bodies,
     native_bodies,
     standard_commands,
@@ -890,6 +892,8 @@ def _query(m: Model, read: Read, group: int) -> bytes:
         ):
             return standard_queries.query(DISPLAY_SETTING, setting="white_balance_position")
         return standard_queries.query(DISPLAY_SETTING, setting=read.value)
+    if read in DREAMVIEW_READS and m.dreamview is not None and m.dreamview.module_addressed:
+        return dreamview_module.query(read.value.removeprefix("dreamview_") if read is not Read.DREAMVIEW else "switch")
     if read is Read.DREAMVIEW_SAME_BRIGHTNESS:
         return standard_queries.query(DREAMVIEW_MODULE, setting=DREAMVIEW_SAME_BRIGHTNESS)
     return standard_queries.query(read.value, group)
@@ -1010,17 +1014,18 @@ def _scene(m: Model, key: str, speed_option: int | None = None, body: bytes | No
 def _dreamview(m: Model, intent: Intent) -> bytes:
     if m.dreamview is None or not m.dreamview.enabled:
         raise ValueError(f"{m.sku} with this identity has no DreamView")
+    module = m.dreamview.module_addressed
     match intent:
         case DreamviewSwitch(enabled):
-            return dreamview.switch(enabled)
+            return (dreamview_module.switch if module else dreamview.switch)(enabled)
         case DreamviewSaturation(percent):
             _percent(percent, "saturation")
-            return dreamview.saturation(percent)
+            return (dreamview_module.saturation if module else dreamview.saturation)(percent)
         case DreamviewSample(area, content):
-            return dreamview.sample(area, content)
+            return (dreamview_module.sample if module else dreamview.sample)(area, content)
         case DreamviewSound(enabled, softness):
             _percent(softness, "softness")
-            return dreamview.sound(enabled, softness)
+            return (dreamview_module.sound if module else dreamview.sound)(enabled, softness)
         case DreamviewSameBrightness(enabled):
             if not m.dreamview.same_brightness:
                 raise ValueError(f"{m.sku} with this identity has no single DreamView brightness")
@@ -1029,11 +1034,11 @@ def _dreamview(m: Model, intent: Intent) -> bytes:
             _percent(level, "brightness")
             if not 0 <= position <= m.dreamview.max_members:
                 raise ValueError(f"position must be 0 for the lamp or 1 to {m.dreamview.max_members} for a member")
-            return dreamview.member_brightness(position, level)
+            return (dreamview_module.member_brightness if module else dreamview.member_brightness)(position, level)
         case DreamviewMemberConnection(member, connected):
             if not 0 <= member < m.dreamview.max_members:
                 raise ValueError(f"member must be from 0 to {m.dreamview.max_members - 1}")
-            return dreamview.member_connection(member, connected)
+            return (dreamview_module.member_connection if module else dreamview.member_connection)(member, connected)
     raise ValueError(f"not a DreamView intent: {intent}")
 
 

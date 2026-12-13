@@ -750,6 +750,7 @@ class DreamView:
     max_members: int
     enabled: bool = False  # leads a DreamView group of member lamps
     same_brightness: bool = False
+    module_addressed: bool = False
 
 
 @dataclass(frozen=True)

@@ -17,6 +17,7 @@ meta:
     - /protocol/blocks/video_settings
     - /protocol/blocks/camera_controls
     - /protocol/blocks/dreamview
+    - /protocol/blocks/dreamview_module
     - /protocol/blocks/effect_bodies
 doc: A test-only lamp with video, camera and grouped-light controls.
 types:
@@ -100,7 +101,7 @@ types:
             'standard_commands::command_op::dreamview_saturation': dreamview::flag
             'standard_commands::command_op::dreamview_sample': dreamview::sample
             'standard_commands::command_op::dreamview_sound': dreamview::sound
-            'standard_commands::command_op::dreamview_module': dreamview::module_state
+            'standard_commands::command_op::dreamview_module': dreamview_module::command
   multi:
     seq:
       - id: sub
@@ -182,7 +183,7 @@ types:
             'standard_queries::domain::dreamview_sample': standard_queries::zero_body
             'standard_queries::domain::dreamview_sound': standard_queries::zero_body
             'standard_queries::domain::dreamview': standard_queries::zero_body
-            'standard_queries::domain::dreamview_module': dreamview::module_query
+            'standard_queries::domain::dreamview_module': dreamview_module::query
   status_reply:
     params:
       - id: segment_count
@@ -243,7 +244,7 @@ types:
             'standard_status::domain::dreamview_sample': dreamview::sample
             'standard_status::domain::dreamview_sound': dreamview::sound
             'standard_status::domain::dreamview': dreamview::flag
-            'standard_status::domain::dreamview_module': dreamview::module_state
+            'standard_status::domain::dreamview_module': dreamview_module::reply
   upload_body:
     doc: A reassembled upload, including its zero padding to whole frames.
     seq:

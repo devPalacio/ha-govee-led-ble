@@ -84,7 +84,11 @@ def decode(
     if notify.header == REPORT_PREFIX:
         return Reply((REPORT, int(body.report)), _report(model, body))
     if notify.header != QUERY_PREFIX:
-        return Ack(("ack", notify.header, body.opcode), bool(body.is_success), getattr(body, "template_success", None))
+        return Ack(
+            _ack_key(model, notify.header, body.opcode, getattr(body, "module_setting", None)),
+            bool(body.is_success),
+            getattr(body, "template_success", None),
+        )
     return _decode_query(model, body, factory_geometry)
 
 
@@ -162,24 +166,16 @@ def _decode_query(model: Model, body: Any, factory_geometry: Callable[[], Geomet
             return Reply((domain, 0), {domain: getattr(data.status, "name", CAMERA_UNKNOWN)})
         case "display_setting":
             return Reply((domain, int(data.setting)), _display_setting(model, data))
-        case "dreamview":
-            return Reply((domain, 0), {domain: bool(data.value)})
-        case "dreamview_saturation":
-            return Reply((domain, 0), {domain: data.value})
-        case "dreamview_sample":
-            return Reply((domain, 0), {domain: (_name(data.area), _name(data.content))})
-        case "dreamview_sound":
-            return Reply((domain, 0), {domain: (bool(data.is_on), data.softness)})
-        case "dreamview_members":
-            return Reply((domain, 0), {domain: tuple(data.connected)})
-        case "dreamview_brightness":
-            return Reply((domain, 0), {domain: tuple(data.level)})
         case "dreamview_module":
             setting = _name(data.setting)
-            fields: dict[FieldKey, object] = (
-                {f"dreamview_{setting}": bool(data.body.value)} if setting == "same_brightness" else {}
-            )
-            return Reply((domain, int(data.setting)), fields)
+            key = (domain, int(data.setting))
+            module = model.dreamview is not None and model.dreamview.module_addressed
+            if setting == "same_brightness" or module:
+                field = "dreamview" if setting == "switch" else f"dreamview_{setting}"
+                return Reply(key, _dreamview_fields(field, data.body, module=module))
+            return Reply(key)
+        case _ if domain.startswith("dreamview"):
+            return Reply((domain, 0), _dreamview_fields(domain, data))
         case "relative_brightness" if model.video is not None:
             return Reply((domain, 0), {domain: tuple(data.edges[: len(model.video.brightness_zones)])})
     return Reply((domain, 0))
@@ -228,7 +224,24 @@ def _report(model: Model, body: Any) -> dict[FieldKey, object]:
         and model.dreamview.enabled
         and getattr(body.body.kind, "name", None) == "switch"
     ):
-        return {"dreamview": bool(body.body.is_on)}
+        return {"dreamview": body.body.is_on == 1 if model.dreamview.module_addressed else bool(body.body.is_on)}
+    return {}
+
+
+def _dreamview_fields(domain: str, data: Any, *, module: bool = False) -> dict[FieldKey, object]:
+    match domain:
+        case "dreamview" | "dreamview_same_brightness":
+            return {domain: data.value == 1 if module else bool(data.value)}
+        case "dreamview_saturation":
+            return {domain: data.value}
+        case "dreamview_sample":
+            return {domain: (_name(data.area), _name(data.content))}
+        case "dreamview_sound":
+            return {domain: (data.is_on == 1 if module else bool(data.is_on), data.softness)}
+        case "dreamview_members":
+            return {domain: tuple(data.connected)}
+        case "dreamview_brightness":
+            return {domain: tuple(data.level)}
     return {}
 
 
@@ -377,6 +390,13 @@ def _display_setting(model: Model, data: Any) -> dict[FieldKey, object]:
     return {}
 
 
+def _ack_key(model: Model, header: int, opcode: int, selector: int | None) -> ReplyKey:
+    key = ("ack", header, opcode)
+    if selector is not None and model.dreamview is not None and model.dreamview.module_addressed:
+        return (*key, int(selector))
+    return key
+
+
 def reply_keys(model: Model, frames: list[bytes]) -> list[ReplyKey | None]:
     """The reply each frame should draw, matching `decode`; upload data frames draw none."""
     root = schema_root(model.schema)
@@ -402,7 +422,9 @@ def reply_keys(model: Model, frames: list[bytes]) -> list[ReplyKey | None]:
                 domain = Read.PARTS.value
             key = (domain, int(getattr(query.body, "group", getattr(query.body, "setting", 0))))
         else:
-            key = ("ack", write.header, int(write.body.opcode.value))
+            opcode = write.body.opcode
+            selector = write.body.body.setting if opcode.name == "dreamview_module" else None
+            key = _ack_key(model, write.header, int(opcode), selector)
         keys.append(key)
     return keys
 

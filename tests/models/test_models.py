@@ -613,7 +613,7 @@ def _used_command_ops(resolved_all: tuple[Model, ...]) -> set[int]:
         if VideoSetting.RELATIVE_BRIGHTNESS in m.video_settings:
             ops.add(0xAE)
         if m.dreamview is not None and m.dreamview.enabled:
-            ops.update({0x43, 0x50, 0x51, 0x52, 0x53, 0x54})
+            ops.update({0x60} if m.dreamview.module_addressed else {0x43, 0x50, 0x51, 0x52, 0x53, 0x54})
         if m.dreamview is not None and m.dreamview.same_brightness:
             ops.add(0x60)
     return ops
