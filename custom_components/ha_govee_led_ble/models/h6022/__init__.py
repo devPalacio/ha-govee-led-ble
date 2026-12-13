@@ -4,9 +4,9 @@ from ..vocab import (
     COLOUR_MODE_1,
     MATRIX_SCENE,
     MUSIC_PALETTE,
+    PICKER_WHOLE_COLOUR,
     STATE_READS,
     VERSION_READS,
-    WHOLE_COLOUR,
     Capability,
     Clock,
     ConnectRead,
@@ -47,7 +47,7 @@ MODEL = Model(
     geometry=Geometry(sections=1),
     scenes=Scenes("h6022", operations=frozenset({0, 1, 2, 3, 5}), native_upload=MATRIX_SCENE),
     commands=StandardCommands(
-        kelvin=KelvinRange(2700, 6500), kelvin_direct_rgb=(0, 0, 0), writers=Writers(static_colour=WHOLE_COLOUR)
+        kelvin=KelvinRange(2700, 6500), kelvin_direct_rgb=(0, 0, 0), writers=Writers(static_colour=PICKER_WHOLE_COLOUR)
     ),
     music=Music(
         body_format="compact",

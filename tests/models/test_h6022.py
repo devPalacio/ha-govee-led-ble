@@ -31,7 +31,12 @@ def test_native_scene_uses_selected_record(name: str, code: int, prefix: bytes) 
 
 @pytest.mark.parametrize(
     ("intent", "prefix"),
-    [(Colour((18, 52, 86)), "33050d123456"), (ColourTemp(2700), "33050d0000000a8cffae54")],
+    [
+        (Colour((18, 52, 86)), "33050d123456"),
+        (Colour((255, 169, 87)), "33050dffa9570a8cffae54"),
+        (Colour((255, 169, 88)), "33050dffa958"),
+        (ColourTemp(2700), "33050d0000000a8cffae54"),
+    ],
 )
 def test_whole_colour_write(intent: Colour | ColourTemp, prefix: str) -> None:
     data = bytes.fromhex(prefix).ljust(19, b"\0")
