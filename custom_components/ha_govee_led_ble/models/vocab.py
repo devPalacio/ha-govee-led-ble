@@ -14,6 +14,7 @@ from ..protocol.converters import (
     KelvinRange,
     brightness_percent,
     segment_mask_lsb,
+    segment_mask_pair,
 )
 from ..protocol.transport import Transfer
 from ..protocol.writers import (
@@ -101,6 +102,8 @@ COMBINED_PARTS = parts.combined
 SWAP_PARTS = parts.swap
 WHOLE_COLOUR = whole_colour.static_colour
 EARLY_COMMANDS = early_commands
+PAIRED_COLOUR = paired_colour
+PART_COMMANDS = parts
 MUSIC_SELECTOR_0F = standard_commands.music_selector_0f
 MUSIC_SELECTOR_DYNAMIC_RHYTHM = partial(standard_commands.music_selector, dynamic_rhythm=True)
 COLOUR_MODE_1 = standard_queries.colour_mode_1
@@ -907,8 +910,10 @@ __all__ = [
     "NATIVE_BODY_SUBTYPE",
     "NO_COLOUR",
     "ORANGE",
+    "PAIRED_COLOUR",
     "PAIRED_MUSIC",
     "PART_CAPABILITIES",
+    "PART_COMMANDS",
     "PHYSICAL_IC_PAINT",
     "POWER_ON_QUERY_2",
     "RED",
@@ -1018,4 +1023,5 @@ __all__ = [
     "rgbic_music",
     "scenes",
     "segment_mask_lsb",
+    "segment_mask_pair",
 ]

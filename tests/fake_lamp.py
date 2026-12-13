@@ -156,7 +156,7 @@ def lamp_for(sku: str) -> Speaks:
         lights=lights,
     )
     return Speaks(
-        model,
+        resolved,
         f"ihoment_{sku}_EEFF",
         firmware,
         hardware,
