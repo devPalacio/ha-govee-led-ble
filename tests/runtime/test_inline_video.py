@@ -511,7 +511,7 @@ async def test_prior_subscription_cannot_answer_a_later_read(device, lamp, monke
     def delayed(domain, group):
         if domain == Domain.colour_mode:
             stale = frame(QUERY_PREFIX, Domain.colour_mode, INITIAL)
-            device.link._receive(old_client, None, bytearray(stale))
+            old_client.callback(None, bytearray(stale))
         return original(domain, group)
 
     monkeypatch.setattr(lamp, "_reply", delayed)

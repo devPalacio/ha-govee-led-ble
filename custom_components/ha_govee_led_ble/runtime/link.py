@@ -6,6 +6,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from functools import partial
+from itertools import count
 from typing import Any
 
 from bleak import BleakClient
@@ -13,7 +14,7 @@ from bleak.exc import BleakError
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
-from ..protocol.transport import ENCRYPTION_UUID, READ_UUID, WRITE_UUID
+from ..protocol.transport import A3_PREFIX, ENCRYPTION_UUID, READ_UUID, WRITE_UUID
 from .ble_connection import (
     DISCONNECT_TIMEOUT,
     async_clear_gatt_cache,
@@ -25,6 +26,13 @@ from .ble_connection import (
 from .encryption import EncryptionLatch, EncryptionSession, SessionError, SessionReason
 
 _LOGGER = logging.getLogger(__name__)
+_A3_TRACE = logging.getLogger(f"{__package__}.a3_trace")
+_CONNECTIONS = count(1)
+
+
+def trace_a3(generation: int, event: str, **fields: int | bool | str | None) -> None:
+    if _A3_TRACE.isEnabledFor(logging.DEBUG):
+        _A3_TRACE.debug("t_ns=%d connection=%d %s %s", time.monotonic_ns(), generation, event, fields)
 
 
 class Link:
@@ -45,6 +53,7 @@ class Link:
     ) -> None:
         self.hass = hass
         self.address = address
+        self.generation = 0
         self.hold = False
         self.idle_release = idle_release
         self._handshake_timeout = handshake_timeout
@@ -117,6 +126,7 @@ class Link:
         client = await async_establish_ble_connection(self.hass, self.address, disconnected_callback=self._lost)
         connected = time.monotonic()
         self._client = client
+        self.generation = next(_CONNECTIONS)
         try:
             marker_char = light_characteristic(client, ENCRYPTION_UUID)
             raw_marker = None
@@ -126,7 +136,7 @@ class Link:
                 self._ensure_current(client)
             self.encryption.select(raw_marker)
             self._on_subscribe()
-            await client.start_notify(READ_UUID, partial(self._receive, client))
+            await client.start_notify(READ_UUID, partial(self._receive, client, generation=self.generation))
             self._ensure_current(client)
             if not self.encryption.ready:
                 async with asyncio.timeout(self._handshake_timeout):
@@ -154,8 +164,13 @@ class Link:
         )
         return True
 
-    def _receive(self, client: BleakClient, _sender: Any, data: bytearray) -> None:
-        if client is self._client and (frame := self.encryption.decode(bytes(data))) is not None:
+    def _receive(self, client: BleakClient, _sender: Any, data: bytearray, *, generation: int) -> None:
+        if client is not self._client:
+            trace_a3(generation, "stale_callback", length=len(data))
+            return
+        if (frame := self.encryption.decode(bytes(data))) is not None:
+            if frame and frame[0] == A3_PREFIX:
+                trace_a3(self.generation, "notify", length=len(frame))
             self._on_frame(frame)
 
     async def write(self, frame: bytes, *, retryable_query: bool = False) -> bool:
@@ -164,9 +179,16 @@ class Link:
             raise BleakError("Not connected")
         try:
             packet = self.encryption.encode(frame)
+            generation = self.generation
             try:
+                if frame[0] == A3_PREFIX:
+                    trace_a3(generation, "write_start", index=frame[1])
                 await client.write_gatt_char(WRITE_UUID, packet, response=False)
-            except BleakError, TimeoutError:
+                if frame[0] == A3_PREFIX:
+                    trace_a3(generation, "write_return", index=frame[1])
+            except (BleakError, TimeoutError) as err:
+                if frame[0] == A3_PREFIX:
+                    trace_a3(generation, "write_error", index=frame[1], error=type(err).__name__)
                 if retryable_query and client is self._client and client.is_connected:
                     return False
                 raise

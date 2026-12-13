@@ -42,7 +42,7 @@ from ..protocol.transport import (
 from . import intents, status
 from .identity import Identity
 from .intents import Intent, Query
-from .link import Link
+from .link import Link, trace_a3
 from .state import DeviceState
 from .status import Ack, FieldKey, Reply, ReplyKey
 
@@ -95,7 +95,17 @@ class Commands:
     def observe(self, event: Ack | Reply) -> None:
         if isinstance(event, Reply) and type(level := event.fields.get("low_blue_light_level")) is int:
             self._low_blue_level = level
-        if (waiter := self._waiters.pop(event.key, None)) is not None and not waiter.done():
+        waiter = self._waiters.pop(event.key, None)
+        if isinstance(event, Ack) and event.key[:2] == ("ack", A3_PREFIX):
+            trace_a3(
+                self.link.generation,
+                "ack",
+                subtype=int(event.key[2]),
+                ok=event.ok,
+                template_ok=event.template_ok,
+                matched=waiter is not None and not waiter.done(),
+            )
+        if waiter is not None and not waiter.done():
             waiter.set_result(event)
 
     def reset(self) -> None:
@@ -787,6 +797,14 @@ class Commands:
         with suppress(BleakError, TimeoutError, RejectedError, UnansweredError):
             await self._send([intents.cancel_light_count(m)], m.pacing.reply)
 
+    def _arm(self, key: ReplyKey | None) -> asyncio.Future[Ack | Reply | None] | None:
+        if key is None:
+            return None
+        waiter = self._waiters[key] = asyncio.get_running_loop().create_future()
+        if key[:2] == ("ack", A3_PREFIX):
+            trace_a3(self.link.generation, "waiter_armed", subtype=int(key[2]))
+        return waiter
+
     async def _send(
         self,
         frames: list[bytes],
@@ -806,9 +824,7 @@ class Commands:
         ):
             if frame[0] == A1_PREFIX or (after_a1 and frame[0] == COMMAND_PREFIX):
                 await asyncio.sleep(A1_WRITE_DELAY)
-            waiter = None
-            if key is not None:
-                waiter = self._waiters[key] = asyncio.get_running_loop().create_future()
+            waiter = self._arm(key)
             asking = frame[0] == BULK_PREFIX
             a1_trailer = frame[0] == A1_PREFIX and waiter is not None
             upload_ack = key is not None and key[0] == "ack" and key[1] in _UPLOADS
@@ -823,6 +839,8 @@ class Commands:
                     )
                 await self.link.write(frame)
                 event = await self._wait_for_reply(waiter, wait)
+                if frame[0] == A3_PREFIX and waiter is not None and event is None:
+                    trace_a3(self.link.generation, "wait_ended", reason="timeout" if waiter.cancelled() else "reset")
                 if template_ack and key == ("ack", A3_PREFIX, 2) and isinstance(event, Ack):
                     event = Ack(event.key, event.template_ok is True)
                 if required and isinstance(event, Reply) and not required <= event.fields.keys():
@@ -860,7 +878,7 @@ class Commands:
         return events
 
     @staticmethod
-    async def _wait_for_reply(waiter: asyncio.Future[Ack | Reply] | None, wait: float) -> Ack | Reply | None:
+    async def _wait_for_reply(waiter: asyncio.Future[Ack | Reply | None] | None, wait: float) -> Ack | Reply | None:
         if waiter is None:
             return None
         try:

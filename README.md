@@ -90,6 +90,12 @@ Download `ha_govee_led_ble.zip` from the [latest GitHub release][release-url], e
 
 ## Development
 
+For an A3 upload that fails before activation, enable only the `custom_components.ha_govee_led_ble.runtime.a3_trace` logger.
+Use Home Assistant's `logger.set_level` action with that logger as the key and `debug` as its value, then return it to `warning` after the capture.
+Collect the `a3_trace` rows from the Home Assistant Core log along with the build ID, local time, Studio operation and independently observed result.
+Rows contain host monotonic nanoseconds and a process-local connection number, not packet contents.
+`write_return` means the GATT call returned, not that the lamp received a packet; `ack` identifies a decoded reply and whether it matched a pending waiter.
+
 Run `make bootstrap`, then follow the [contributor guidance](CONTRIBUTING.md#development) for prerequisites, build, test and acceptance steps.
 
 ## License

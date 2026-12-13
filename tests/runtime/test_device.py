@@ -1,6 +1,7 @@
 """Runtime behaviour against a synthetic segmented lamp at the BLE boundary."""
 
 import asyncio
+import logging
 from dataclasses import replace
 from itertools import pairwise
 from time import monotonic
@@ -1138,6 +1139,39 @@ async def test_a_held_poll_reads_the_segment_pages_when_their_clock_comes_round(
     await device.refresh()
     assert Domain.segments in {data[1] for data in lamp.written}
     await device.release()
+
+
+async def test_a3_trace_distinguishes_timeout_stale_notification_and_matched_ack(device, lamp, caplog) -> None:
+    logger = "custom_components.ha_govee_led_ble.runtime.a3_trace"
+    caplog.set_level(logging.DEBUG, logger=logger)
+    await device.refresh()
+    retired = lamp.clients[-1]
+    first = device.link.generation
+    upload = PaletteDiy(((0, 0),), 50, ((255, 0, 0),), combined=False, code=1)
+    lamp.uploads = "unanswered"
+    with pytest.raises(UnansweredError):
+        await device.submit(upload)
+    retired.callback(None, bytearray(frame(A3_PREFIX, 1, 0)))
+    lamp.uploads = "accepted"
+    assert await device.submit(upload)
+
+    def events(generation):
+        return [
+            record.getMessage().split(maxsplit=3)[2:]
+            for record in caplog.records
+            if record.name == logger and f" connection={generation} " in record.getMessage()
+        ]
+
+    assert events(first)[-2:] == [["wait_ended", "{'reason': 'timeout'}"], ["stale_callback", "{'length': 20}"]]
+    matched = events(device.link.generation)
+    assert [event for event, _fields in matched][-5:] == [
+        "waiter_armed",
+        "write_start",
+        "notify",
+        "ack",
+        "write_return",
+    ]
+    assert "'matched': True" in matched[-2][1]
 
 
 @pytest.mark.parametrize(
