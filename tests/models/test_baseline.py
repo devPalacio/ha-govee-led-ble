@@ -400,6 +400,245 @@ H6053_SCENES_WITHOUT_PROTOCOL_ID = (
     "1.01.00 independently of the ID, and the rebuild's identity policy accepts an advertisement without an ID"
 )
 _H6053_NO_ID = ("fw1.00.10-hw0.00.00", "fw1.00.12-hw1.00.00", "fw1.01.00-hw0.00.00")
+H6117_OLD_SCREEN = (
+    "master selected an RGBIC controller by protocol ID alone; the reference selects the old RGB screen below "
+    "hardware 1.00.02, with music selector 01 and codes 0/3/1/2"
+)
+H6117_EARLY_MUSIC = (
+    "master reversed Spectrum and Rolling on the early RGBIC controller; the reference assigns them codes 18 and 19"
+)
+H6117_KELVIN = (
+    "master withheld Kelvin on 1/1 and always used selector 15 on 2/1; the reference offers 2000..9000 K on both "
+    "screens, choosing flagged 02, masked 0b or 15 from hardware and firmware, independently of protocol ID"
+)
+H6117_GRADUAL = (
+    "master granted gradual switching from another model's settings; neither reached H6117 settings screen admits it"
+)
+H6117_NORMAL_TEMPLATES = (
+    "master offered generic layered template 501; the reached normal editor offers thirteen variants 20..32, "
+    "started through scene 2002, not that template"
+)
+H6117_PALETTE_DESTINATION = (
+    "master replaced the requested destination 0 with its old-controller default FE; the reference normal editor "
+    "selects its supplied DIY destination independently of the FE-prefixed A1 upload"
+)
+H6117_PAINT_DESTINATION = (
+    "master replaced the requested destination 0 with the paint default 800; the rebuild keeps the supplied "
+    "destination and uses 800 only when no destination is supplied"
+)
+H6117_PART_BRIGHTNESS = (
+    "master granted paint and part brightness by protocol ID alone; the reached RGBIC screen requires hardware "
+    "1.00.02 before either is admitted, even on 2/1"
+)
+H6117_EXPANDED_MUSIC = (
+    "master granted companion music at firmware 1.07 on hardware 1.00.00; the reference's early RGBIC screen "
+    "requires hardware 1.00.02 as well as firmware 1.07"
+)
+H6117_UNLISTED_CONTROLLER = (
+    "master refused an unlisted protocol or hardware controller; the reference chooses its screen by hardware "
+    "and the rebuild resolves an unlisted protocol to its newest listed controller"
+)
+H6117_A1_LABELS = (
+    "pact1.1-fw1.02.02-hw1.00.01",
+    "pact1.1-fw1.02.03-hw1.00.01",
+    "pact1.1-fw1.03.17-hw1.00.01",
+    "pact1.1-fw1.03.18-hw1.00.01",
+    "pact1.1-fw1.03.18-hw1.00.02",
+    "pact1.1-fw1.03.99-hw1.00.02",
+    "pact1.1-fw1.04.00-hw1.00.02",
+    "pact1.1-fw1.05.99-hw1.00.02",
+    "pact1.1-fw1.06.00-hw1.00.01",
+    "pact1.1-fw1.06.00-hw1.00.02",
+    "pact1.1-fw1.06.99-hw1.00.02",
+    "pact1.1-fw1.07.00-hw1.00.00",
+    "pact1.1-fw1.07.00-hw1.00.02",
+)
+H6117_UNLISTED_LABELS = (
+    "pact0.1-fw1.06.00-hw1.00.02",
+    "pact1.0-fw1.06.00-hw1.00.02",
+    "pact1.1-fw1.06.00-hw2.01.00",
+    "pact1.1-fw2.04.00-hw1.00.00",
+    "pact1.1-fw2.04.00-hw2.01.00",
+    "pact2.1-fw4.01.00-hw4.00.00",
+)
+H6117_UNLISTED_SECTIONED_LABELS = (
+    "pact0.1-fw1.06.00-hw1.00.02",
+    "pact1.0-fw1.06.00-hw1.00.02",
+    "pact1.1-fw1.06.00-hw2.01.00",
+    "pact1.1-fw2.04.00-hw2.01.00",
+    "pact2.1-fw4.01.00-hw4.00.00",
+)
+H6117_REFERENCE_DIFFERENCES = (
+    (
+        (*H6117_A1_LABELS, "pact2.1-fw1.", "pact2.1-fw2.", "pact2.1-fw3."),
+        ("boolean.gradual.",),
+        "refused",
+        H6117_GRADUAL,
+    ),
+    (H6117_A1_LABELS, ("effect.single-layer.template:single:0:0",), "differs", H6117_PALETTE_DESTINATION),
+    (
+        (
+            "pact1.1-fw1.02.02-hw1.00.01",
+            "pact1.1-fw1.02.03-hw1.00.01",
+            "pact1.1-fw1.03.17-hw1.00.01",
+            "pact1.1-fw1.03.18-hw1.00.01",
+            "pact1.1-fw1.06.00-hw1.00.01",
+            "pact1.1-fw1.07.00-hw1.00.00",
+            "pact2.1-fw1.03.17-hw1.00.01",
+            "pact2.1-fw1.03.18-hw1.00.01",
+        ),
+        ("music.energetic", "music.rhythm", "music.rolling", "music.spectrum", "effect.music.template:music:energetic"),
+        "differs",
+        H6117_OLD_SCREEN,
+    ),
+    (
+        (
+            "pact1.1-fw1.03.18-hw1.00.02",
+            "pact1.1-fw1.03.99-hw1.00.02",
+            "pact1.1-fw1.04.00-hw1.00.02",
+            "pact1.1-fw1.05.99-hw1.00.02",
+            "pact1.1-fw1.06.00-hw1.00.02",
+            "pact1.1-fw1.06.99-hw1.00.02",
+            "pact1.1-fw1.07.00-hw1.00.02",
+        ),
+        ("music.rolling", "music.spectrum"),
+        "differs",
+        H6117_EARLY_MUSIC,
+    ),
+    (
+        (
+            "pact1.1-fw1.04.00-hw1.00.02",
+            "pact1.1-fw1.05.99-hw1.00.02",
+            "pact1.1-fw1.06.00-hw1.00.02",
+            "pact1.1-fw1.06.99-hw1.00.02",
+            "pact1.1-fw1.07.00-hw1.00.02",
+            "pact2.1-fw1.04.",
+            "pact2.1-fw1.06.",
+            "pact2.1-fw1.07.",
+            "pact2.1-fw2.",
+            "pact2.1-fw3.",
+        ),
+        ("effect.advanced.template:native-diy:501",),
+        "refused",
+        H6117_NORMAL_TEMPLATES,
+    ),
+    (
+        ("pact1.1-fw1.06.00-hw1.00.02", "pact1.1-fw1.06.99-hw1.00.02", "pact1.1-fw1.07.00-hw1.00.02"),
+        ("effect.single-layer.template:paint",),
+        "differs",
+        H6117_PAINT_DESTINATION,
+    ),
+    (
+        ("pact2.1-fw1.03.17-hw1.00.01", "pact2.1-fw1.03.18-hw1.00.01"),
+        ("effect.single-layer.template:paint",),
+        "refused",
+        H6117_PART_BRIGHTNESS,
+    ),
+    (
+        ("pact2.1-fw1.03.18-hw1.00.01",),
+        ("segment.brightness.",),
+        "refused",
+        H6117_PART_BRIGHTNESS,
+    ),
+    (
+        ("pact1.1-fw1.07.00-hw1.00.00",),
+        (
+            "music.bloom",
+            "music.day_and_night",
+            "music.fountain",
+            "music.hopping",
+            "music.piano_keys",
+            "music.separation",
+            "music.shiny",
+        ),
+        "refused",
+        H6117_EXPANDED_MUSIC,
+    ),
+    (
+        ("pact1.1-fw1.02.02-hw1.00.01", "pact1.1-fw1.02.03-hw1.00.01", "pact1.1-fw1.03.17-hw1.00.01"),
+        ("color_temp.",),
+        "extra",
+        H6117_KELVIN,
+    ),
+    (
+        (
+            *H6117_UNLISTED_LABELS,
+            "pact1.1-fw1.03.18-hw1.00.01",
+            "pact1.1-fw1.03.18-hw1.00.02",
+            "pact1.1-fw1.03.99-hw1.00.02",
+            "pact1.1-fw1.04.00-hw1.00.02",
+            "pact1.1-fw1.05.99-hw1.00.02",
+            "pact1.1-fw1.06.00-hw1.00.01",
+            "pact1.1-fw1.07.00-hw1.00.00",
+        ),
+        ("color_temp.", "segment.color_temp."),
+        "extra",
+        H6117_KELVIN,
+    ),
+    (("pact2.1-fw1.03.17-hw1.00.01",), ("color_temp.",), "differs", H6117_KELVIN),
+    (
+        ("pact2.1-fw1.03.18-hw1.00.01", "pact2.1-fw1.04.00-hw1.00.02"),
+        ("color_temp.", "segment.color_temp."),
+        "differs",
+        H6117_KELVIN,
+    ),
+    (
+        H6117_UNLISTED_LABELS,
+        (
+            "brightness.1",
+            "brightness.50",
+            "query.brightness",
+            "query.colour_mode",
+            "rgb.",
+            "scene.sunrise",
+            "effect.music.template:music:energetic",
+            "effect.single-layer.template:single:0:0",
+            "music.energetic",
+            "music.rhythm",
+            "music.rolling",
+            "music.spectrum",
+            "segment.color.all",
+            "segment.color.first",
+            "segment.color.half",
+            "segment.color.two_groups",
+        ),
+        "extra",
+        H6117_UNLISTED_CONTROLLER,
+    ),
+    (
+        H6117_UNLISTED_SECTIONED_LABELS,
+        (
+            "effect.single-layer.template:paint",
+            "scene.awaken c",
+            "scene.dracarys",
+            "scene.green reign",
+            "scene.halloween-a",
+            "segment.brightness.",
+        ),
+        "extra",
+        H6117_UNLISTED_CONTROLLER,
+    ),
+    (
+        ("pact1.1-fw1.06.00-hw2.01.00", "pact1.1-fw2.04.00-hw2.01.00", "pact2.1-fw4.01.00-hw4.00.00"),
+        ("brightness.0",),
+        "extra",
+        H6117_UNLISTED_CONTROLLER,
+    ),
+    (
+        ("pact1.1-fw2.04.00-hw2.01.00",),
+        (
+            "music.bloom",
+            "music.day_and_night",
+            "music.fountain",
+            "music.hopping",
+            "music.piano_keys",
+            "music.separation",
+            "music.shiny",
+        ),
+        "extra",
+        H6117_UNLISTED_CONTROLLER,
+    ),
+)
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H6046", "pact", "segment.color_temp.first", "differs", H6046_BAR_KELVIN),
     ("H6046", "unidentified", "boolean.left_bar_enabled.", "extra", H6046_NO_PROTOCOL),
@@ -490,6 +729,12 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
             "scene.meteor",
             "scene.tunnel",
         )
+    ),
+    *(
+        ("H6117", label, name, kind, reason)
+        for labels, names, kind, reason in H6117_REFERENCE_DIFFERENCES
+        for label in labels
+        for name in names
     ),
     ("H6179", "", "scene.disco", "refused", H6179_LOCAL_SCENES),
     ("H6179", "", "scene.dusk", "refused", H6179_LOCAL_SCENES),
@@ -1107,6 +1352,9 @@ NOT_READY_PINNED = {
     ("H60A6", "pact1.4"): "setup requires firmware and hardware; this recorded identity supplies neither",
     ("H60A6", "pact2.1"): "setup requires firmware and hardware; this recorded identity supplies neither",
     ("H60A6", "unidentified"): "setup requires firmware and hardware; this recorded identity supplies neither",
+    ("H6117", "pact1.1"): "its independent rules require firmware and hardware, neither recorded here",
+    ("H6117", "pact2.1"): "its independent rules require firmware and hardware, neither recorded here",
+    ("H6117", "unidentified"): "its independent rules require firmware and hardware, neither recorded here",
     ("H617A", "unidentified"): "its rules read firmware and hardware, which an unidentified lamp has not reported",
     ("H617C", "unidentified"): "its rules read firmware and hardware, which an unidentified lamp has not reported",
     ("H617E", "unidentified"): "its rules read firmware and hardware, which an unidentified lamp has not reported",

@@ -61,6 +61,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     VideoSetting,
     When,
     WhiteBalanceScale,
+    WholeColourLayout,
     build,
     outcomes,
     part_mask_bits,
@@ -327,6 +328,27 @@ def test_model_is_consistent(model: Model) -> None:
     assert check(model) == []
 
 
+@pytest.mark.parametrize("firmware", ["1.02.03", "1.10.00"])
+@pytest.mark.parametrize("hardware", ["1.00.01", "1.00.02"])
+def test_local_scene_roster_follows_hardware_screen_not_firmware(firmware: str, hardware: str) -> None:
+    model = resolve(registry.MODELS["H6117"], firmware, hardware, ProtocolId(1, 1))
+    assert model.scenes is not None
+    old_codes = {0, 1, 4, 5, 7, 8, 9, 15}
+    new_codes = {10, 16, 21, 22}
+    modern = hardware == "1.00.02"
+    assert model.scenes.selector_codes == (old_codes | new_codes if modern else old_codes)
+    for key, scene in model.scenes.by_name.items():
+        if scene.code not in old_codes | new_codes:
+            continue
+        if scene.code in new_codes and not modern:
+            with pytest.raises(ValueError, match="needs a scene format"):
+                frames(model, Scene(key))
+        else:
+            written = frames(model, Scene(key))
+            assert len(written) == 1
+            assert written[0][:5] == bytes((0x33, 0x05, 0x04, scene.code, 0))
+
+
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.sku)
 def test_every_declared_scene_mode_and_read_builds(model: Model) -> None:
     for resolved in outcomes(model):
@@ -382,9 +404,14 @@ def test_whole_colour_mode_replies_are_readable(model: Model) -> None:
     for resolved in outcomes(model):
         if not resolved.status.mode_colour or Read.BULK_STATUS in resolved.reads:
             continue
+        kelvin_body = (
+            "ffffff01ffd5a1000000000000000000"
+            if resolved.status.mode_colour_layout is WholeColourLayout.FLAGGED
+            else "ffffff0fa0ffd5a10000000000000000"
+        )
         for body, expected in (
             ("11223300000000000000000000000000", (17, 34, 51)),
-            ("ffffff0fa0ffd5a10000000000000000", 4000),
+            (kelvin_body, 4000),
         ):
             data = bytes.fromhex(f"aa050d{body}")
             reply = status.decode(resolved, data + bytes((xor_checksum(data),)))
