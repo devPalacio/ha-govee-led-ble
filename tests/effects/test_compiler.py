@@ -846,6 +846,30 @@ def test_recipe_music_can_select_count_dependent_defaults_without_changing_other
         compile_content(model, {**day_content, "parameters": {**day_content["parameters"], "speed": 51}})
 
 
+@pytest.mark.parametrize(("lights", "pieces", "ui_speed"), [(29, 14, 10), (30, 5, 20), (60, 9, 20), (300, 42, 20)])
+def test_positional_day_and_night_maps_editor_choices_to_the_uploaded_tail(lights, pieces, ui_speed) -> None:
+    strip = replace(
+        HRGBIC,
+        geometry=Geometry(SectionLayout(2, 150), lights=lights),
+        music=Music(
+            recipe=Recipe.RGBIC, rgbic=RgbicMusicOptions(scaled_day_and_night=True, positional_day_and_night=True)
+        ),
+    )
+    model = resolve(strip, "1.06.00", "1.00.03", lights=lights)
+    template = music_template(model, "day_and_night")
+    assert template["parameters"] == {"segment_count": pieces, "speed": ui_speed, "gradient": False}
+    assert frames(model, MusicIntent("day_and_night"))[-2][11:14] == bytes((pieces, pieces, 0))
+    for changes, speed, fade in (
+        ({}, pieces, 0),
+        ({"gradient": True}, pieces, 0),
+        ({"speed": 1}, pieces, 1),
+        ({"segment_count": 1, "speed": 2, "gradient": True}, 1, 0),
+        ({"segment_count": 60 if lights == 300 else 2}, 50 if lights == 300 else 2, 0),
+    ):
+        intent = compile_content(model, {**template, "parameters": template["parameters"] | changes}).intent
+        assert frames(model, intent)[-2][11:14] == bytes((pieces, speed, fade))
+
+
 def test_recipe_can_give_a_standard_mode_fixed_colour_without_changing_other_models() -> None:
     override = MusicModeOverride(colour_modes=("auto", "specified"), default_colour_mode="auto")
     model = replace(HRGBIC, music=Music(recipe=Recipe.RGBIC, mode_overrides={"energetic": override}))

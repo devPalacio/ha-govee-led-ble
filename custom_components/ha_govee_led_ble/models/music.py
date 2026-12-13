@@ -126,6 +126,7 @@ class MusicModeOverride:
 class RgbicMusicOptions:
     scaled_piano: bool = False
     scaled_day_and_night: bool = False
+    positional_day_and_night: bool = False
 
 
 @dataclass(frozen=True)
