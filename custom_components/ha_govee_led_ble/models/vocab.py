@@ -108,6 +108,7 @@ PAIRED_MUSIC = paired_colour.music
 COMBINED_PARTS = parts.combined
 SWAP_PARTS = parts.swap
 WHOLE_COLOUR = whole_colour.static_colour
+PICKER_WHOLE_COLOUR = whole_colour.picker_static_colour
 EARLY_COMMANDS = early_commands
 PAIRED_COLOUR = paired_colour
 PART_COMMANDS = parts
@@ -1065,6 +1066,7 @@ __all__ = [
     "PART_CAPABILITIES",
     "PART_COMMANDS",
     "PHYSICAL_IC_PAINT",
+    "PICKER_WHOLE_COLOUR",
     "PLAIN_MUSIC",
     "POWER_ON_QUERY_2",
     "PREVIEW_DIRECT_COLOUR_14",
