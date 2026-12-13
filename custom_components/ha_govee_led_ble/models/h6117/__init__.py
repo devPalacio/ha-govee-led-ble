@@ -1,12 +1,14 @@
 """H6117 Experimental strip."""
 
 from ..vocab import (
+    BLUE,
     COLOUR_MODE_1,
     COLOUR_SEGMENTS,
     EARLY_COMMANDS,
     FLAGGED_WHOLE_COLOUR,
     MASKED_COLOUR,
     MASKED_MUSIC,
+    MUSIC_PALETTE,
     PHYSICAL_IC_PAINT,
     PLAIN_MUSIC,
     STANDARD_MUSIC_MODES,
@@ -22,6 +24,8 @@ from ..vocab import (
     EffectRoute,
     Geometry,
     KelvinRange,
+    LayeredMovementSpec,
+    LayeredPreset,
     Model,
     Music,
     MusicMode,
@@ -39,18 +43,108 @@ from ..vocab import (
     Transfer,
     When,
     WholeColourLayout,
+    bloom_layers,
+    brightness_block,
+    meteor_layers,
+    preset_layer,
     replace,
-    rgbic_normal_layered_presets,
+    shower_layers,
+    stack_layers,
 )
 
 _EARLY_IDS = frozenset({ProtocolId(1, 1), ProtocolId(1, 2)})
 _LATER_IDS = frozenset({ProtocolId(2, 1), ProtocolId(2, 2), ProtocolId(3, 1)})
 _LIGHTS = 50
+_NORMAL_SCENE = 2002
 _COMMANDS = StandardCommands(kelvin=KelvinRange(2000, 9000))
 _BRIGHTNESS = BrightnessRegister(6, 254)
 _A1_PALETTE = EffectRoute(Transfer.A1, Start.DIY, default_code=24)
 _A3_PALETTE = EffectRoute(Transfer.A3, Start.DIY, default_code=24)
-_NORMAL_PRESETS = rgbic_normal_layered_presets(_LIGHTS)
+_BRILLIANT = (
+    preset_layer(
+        palette=(BLUE,),
+        selection=(0, 0, 1),
+        brightness_blocks=brightness_block(0, 0, 0, 1, 25, 25),
+        colour_speed=250,
+        colour_retention=0,
+        distribution=(False, 2),
+    ),
+    preset_layer(
+        palette=MUSIC_PALETTE[::2],
+        selection=(2, 10, 5),
+        brightness_blocks=brightness_block(0, 200, 0, 1, 255, 25),
+        colour_speed=250,
+        colour_retention=10,
+        distribution=(False, 2),
+        priority=1,
+    ),
+    preset_layer(
+        palette=MUSIC_PALETTE[1::2],
+        selection=(2, 30, 10),
+        brightness_blocks=brightness_block(0, 200, 0, 1, 255, 25),
+        colour_speed=250,
+        colour_retention=10,
+        distribution=(False, 1),
+        priority=2,
+    ),
+)
+_STAR_MAX = max(1, min(25, _LIGHTS * 2 // 5))
+_SKY = tuple(
+    preset_layer(
+        palette=palette,
+        selection=(2, _STAR_MAX, 1),
+        brightness_blocks=brightness_block(retention, 200, retention, 1, 255, low),
+        colour_speed=200,
+        colour_retention=50,
+        distribution=(False, 2),
+        selected_movement=LayeredMovementSpec(0, 0, False, False, 0),
+        priority=priority,
+    )
+    for palette, retention, low, priority in ((MUSIC_PALETTE[::2], 50, 0, 1), (MUSIC_PALETTE[1::2], 20, 50, 0))
+)
+_SHINE = (
+    preset_layer(
+        palette=MUSIC_PALETTE,
+        selection=(2, 20, 10),
+        brightness_blocks=brightness_block(0, 240, 0, 0, 255, 0),
+        colour_speed=240,
+        colour_retention=0,
+        distribution=(False, 1),
+        brightness_gradient=True,
+        selected_movement=LayeredMovementSpec(0, 0, False, False, 240),
+        overall_movement=LayeredMovementSpec(0, 1, True, False, 240),
+        priority=1,
+    ),
+    preset_layer(
+        palette=(BLUE,),
+        selection=(1, 0, 0),
+        brightness_blocks=brightness_block(0, 0, 0, 0, 20, 20),
+        colour_speed=0,
+        colour_retention=50,
+    ),
+)
+_METEOR, _METEOR_REVERSE = meteor_layers()
+_SHOWER, _SHOWER_REVERSE = shower_layers(_LIGHTS)
+_BLOOM, _BLOOM_REVERSE, _BLOOM_OUT = bloom_layers(_LIGHTS)
+_STACK, _STACK_REVERSE = stack_layers()
+_NORMAL_PRESETS = tuple(
+    LayeredPreset(identifier, name, "advanced", layers, _NORMAL_SCENE)
+    for identifier, name, layers in (
+        (20, "Brilliant / Colorful 1", tuple(replace(layer, colour_retention=50) for layer in _BRILLIANT)),
+        (21, "Brilliant / Colorful 2", _BRILLIANT),
+        (22, "Colorful Sky", _SKY),
+        (23, "Meteor 1", _METEOR),
+        (24, "Meteor 2", _METEOR_REVERSE),
+        (25, "Meteor Shower 1", _SHOWER),
+        (26, "Meteor Shower 2", _SHOWER_REVERSE),
+        (27, "Shine", _SHINE),
+        (28, "Bloom 1", _BLOOM),
+        (29, "Bloom 2", _BLOOM_REVERSE),
+        (30, "Bloom 3", _BLOOM_OUT),
+        (31, "Stack 1", _STACK),
+        (32, "Stack 2", _STACK_REVERSE),
+    )
+)
 _RGB_SCENE_CODES = frozenset({0, 1, 4, 5, 7, 8, 9, 15})
 _RGBIC_SCENE_CODES = frozenset({0, 1, 4, 5, 7, 8, 9, 10, 15, 16, 21, 22})
 
@@ -249,9 +343,7 @@ MODEL = Model(
                 Case(
                     (When("1.04.00", "1.00.02"), When(hardware_at_least="1.00.02", protocol_ids=_LATER_IDS)),
                     {
-                        "effects.layered": EffectRoute(
-                            Transfer.A3, Start.SCENE, default_code=_NORMAL_PRESETS[0].scene_code
-                        ),
+                        "effects.layered": EffectRoute(Transfer.A3, Start.SCENE, default_code=_NORMAL_SCENE),
                         "layered_presets": _NORMAL_PRESETS,
                     },
                 ),

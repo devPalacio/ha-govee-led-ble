@@ -1,13 +1,19 @@
-"""Independent untouched template body witnesses."""
+"""Grouped template bodies, editor inputs and grants."""
 
+import json
+from dataclasses import replace
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
-from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content
-from custom_components.ha_govee_led_ble.effects.scenes import layer_from_content
-from custom_components.ha_govee_led_ble.models.grouped_presets import template_seeds
+from custom_components.ha_govee_led_ble.effects.compiler import compile_content
+from custom_components.ha_govee_led_ble.effects.content import EffectError
+from custom_components.ha_govee_led_ble.effects.templates import layered_template
+from custom_components.ha_govee_led_ble.models.h66a0 import MODEL
+from custom_components.ha_govee_led_ble.models.vocab import resolve
 from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import layered_effect_body
+from custom_components.ha_govee_led_ble.runtime.intents import LayeredEffect, frames
 
 
 @pytest.mark.parametrize(
@@ -19,13 +25,57 @@ from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import la
     ],
 )
 def test_untouched_template_bodies(ic_count: int, digest: str) -> None:
-    seeds = template_seeds(ic_count)
+    model = resolve(MODEL, None, None, lights=ic_count)
+    seeds = model.layered_presets
     assert tuple(seed.preset_id for seed in seeds) == tuple(range(17, 26))
     assert all(seed.scene_code == 2002 for seed in seeds)
-    bodies = [
-        layered_effect_body([layer_from_content(preset_layer_content(layer)) for layer in seed.layers], None)
-        for seed in seeds
-    ]
+    bodies = []
+    for seed in seeds:
+        intent = compile_content(model, layered_template(model, seed.preset_id)).intent
+        assert isinstance(intent, LayeredEffect)
+        bodies.append(layered_effect_body(intent.layers, None))
     assert [len(body) for body in bodies] == [46, 46, 94, 94, 130, 130, 127, 79, 79]
     # Independent reference bytes after default updates, in menu order.
     assert sha256(b"".join(bodies)).hexdigest() == digest
+
+
+def test_edited_palettes_and_controls_reach_the_selected_layers() -> None:
+    model = resolve(MODEL, None, None, lights=81)
+    wire = bytearray()
+    for preset in range(17, 26):
+        draft = layered_template(model, preset)
+        assert "directions" not in draft["editor"] and "direction" not in draft["grouped"]
+        draft["grouped"].update(
+            palettes=[[[group, i, 71] for i in range(5 + group)] for group in range(1 if preset <= 20 else 2)],
+            value=211 if preset <= 20 else 99,
+        )
+        wire.extend(b"".join(frames(model, compile_content(model, draft).intent)))
+    assert sha256(wire).hexdigest() == "c88a13571673f193dd24d42a64a61d894b511461acb6073ba7720100531adf55"
+
+
+@pytest.mark.parametrize(
+    ("preset", "patch"),
+    [(19, {"palettes": [[[1, 2, 3]]]}), (21, {"direction": 1}), (24, {"value": 24})],
+)
+def test_invalid_grouped_fields_are_not_uploaded(preset, patch) -> None:
+    model = resolve(MODEL, None, None)
+    draft = layered_template(model, preset)
+    draft["grouped"].update(patch)
+    with pytest.raises(EffectError):
+        compile_content(model, draft)
+
+
+def test_fresh_grouped_input_requires_matching_geometry_and_grant() -> None:
+    model = resolve(MODEL, None, None, lights=81)
+    draft = layered_template(model, 19)
+    with pytest.raises(EffectError, match="geometry"):
+        compile_content(resolve(MODEL, None, None, lights=90), draft)
+    with pytest.raises(EffectError, match="recipe"):
+        compile_content(replace(model, layered_recipe=None), draft)
+
+
+def test_replay_pre_extraction_stored_layers() -> None:
+    stored = json.loads((Path(__file__).parent / "fixtures" / "h66a0_saved_layered.json").read_text())
+    model = resolve(MODEL, "1.06.10", "1.00.05", (10, 1))
+    packets = frames(model, compile_content(model, stored).intent)
+    assert sha256(b"".join(packets)).hexdigest() == "c4bcfbdeee23fc18bfd898e1d885f03390453fa21348ab5cc9ac4fbdc936d7ea"

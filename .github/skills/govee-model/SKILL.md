@@ -34,6 +34,7 @@ rules), `models/vocab.py` and the closest existing model. Moving a model over fr
 3. **Compare** with the model folder, its `.ksy` and the routes that use them; the rules against the brief's list of
    checks, where a rule doing two checks is a defect. For `repair`, start at the reported operation and identity and
    find the earliest divergence; where the cause is disputed, someone other than the author traces it again.
+   For presets, follow [Tracing preset ownership](../../../docs/models.md#tracing-preset-ownership).
 4. **Act:**
    - `add`: write the model's files as [models](../../../docs/models.md) says, `experimental=True` for a new model.
    - `repair`: fix the root cause where it lives (model data and `<sku>.ksy` before shared code, removing any

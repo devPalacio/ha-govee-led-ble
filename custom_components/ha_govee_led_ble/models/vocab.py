@@ -51,6 +51,7 @@ from .authoring import (
 )
 from .catalogue import Scene, SceneType, scenes
 from .geometry import ConfiguredStrings, Geometry, Recipe, SectionLayout
+from .layer_patterns import bloom_layers, meteor_layers, shower_layers, stack_layers
 from .layered_presets import (
     DEFAULT_BLANK_LAYER,
     LayeredAreaSpec,
@@ -62,6 +63,8 @@ from .layered_presets import (
     LayeredSelectionSpec,
     rgbic_layered_presets,
 )
+from .layered_presets import _brightness as brightness_block
+from .layered_presets import _layer as preset_layer
 from .music import (
     BLUE,
     CYAN,
@@ -85,7 +88,6 @@ from .music import (
     RgbicMusicOptions,
     rgbic_music,
 )
-from .normal_layered_presets import rgbic_normal_layered_presets
 from .rules import (
     Case,
     IdentityValue,
@@ -1168,12 +1170,16 @@ __all__ = [
     "WholeColourLayout",
     "Writers",
     "any_identity",
+    "bloom_layers",
+    "brightness_block",
     "brightness_percent",
     "build",
     "facet",
+    "meteor_layers",
     "outcomes",
     "palette_families",
     "parse",
+    "preset_layer",
     "raw_outcomes",
     "replace",
     "required",
@@ -1181,8 +1187,9 @@ __all__ = [
     "resolve_rules",
     "rgbic_layered_presets",
     "rgbic_music",
-    "rgbic_normal_layered_presets",
     "scenes",
     "segment_mask_lsb",
     "segment_mask_pair",
+    "shower_layers",
+    "stack_layers",
 ]

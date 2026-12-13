@@ -140,6 +140,11 @@ The suite tests the foundations, never one model. The rules:
 - **A fix extends or replaces the test that should have caught it** before adding one. Not tested: Kaitai output
   itself, HA internals, one test per device, one test per bug report.
 - Tests are as concise as the code.
+- Put preset roster, identity gates and model-specific byte witnesses in `tests/models/`, extending the checker
+  and its records first.  Keep `tests/effects/` cases synthetic: test compiler, validation and replay behaviour,
+  not a production menu.  Enumerate consumers by their declared recipe for catalogue-wide checks.
+- Exercise offline library create/update at the Studio WebSocket boundary in `tests/contract/test_studio.py`.
+  Use `frontend/tests/` for behaviour the client owns, not to repeat compiler or storage checks.
 
 | Folder | What it covers |
 | --- | --- |
@@ -167,7 +172,8 @@ The suite tests the foundations, never one model. The rules:
 
 A review also asks, by area. Each question points at the standard that answers it:
 
-- **Shared code:** Would a second model use this unchanged? ([Architecture §1](docs/rebuild/architecture.md#1-principles))
+- **Shared code:** What existing operation or recipe did you reuse? Which consumers should change together
+  if it changes, and why? ([Architecture §1](docs/rebuild/architecture.md#1-principles))
 - **A model:** Is each rule one reference check, with the evidence recorded? ([Models](docs/models.md))
 - **Tests:** Does the test fail without the change, and would it survive replacing the lamp? ([Tests](#tests))
 - **Documents:** Does exactly one document own each fact, and is it still true? ([Code standards](#code-standards))

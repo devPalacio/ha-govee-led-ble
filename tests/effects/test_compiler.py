@@ -46,7 +46,6 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     build,
     outcomes,
     resolve,
-    rgbic_layered_presets,
     rgbic_music,
 )
 from custom_components.ha_govee_led_ble.runtime.intents import (
@@ -1164,7 +1163,7 @@ def test_rgbic_music_scales_bounds_and_wire_tails_across_light_counts() -> None:
 
 
 @pytest.mark.parametrize("sections", [SectionLayout(per_section=2, max_sections=15), 14])
-def test_reported_count_music_and_layered_presets_equal_a_fresh_build(sections) -> None:
+def test_reported_count_sets_music_and_segment_bounds(sections) -> None:
     strip = replace(
         HRGBIC,
         geometry=Geometry(sections, lights=20, fit_layered=True),
@@ -1174,7 +1173,6 @@ def test_reported_count_music_and_layered_presets_equal_a_fresh_build(sections) 
     reported = resolve(strip, "1.06.00", "1.00.03", lights=13)
 
     assert reported.music == replace(rgbic_music(13), recipe=Recipe.RGBIC)
-    assert reported.layered_presets == rgbic_layered_presets(13)
     assert reported.segments == (7 if isinstance(sections, SectionLayout) else sections)
     if isinstance(sections, SectionLayout):
         assert reported.light_capacity == 20

@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any, get_args, get_type_hints
 from ..protocol.advertisement import ProtocolId
 from .authoring import resolve_palette
 from .geometry import Recipe
-from .grouped_presets import template_seeds
 from .layered_presets import rgbic_layered_presets
 from .music import RGBIC_SLUGS, Music, rgbic_music
 from .versions import Version, parse
@@ -266,6 +265,8 @@ def build(model: Model) -> Model:
     if model.layered_recipe is Recipe.RGBIC and lights is not None and lights >= 1:
         layered = rgbic_layered_presets(lights)
     elif model.layered_recipe is Recipe.GROUPED_METEORS and lights is not None:
+        from .h66a0.presets import template_seeds  # noqa: PLC0415 - model declaration imports vocab.
+
         layered = template_seeds(lights)
     if (
         music is model.music

@@ -7,6 +7,8 @@
 2. Kaitai schemas define message layouts: one `.ksy` per SKU, built from shared blocks named for what they describe.
    The integration checks every outgoing frame against the model's schema before sending it.
 3. A model is data only. Its `Model` declaration grants capabilities; importing a block grants nothing.
+   The model chooses which presets it offers, their order, editor limits and activation route.
+   Shared code performs operations such as building a layer pattern. Sharing a pattern does not share a menu.
    Keep model-specific logic out of shared code, model folders and feature tests.
 4. Show a requested value as unconfirmed until the lamp provides the evidence the model requires (§4).
    A timer never confirms a write.

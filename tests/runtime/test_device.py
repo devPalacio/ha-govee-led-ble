@@ -29,7 +29,6 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     SectionLayout,
     VideoSetting,
     When,
-    rgbic_layered_presets,
     rgbic_music,
 )
 from custom_components.ha_govee_led_ble.protocol.transport import A1_PREFIX, A3_PREFIX, COMMAND_PREFIX, QUERY_PREFIX
@@ -1452,7 +1451,7 @@ async def test_fixed_sections_observe_both_count_directions_against_factory_geom
             current = device.identity.current
             assert (current.segments, current.lights) == (14, count)
             assert current.music == replace(rgbic_music(count), recipe=Recipe.RGBIC)
-            assert current.layered_presets == rgbic_layered_presets(count)
+            assert current.layered_presets[3].layers[0].selection.param_2 == count // 5
 
         lamp.versions[Domain.firmware] = b"0.99.00"
         assert await device.submit(Query(Read.FIRMWARE))

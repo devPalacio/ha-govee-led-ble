@@ -17,7 +17,7 @@ from custom_components.ha_govee_led_ble.effects.compiler import compile_content,
 from custom_components.ha_govee_led_ble.effects.content import EffectError
 from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content
 from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content
-from custom_components.ha_govee_led_ble.effects.templates import music_template
+from custom_components.ha_govee_led_ble.effects.templates import layered_template, music_template
 from custom_components.ha_govee_led_ble.models import registry
 from custom_components.ha_govee_led_ble.models.catalogue import Scene as CatalogueScene
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType, scenes
@@ -112,7 +112,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     settings,
 )
 from tests.fake_lamp import bulk_frames, frame
-from tests.lamps import HPAGES, HVIDEO, INDEXED_PARTS, PAIRED_MUSIC, PARTS
+from tests.lamps import HPAGES, HRGBIC, HVIDEO, INDEXED_PARTS, PAIRED_MUSIC, PARTS
 from tests.models.check import _bar_colour_settings, _recipes, _settings, _templates, check
 from tests.models.check import parts as check_parts
 
@@ -414,6 +414,48 @@ def test_ble_names_only_match_the_named_prefix_forms() -> None:
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.sku)
 def test_model_is_consistent(model: Model) -> None:
     assert check(model) == []
+
+
+@pytest.mark.parametrize("model", [m for m in MODELS if m.layered_recipe == Recipe.RGBIC], ids=lambda m: m.sku)
+def test_ordinary_layered_menu_uses_installed_count_and_starts_each_preset(model: Model) -> None:
+    current = resolve(model, None, None)
+    lights = current.lights
+    assert lights is not None
+    assert [preset.preset_id for preset in current.layered_presets] == list(range(501, 508))
+    wire = bytearray()
+    for preset in current.layered_presets:
+        content = layered_template(current, preset.preset_id)
+        if preset.preset_id == 504:
+            assert [layer.selection.param_2 for layer in preset.layers] == [max(1, lights // 5)] * 3
+        if preset.preset_id == 506:
+            assert [layer.selection.param_2 for layer in preset.layers[-2:]] == [max(1, lights // 2)] * 2
+        packets = frames(current, compile_content(current, content).intent)
+        wire.extend(b"".join(packets))
+        assert packets[-1][:5] == b"\x33\x05\x04" + preset.preset_id.to_bytes(2, "little")
+    # Ordered uploads and activation captured before extracting the other menus.
+    assert (
+        sha256(wire).hexdigest()
+        == {
+            15: "dec3413d1ffdceed7c3ce2472636fe89106d81d1c1745b0aba3940d13df7bec3",
+            20: "a834532a34c33b46d703976f61ac72379eedb4ee45a249c84be4876c804ccd40",
+            30: "ad9171117b6f982c7e9dfe7b19e63b4af335028b98e17372648fbe5600b476f9",
+            36: "ad9171117b6f982c7e9dfe7b19e63b4af335028b98e17372648fbe5600b476f9",
+            45: "238e253737dd7d9c91b3d4ec0f6e8e83acbb0c87c1bf1eddab350e9c36520534",
+            200: "9529f8a2cccd916444d5e6cf07ccd53f749d48d25ef7f176daa152d43794af8b",
+        }[lights]
+    )
+
+
+@pytest.mark.parametrize(
+    ("lights", "depths"), [(None, None), (0, None), (-1, None), (1, (1, 1)), (9, (1, 4)), (10, (2, 5))]
+)
+def test_ordinary_recipe_handles_missing_and_boundary_counts(lights, depths) -> None:
+    presets = build(replace(HRGBIC, geometry=replace(HRGBIC.geometry, lights=lights))).layered_presets
+    if depths is None:
+        assert not presets
+    else:
+        shower, bloom = presets[3], presets[5]
+        assert (shower.layers[0].selection.param_2, bloom.layers[-1].selection.param_2) == depths
 
 
 @pytest.mark.parametrize("firmware", ["1.02.03", "1.10.00"])

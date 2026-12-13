@@ -1,10 +1,53 @@
-"""Studio documents under concurrent writers."""
+"""Studio service and storage contracts."""
 
 import asyncio
+from dataclasses import replace
+from hashlib import sha256
+from typing import Any
 
-from custom_components.ha_govee_led_ble.effects.content import Item
+import pytest
+
+from custom_components.ha_govee_led_ble.effects.compiler import compile_content
+from custom_components.ha_govee_led_ble.effects.content import EffectError, Item
+from custom_components.ha_govee_led_ble.models.vocab import Recipe, resolve
+from custom_components.ha_govee_led_ble.runtime.intents import frames
 from custom_components.ha_govee_led_ble.storage import Document
+from custom_components.ha_govee_led_ble.studio import Studio
 from custom_components.ha_govee_led_ble.studio.store import LIBRARY, STORES, Library
+from tests.lamps import HRGBIC
+
+
+async def test_offline_grouped_create_and_update_reopen_as_expanded_records(hass) -> None:
+    studio = Studio(hass)
+    await studio.load()
+    draft: dict[str, Any] = {
+        "kind": "layered",
+        "preset_id": 19,
+        "layers": [],
+        "grouped": {
+            "recipe": "grouped_meteors",
+            "lights": 81,
+            "value": 253,
+            "palettes": [[[1, 0, 0], [0, 2, 0], [0, 0, 3]]],
+        },
+        "editor": {},
+    }
+    item = await studio.create("Rain", draft, None)
+    draft["grouped"]["value"] = 211
+    updated = await studio.update(item.id, item.name, draft, item.version, item.updated_at, None)
+    reopened = Studio(hass)
+    await reopened.load()
+    content = reopened.library.get(item.id).content
+    assert content == updated.content != item.content
+    assert set(content) == {"kind", "preset_id", "layers"}
+    assert content["preset_id"] == 19
+    assert [layer["overall_movement"]["speed"] for layer in content["layers"]] == [211] * 3
+    assert [layer["selection"]["param_2"] for layer in content["layers"]] == [16] * 3
+    resized = resolve(replace(HRGBIC, layered_recipe=Recipe.GROUPED_METEORS), None, None, lights=90)
+    replay = frames(resized, compile_content(resized, content).intent)
+    assert sha256(b"".join(replay)).hexdigest() == "2752a6c97f079ae8bbba839ea9468c37a543fe5af42572131f74a49b8d155821"
+    with pytest.raises(EffectError, match="fresh"):
+        await studio.create("Ambiguous", {**draft, "layers": content["layers"]}, None)
 
 
 async def test_concurrent_library_writes_keep_every_item(hass) -> None:

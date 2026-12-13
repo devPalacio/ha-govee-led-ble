@@ -238,10 +238,7 @@ and you extend it with what you learn. It stays outside the repository.
   the resolved light count. Light-dependent music modes and
   layered presets declare a closed `Recipe` (`Music(recipe=Recipe.RGBIC)`, `layered_recipe=Recipe.RGBIC`) rather than
   pre-building factory values; `resolve()` builds them for the resolved light count alongside any fixed `music.modes`.
-  Fixed-count normal RGBIC templates use `rgbic_normal_layered_presets(lights)` and the existing layered language;
-  their presets retain the normal scene activation code rather than a palette DIY start.
-  `layered_recipe=Recipe.GROUPED_METEORS` offers fresh Meteor, Shower, Bloom and Stack templates with grouped colours.
-  Each preset selects its own fixed-direction seed at the resolved light count. Saved expanded layers bypass grouped expansion.
+  For the distinction between the ordinary recipe, normal templates and grouped seeds, see [Tracing preset ownership](#tracing-preset-ownership).
 - **Music variations:** `Music.rgbic.scaled_piano` selects the count-dependent piano key and speed behaviour, and
   `scaled_day_and_night` selects its count, speed and speed limit. Add `positional_day_and_night` when the segment
   picker sets wire speed (clamped to the speed range), the speed picker enables fade only at one, and the gradient
@@ -272,7 +269,25 @@ and you extend it with what you learn. It stays outside the repository.
   Targeted edits are independent requests, not an automatic multi-colour transaction.
 - **Shared pieces come from `vocab`** (`STANDARD_CONFIRM`, `STANDARD_MUSIC_MODES`, `MUSIC_PALETTE`); never copy them.
   Keep a model-specific spec or preset in `models/<sku>/__init__.py` (using `vocab` constructors) until a second model
-  uses it unchanged.
+  uses it unchanged.  H66A0's grouped presets and editor rules may live together in a sibling module under
+  `models/h66a0/`: both online preview and offline save need the same rules, but they serve one model contract.
+  A second caller is not necessarily a second model.  If another model needs the same pattern but a different
+  menu or editor, reuse the pattern rather than importing H66A0's catalogue.
+
+## Tracing preset ownership
+
+1. Start with the vocabulary and the route.  For a layered preset, find where the model selects its recipe,
+   how its light count reaches the builder, and which route uploads and starts the result.
+2. Find the nearest implementation.  The ordinary RGBIC layered recipe is one reusable menu: a model explicitly
+   selects it and it resolves at that model's light count.  Reuse it when the whole contract matches.
+3. Follow consumers and tests before sharing a smaller piece.  Trace a fresh Studio draft through offline
+   create/update, then follow an expanded saved record through reopen and apply.  Check model byte records
+   for what the lamp receives; the Studio contract tests show what can be saved without a lamp.
+4. Compare what can vary independently.  H6117's ordered normal templates (IDs 20–32) use a normal scene start;
+   offering the menu for an identity does not itself grant BLE upload.  H66A0's grouped seeds (17–25) instead
+   select editor families, colour targets, bounds and defaults.  Fresh grouped input expands at the draft's
+   geometry; reopening expanded layers does not reconstruct grouped controls.  Applying still requires the
+   target's grant and compatible geometry.  Share identical pattern construction, not either menu's choices.
 
 ## Layout of `__init__.py`
 
