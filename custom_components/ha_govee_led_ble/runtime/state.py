@@ -58,6 +58,13 @@ class DeviceState:
         value = self.value(key)
         return self.remembered.get(key) if value is None else value
 
+    def requires_fresh_position(self, key: object) -> bool:
+        return key == Read.HDR_CONTRAST or (
+            key == Read.WHITE_BALANCE
+            and (video := self._model().video) is not None
+            and video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+        )
+
     def request(
         self, values: Mapping[FieldKey, object], *, guarded: set[FieldKey] | None = None
     ) -> dict[FieldKey, int]:
@@ -70,13 +77,9 @@ class DeviceState:
             item = self.field(key)
             item.generation += 1
             item.requested, item.confirmed, item.stale = value, False, True
-            direct_white_balance = (
-                key == Read.WHITE_BALANCE.value
-                and (video := self._model().video) is not None
-                and video.white_balance is WhiteBalanceScale.DIRECT_POSITION
-            )
-            item.required = {} if direct_white_balance or (guarded and key in guarded) else None
-            if direct_white_balance:
+            strict_readback = self.requires_fresh_position(key)
+            item.required = {} if strict_readback or (guarded and key in guarded) else None
+            if strict_readback:
                 item.pending.add(item.generation)
             generations[key] = item.generation
         return generations

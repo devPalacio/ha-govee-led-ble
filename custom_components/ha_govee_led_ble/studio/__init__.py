@@ -82,7 +82,13 @@ class Session:
     last_music_observation: int | None = None
 
 
-def _require_restorable_white_balance(model: Model, intent: intents.Intent, snapshot: intents.Snapshot | None) -> None:
+def _require_restorable_video_settings(model: Model, intent: intents.Intent, snapshot: intents.Snapshot | None) -> None:
+    if (
+        isinstance(intent, intents.VideoIntent)
+        and any(isinstance(setting, intents.HdrContrast) for setting in intent.settings)
+        and (snapshot is None or Read.HDR_CONTRAST.value not in snapshot.settings)
+    ):
+        raise SessionError("recovery_not_ready", "the light's active HDR contrast position is not known yet")
     if (
         model.video is not None
         and model.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
@@ -494,7 +500,7 @@ class Studio:
                         raise SessionError("recovery_not_ready", "the light's static appearance is not known yet")
             elif device.commands.owner is not session:
                 return  # something else changed the light since our last write: Live is over
-            _require_restorable_white_balance(coordinator.resolved, compiled.intent, session.snapshot)
+            _require_restorable_video_settings(coordinator.resolved, compiled.intent, session.snapshot)
             self._status(
                 session,
                 "writing",

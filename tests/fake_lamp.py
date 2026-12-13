@@ -90,6 +90,7 @@ _INLINE_VIDEO_ECHO = slice(2, 13)
 _DISPLAY_SETTING = Domain.display_setting
 _RELATIVE_BRIGHTNESS = Domain.relative_brightness
 WHITE_BALANCE, WHITE_BALANCE_POSITION, BLANK_SCREEN, BLACK_BORDER = 0x00, 0x06, 0x0A, 0x0B
+HDR_CONTRAST = 0x11
 AUTO_GAINS = bytes(3)  # video_settings.ksy white_balance: not manual
 _CAMERA_REGISTERS = (Domain.strip_direction, Domain.camera_position, Domain.gradual, Domain.gradual_early)
 HEALTHY = 1  # camera_controls.ksy camera_status
@@ -228,9 +229,10 @@ class Lamp:
         self.low_blue_light_ack: Literal["accepted", "unanswered", "unsolicited"] = "accepted"
         self.white_balance = AUTO_GAINS
         self.white_balance_position: bytes | None = None
-        self.blank_screen, self.black_border = (
+        self.blank_screen, self.black_border, self.hdr_contrast = (
             bytes([0, 2, 10, 0, 120, 0]),  # off, same tone, 10 s and 120 s
             bytes([0]),
+            bytes([0, 50]),
         )
         self.edges = bytes([1, 4, 100, 100, 100, 100])  # video_settings.ksy relative_brightness: four edges
         self.dreamview = {  # reply bodies by query domain; dreamview.ksy
@@ -415,6 +417,8 @@ class Lamp:
                 self.white_balance = payload
             elif command.body.setting == WHITE_BALANCE_POSITION:
                 self.white_balance_position = payload
+            elif command.body.setting == HDR_CONTRAST:
+                self.hdr_contrast = payload
             elif command.body.setting == BLACK_BORDER:
                 self.black_border = payload
             else:
@@ -540,6 +544,8 @@ class Lamp:
             payload = (
                 AUTO_GAINS + self.white_balance
                 if group == WHITE_BALANCE
+                else self.hdr_contrast
+                if group == HDR_CONTRAST
                 else self.black_border
                 if group == BLACK_BORDER
                 else self.blank_screen

@@ -58,6 +58,7 @@ def video_template(model: Model, slug: str) -> dict[str, Any]:
             else None
         ),
         "blank_screen": False if "blank_screen" in settings and not video.fresh_mode else None,
+        **({"hdr_contrast": None} if "hdr_contrast" in settings else {}),
         **({"black_border": None} if "black_border" in settings else {}),
     }
 

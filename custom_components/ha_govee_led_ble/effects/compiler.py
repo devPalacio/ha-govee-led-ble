@@ -7,6 +7,7 @@ from typing import Any
 from ..models.catalogue import Scene
 from ..models.music import MusicMode, check_music_palette, check_music_parameters
 from ..models.vocab import (
+    HDR_POSITIONS,
     INLINE_VIDEO_ZONES,
     BlankScreenPolicy,
     BlankScreenTimerChoices,
@@ -57,6 +58,7 @@ _ALLOWED_VIDEO_KEYS = frozenset(
         "relative_brightness",
         "blank_screen",
         "black_border",
+        "hdr_contrast",
         *_BLANK_POLICY,
     }
 )
@@ -387,6 +389,8 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
             settings.append(intents.EdgeBrightness(tuple(level for level in zones if level is not None)))
     if blank is not None:
         settings.append(intents.BlankScreen(blank, policy))
+    if content.get("hdr_contrast") is not None:
+        settings.append(intents.HdrContrast(integer(content, "hdr_contrast", HDR_POSITIONS.start, HDR_POSITIONS[-1])))
     if content.get("black_border") is not None:
         settings.append(intents.BlackBorder(_flag(content, "black_border")))
     return intents.VideoIntent(content["mode"], **given, settings=tuple(settings))

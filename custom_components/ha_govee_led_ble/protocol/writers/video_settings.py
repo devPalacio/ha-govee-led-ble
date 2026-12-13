@@ -66,6 +66,12 @@ def blank_screen(enabled: bool, detection: int, low_brightness_seconds: int, sam
     return serialize_frame(root)
 
 
+def hdr_contrast(position: int) -> bytes:
+    root, payload = _display_setting(Video.DisplaySettingId.hdr_contrast, Video.HdrContrast, 2)
+    payload.enabled, payload.position = 1, position
+    return serialize_frame(root)
+
+
 def black_border(enabled: bool) -> bytes:
     root, payload = _display_setting(Video.DisplaySettingId.black_border, Video.BlackBorder, 1)
     payload.is_on = int(enabled)

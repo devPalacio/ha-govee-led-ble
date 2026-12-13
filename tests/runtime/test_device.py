@@ -61,7 +61,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     steps,
 )
 from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
-from custom_components.ha_govee_led_ble.studio import SessionError, _require_restorable_white_balance
+from custom_components.ha_govee_led_ble.studio import SessionError, _require_restorable_video_settings
 from tests.fake_lamp import ADDRESS, Domain, Lamp, Speaks, frame
 from tests.lamps import BORDER_VIDEO, DIRECT_VIDEO, HVIDEO, PAIRED_MUSIC, PARTS
 from tests.lamps import HRGBIC as MODEL
@@ -725,7 +725,7 @@ def test_direct_white_balance_snapshot_refuses_an_unconfirmed_position(hass, obs
     assert snapshot is not None
     assert "white_balance" not in snapshot.settings
     with pytest.raises(SessionError, match="white-balance position"):
-        _require_restorable_white_balance(DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(75),)), snapshot)
+        _require_restorable_video_settings(DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(75),)), snapshot)
     device.state.confirm(generations)
     device.state.finish(generations)
     device.state.observe({"white_balance": observed})
@@ -771,7 +771,7 @@ async def test_direct_white_balance_live_refuses_snapshot_while_a_write_awaits_c
                 assert snapshot is not None
                 assert "white_balance" not in snapshot.settings
                 with pytest.raises(SessionError, match="white-balance position"):
-                    _require_restorable_white_balance(
+                    _require_restorable_video_settings(
                         DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(75),)), snapshot
                     )
             finally:
@@ -831,7 +831,7 @@ async def test_direct_white_balance_refresh_cannot_settle_a_queued_or_running_wr
                 assert item.pending and not item.confirmed and item.requested == 100
                 snapshot = device.snapshot()
                 with pytest.raises(SessionError, match="white-balance position"):
-                    _require_restorable_white_balance(
+                    _require_restorable_video_settings(
                         DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(75),)), snapshot
                     )
             finally:
@@ -944,7 +944,7 @@ async def test_direct_white_balance_cancel_newer_request_preserves_an_older_infl
                 assert item.pending == {older_generation} and item.requested is None
                 device.state.settle()
                 with pytest.raises(SessionError, match="white-balance position"):
-                    _require_restorable_white_balance(
+                    _require_restorable_video_settings(
                         DIRECT_VIDEO, VideoIntent("movie", settings=(WhiteBalance(25),)), device.snapshot()
                     )
             finally:

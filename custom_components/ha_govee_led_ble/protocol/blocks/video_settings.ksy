@@ -31,11 +31,15 @@ enums:
     0x06: white_balance_position
     0x0a: blank_screen
     0x0b: black_border
+    0x11: hdr_contrast
     0x12: calibrate_white_balance
     0x13: white_balance_calibrated
   blank_screen_detection:
     0x01: low_brightness
     0x02: same_tone
+  hdr_position_limit:
+    1: minimum
+    4: maximum
   white_balance_position_limit:
     1: minimum
     100: maximum
@@ -55,6 +59,7 @@ types:
             'display_setting_id::white_balance': white_balance
             'display_setting_id::white_balance_position': white_balance_position
             'display_setting_id::blank_screen': blank_screen
+            'display_setting_id::hdr_contrast': hdr_contrast
             'display_setting_id::black_border': black_border
       - id: unknown_tail
         size-eos: true
@@ -90,7 +95,7 @@ types:
       - id: len
         type: u1
       - id: payload
-        size: 'setting == display_setting_id::white_balance_calibrated or setting == display_setting_id::black_border or setting == display_setting_id::white_balance_position ? 1 : len'
+        size: 'setting == display_setting_id::hdr_contrast ? 2 : setting == display_setting_id::white_balance_calibrated or setting == display_setting_id::black_border or setting == display_setting_id::white_balance_position ? 1 : len'
         type:
           switch-on: setting
           cases:
@@ -98,6 +103,7 @@ types:
             'display_setting_id::white_balance': white_balance_state
             'display_setting_id::white_balance_position': white_balance_position_state
             'display_setting_id::blank_screen': blank_screen
+            'display_setting_id::hdr_contrast': hdr_contrast_state
             'display_setting_id::black_border': black_border
       - id: unknown_tail
         size-eos: true
@@ -125,6 +131,24 @@ types:
   white_balance_position_state:
     doc: The raw position; a value outside the writable scale stays unknown.
     seq:
+      - id: position
+        type: u1
+  hdr_contrast:
+    seq:
+      - id: enabled
+        type: u1
+        valid: 1
+      - id: position
+        type: u1
+        valid:
+          min: hdr_position_limit::minimum.to_i
+          max: hdr_position_limit::maximum.to_i
+  hdr_contrast_state:
+    seq:
+      - id: enabled
+        type: u1
+        valid:
+          max: 1
       - id: position
         type: u1
   black_border:

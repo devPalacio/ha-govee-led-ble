@@ -27,7 +27,6 @@ from ..models.vocab import (
     Register,
     Reread,
     SectionLayout,
-    WhiteBalanceScale,
     part_mask_bits,
 )
 from ..protocol.transport import (
@@ -729,13 +728,7 @@ class Commands:
                 fresh = await self.read(queries)
                 if all(key in fresh and self.state.matches(key, value, fresh[key]) for key, value in values.items()):
                     self.state.confirm(generations)
-                    return (
-                        self.state.confirmed(generations)
-                        if evidence is Read.WHITE_BALANCE
-                        and m.video is not None
-                        and m.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
-                        else True
-                    )
+                    return not self.state.requires_fresh_position(evidence) or self.state.confirmed(generations)
         except UnansweredError:
             return False  # the write was sent; the value stays requested until the next connection reads it
         return False
@@ -889,7 +882,13 @@ class Commands:
                 return result
             case intents.VideoIntent() if m.video is not None:
                 return {"mode": intents.leaves(m, intent), **intents.setting_fields(m, intent)}
-            case intents.WhiteBalance() | intents.EdgeBrightness() | intents.BlankScreen() | intents.BlackBorder():
+            case (
+                intents.WhiteBalance()
+                | intents.EdgeBrightness()
+                | intents.BlankScreen()
+                | intents.BlackBorder()
+                | intents.HdrContrast()
+            ):
                 return intents.setting_fields(m, intent)
             case _ if isinstance(intent, intents.DREAMVIEW_INTENTS):
                 return intents.setting_fields(m, intent)

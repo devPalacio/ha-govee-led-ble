@@ -231,6 +231,11 @@ STANDARD_EFFECTS: Mapping[EffectKind, EffectRoute] = MappingProxyType(
 )
 
 
+HDR_POSITIONS = range(
+    int(video_settings.Video.HdrPositionLimit.minimum), int(video_settings.Video.HdrPositionLimit.maximum) + 1
+)
+
+
 class VideoSetting(StrEnum):
     """What a video profile may set besides its mode; values are Studio's control names."""
 
@@ -240,6 +245,7 @@ class VideoSetting(StrEnum):
     WHITE_BALANCE = "white_balance"
     RELATIVE_BRIGHTNESS = "relative_brightness"
     BLANK_SCREEN = "blank_screen"
+    HDR_CONTRAST = "hdr_contrast"
     BLACK_BORDER = "black_border"
 
 
@@ -272,6 +278,7 @@ class Read(StrEnum):
     LOW_BLUE_LIGHT = "low_blue_light"
     WHITE_BALANCE = "white_balance"
     BLANK_SCREEN = "blank_screen"
+    HDR_CONTRAST = "hdr_contrast"
     BLACK_BORDER = "black_border"
     RELATIVE_BRIGHTNESS = "relative_brightness"
     DREAMVIEW = "dreamview"
@@ -470,12 +477,13 @@ DREAMVIEW_READS = (
     Read.DREAMVIEW_BRIGHTNESS,
 )
 DISPLAY_SETTING_READS = frozenset(
-    {Read.WHITE_BALANCE, Read.BLANK_SCREEN, Read.BLACK_BORDER, Read.WHITE_BALANCE_CALIBRATED}
+    {Read.WHITE_BALANCE, Read.BLANK_SCREEN, Read.HDR_CONTRAST, Read.BLACK_BORDER, Read.WHITE_BALANCE_CALIBRATED}
 )
 VIDEO_SETTING_READS = {
     VideoSetting.WHITE_BALANCE: Read.WHITE_BALANCE,
     VideoSetting.RELATIVE_BRIGHTNESS: Read.RELATIVE_BRIGHTNESS,
     VideoSetting.BLANK_SCREEN: Read.BLANK_SCREEN,
+    VideoSetting.HDR_CONTRAST: Read.HDR_CONTRAST,
     VideoSetting.BLACK_BORDER: Read.BLACK_BORDER,
 }
 

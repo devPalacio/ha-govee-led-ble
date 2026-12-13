@@ -353,6 +353,7 @@ export interface VideoProfileContent {
   white_balance_position?: number | null;
   relative_brightness?: RelativeBrightness | null;
   blank_screen?: boolean | null;
+  hdr_contrast?: number | null;
   black_border?: boolean | null;
   blank_screen_detection?: number;
   blank_screen_low_brightness_duration_seconds?: number;

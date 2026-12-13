@@ -9,6 +9,7 @@ from ..effects.templates import layered_template, native_template_id
 from ..models.music import MUSIC_PALETTE_MAX, MusicParameterSpec
 from ..models.vocab import (
     DEFAULT_BLANK_LAYER,
+    HDR_POSITIONS,
     Capability,
     EffectKind,
     Model,
@@ -24,6 +25,7 @@ _VIDEO_SETTINGS = (
     VideoSetting.CAPTURE_REGION,
     VideoSetting.SOUND_EFFECTS,
     VideoSetting.BLANK_SCREEN,
+    VideoSetting.HDR_CONTRAST,
     VideoSetting.BLACK_BORDER,
     VideoSetting.SATURATION,
     VideoSetting.WHITE_BALANCE,
@@ -338,6 +340,27 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
             ],
             "blank_screen_policy": None,
             **({"partial": True} if video.fresh_mode else {}),
+        }
+    if setting is VideoSetting.HDR_CONTRAST:
+        return {
+            "id": setting.value,
+            "label": "HDR contrast",
+            "kind": "scalar",
+            "fields": [
+                {
+                    "key": setting.value,
+                    "label": "HDR contrast",
+                    "section": "image",
+                    "control": {
+                        "kind": "number",
+                        "min": HDR_POSITIONS.start,
+                        "max": HDR_POSITIONS[-1],
+                        "default": HDR_POSITIONS.start,
+                    },
+                }
+            ],
+            "blank_screen_policy": None,
+            "partial": True,
         }
     if setting is VideoSetting.BLACK_BORDER:
         return {

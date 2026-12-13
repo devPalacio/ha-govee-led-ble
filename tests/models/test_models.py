@@ -525,6 +525,10 @@ def test_schema_refuses_unlisted_queries_commands_uploads_and_replies(model: Mod
         with pytest.raises(RefusedFrameError):
             guard(model.schema, [_query(read)])
 
+    if not any(VideoSetting.HDR_CONTRAST in resolved.video_settings for resolved in resolved_all):
+        with pytest.raises(RefusedFrameError):
+            guard(model.schema, [video_settings.hdr_contrast(1)])
+
     if not any(VideoSetting.BLACK_BORDER in resolved.video_settings for resolved in resolved_all):
         for enabled in (False, True):
             with pytest.raises(RefusedFrameError):

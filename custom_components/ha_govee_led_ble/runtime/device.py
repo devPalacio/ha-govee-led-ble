@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from homeassistant.core import HomeAssistant
 
-from ..models.vocab import Model, Read, WhiteBalanceScale
+from ..models.vocab import Model
 from ..protocol.advertisement import read_advertisement
 from ..protocol.transport import BulkAssembly
 from . import intents, status
@@ -79,11 +79,7 @@ class Device:
             return None
 
         def reported(key: status.FieldKey) -> object:
-            if (
-                key == Read.WHITE_BALANCE.value
-                and m.video is not None
-                and m.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
-            ):
+            if state.requires_fresh_position(key):
                 item = state.field(key)
                 return item.observed if not item.pending and item.confirmed and not item.stale else None
             return state.reported(key)

@@ -144,6 +144,8 @@ and you extend it with what you learn. It stays outside the repository.
   With no completion after 30 seconds, the result remains unknown and the action is not replayed.
   Gate `Control.WHITE_BALANCE_CALIBRATED` separately for lamps that can report their calibration status.
   An unanswered first diagnostic read is unknown, not a negative result.
+- **HDR contrast:** `VideoSetting.HDR_CONTRAST` admits four active positions (1–4) on `a9/11`.
+  Profiles leave it unchanged unless selected. Disabled or out-of-range reports cannot confirm a write or supply a restorable position.
 - **Black-border removal:** declare `VideoSetting.BLACK_BORDER` in `Video.registers` only where the reference
   exposes it, with any Wi-Fi-firmware gate as a separate rule. It uses the shared `a9/0b` boolean setting,
   independent of blank-screen detection. Studio profiles leave it unchanged when omitted; explicit choices

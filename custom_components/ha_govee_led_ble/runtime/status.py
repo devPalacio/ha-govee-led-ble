@@ -7,6 +7,7 @@ from typing import Any
 from kaitaistruct import KaitaiStructError
 
 from ..models.vocab import (
+    HDR_POSITIONS,
     INLINE_VIDEO_ZONES,
     SINGLE_WHOLE_MUSIC,
     WHOLE_MUSIC,
@@ -437,6 +438,8 @@ def _display_setting(model: Model, data: Any) -> dict[FieldKey, object]:
         }
     if name == Read.WHITE_BALANCE_CALIBRATED.value and Read.WHITE_BALANCE_CALIBRATED in model.reads:
         return {name: bool(payload.calibrated)}
+    if name == Read.HDR_CONTRAST.value and Read.HDR_CONTRAST in model.reads:
+        return {name: payload.position if payload.enabled and payload.position in HDR_POSITIONS else None}
     if name == "black_border" and Read.BLACK_BORDER in model.reads:
         return {name: bool(payload.is_on)}
     if name == "blank_screen":

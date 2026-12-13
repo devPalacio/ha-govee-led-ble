@@ -52,6 +52,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
 from custom_components.ha_govee_led_ble.runtime.intents import (
     BlackBorder,
     BlankScreen,
+    HdrContrast,
     MusicIntent,
     SegmentColour,
     VideoIntent,
@@ -69,6 +70,23 @@ MODEL = resolve(HRGBIC, "1.06.00", "1.00.03", (10, 1))
 FIXED_CODE = 7
 
 ADVANCED = "template:native-diy:501"
+
+
+def test_hdr_positions_are_optional_and_independent_of_saturation() -> None:
+    assert BORDER_VIDEO.video is not None
+    model = replace(BORDER_VIDEO, video=replace(BORDER_VIDEO.video, registers=frozenset({VideoSetting.HDR_CONTRAST})))
+    template = video_template(model, "movie")
+    assert template["hdr_contrast"] is None
+    for position in range(1, 5):
+        intent = compile_content(model, {**template, "hdr_contrast": position}).intent
+        assert isinstance(intent, VideoIntent) and intent.settings == (HdrContrast(position),)
+        assert frames(model, intent.settings[0])[0][:6] == bytes([0x33, 0xA9, 0x11, 2, 1, position])
+    for invalid in (False, 0, 5, 50):
+        with pytest.raises(EffectError, match="hdr_contrast"):
+            compile_content(model, {**template, "hdr_contrast": invalid})
+    omitted = compile_content(model, template).intent
+    assert isinstance(omitted, VideoIntent)
+    assert not complete(omitted, lambda _: None, lambda _: VideoIntent("movie", settings=(HdrContrast(2),))).settings
 
 
 def test_black_border_profile_is_optional_typed_and_admitted_by_wifi_firmware() -> None:

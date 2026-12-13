@@ -12,6 +12,7 @@ from ..models.vocab import (
     ACK,
     DISPLAY_SETTING_READS,
     DREAMVIEW_READS,
+    HDR_POSITIONS,
     INLINE_VIDEO_ZONES,
     NO_COLOUR,
     BlankScreenPolicy,
@@ -181,11 +182,16 @@ class BlankScreen:
 
 
 @dataclass(frozen=True)
+class HdrContrast:
+    position: int
+
+
+@dataclass(frozen=True)
 class BlackBorder:
     enabled: bool
 
 
-type VideoSettingIntent = WhiteBalance | EdgeBrightness | BlankScreen | BlackBorder
+type VideoSettingIntent = WhiteBalance | EdgeBrightness | BlankScreen | BlackBorder | HdrContrast
 DISPLAY_SETTING = "display_setting"
 DREAMVIEW_MODULE, DREAMVIEW_SAME_BRIGHTNESS = "dreamview_module", "same_brightness"  # the query and its setting
 
@@ -346,6 +352,7 @@ type Intent = (
     | EdgeBrightness
     | BlankScreen
     | BlackBorder
+    | HdrContrast
     | SetRegister
     | SetLightCount
     | SetLowBlueLight
@@ -360,6 +367,7 @@ _SETTING_READS = {
     WhiteBalance: Read.WHITE_BALANCE,
     EdgeBrightness: Read.RELATIVE_BRIGHTNESS,
     BlankScreen: Read.BLANK_SCREEN,
+    HdrContrast: Read.HDR_CONTRAST,
     BlackBorder: Read.BLACK_BORDER,
 }
 
@@ -380,6 +388,7 @@ CAPABILITIES = {
     WhiteBalance: Capability.VIDEO,
     EdgeBrightness: Capability.VIDEO,
     BlankScreen: Capability.VIDEO,
+    HdrContrast: Capability.VIDEO,
     BlackBorder: Capability.VIDEO,
 }
 
@@ -470,6 +479,8 @@ def _written(m: Model, key: FieldKey, value: Any) -> Intent | None:
             return EdgeBrightness(value)
         case Read.BLANK_SCREEN.value:
             return BlankScreen(*value)
+        case Read.HDR_CONTRAST.value if type(value) is int and value in HDR_POSITIONS:
+            return HdrContrast(value)
         case Read.BLACK_BORDER.value if isinstance(value, bool):
             return BlackBorder(value)
         case str() if key in Register:
@@ -574,6 +585,8 @@ def evidence(m: Model, intent: Intent) -> Evidence | None:
     """What confirms an intent. A video setting is confirmed by the lamp accepting it, as the reference does."""
     if isinstance(intent, SetRegister):
         return intent.register.read
+    if isinstance(intent, HdrContrast):
+        return Read.HDR_CONTRAST
     if isinstance(intent, BlackBorder):
         return Read.BLACK_BORDER
     if (
@@ -620,7 +633,7 @@ def complete[I: Intent](
                 given = tuple(
                     each
                     for each in default.settings
-                    if not isinstance(each, BlackBorder)
+                    if not isinstance(each, (BlackBorder, HdrContrast))
                     and not (
                         isinstance(each, WhiteBalance)
                         and model is not None
@@ -687,6 +700,8 @@ def setting_fields(m: Model, intent: Intent) -> dict[FieldKey, object]:
             return {Read.RELATIVE_BRIGHTNESS.value: levels}
         case BlankScreen(enabled, policy):
             return {Read.BLANK_SCREEN.value: (enabled, policy or _blank_policy(m))}
+        case HdrContrast(position):
+            return {Read.HDR_CONTRAST.value: position}
         case BlackBorder(enabled):
             return {Read.BLACK_BORDER.value: enabled}
         case DreamviewSwitch(enabled):
@@ -757,7 +772,7 @@ def _build(m: Model, intent: Intent) -> list[bytes]:
             return _music_frames(m, intent)
         case VideoIntent():
             return [_video(m, intent)]
-        case WhiteBalance() | EdgeBrightness() | BlankScreen() | BlackBorder():
+        case WhiteBalance() | EdgeBrightness() | BlankScreen() | BlackBorder() | HdrContrast():
             return [_video_setting(m, intent)]
         case SetRegister(register, value):
             if register not in m.registers:
@@ -812,6 +827,11 @@ def _video_setting(m: Model, intent: VideoSettingIntent) -> bytes:
             return video_settings.blank_screen(
                 enabled, policy.detection, policy.low_brightness_seconds, policy.same_tone_seconds
             )
+        case HdrContrast(position):
+            _require(m, VideoSetting.HDR_CONTRAST)
+            if type(position) is not int or position not in HDR_POSITIONS:
+                raise ValueError("HDR contrast position must be 1 to 4")
+            return video_settings.hdr_contrast(position)
         case BlackBorder(enabled):
             _require(m, VideoSetting.BLACK_BORDER)
             if not isinstance(enabled, bool):
