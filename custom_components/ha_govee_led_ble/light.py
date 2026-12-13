@@ -21,7 +21,7 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from homeassistant.util.color import brightness_to_value
 
 from . import GoveeConfigEntry
-from .const import DOMAIN, EFFECT_OFF
+from .const import DOMAIN, EFFECT_CUSTOM, EFFECT_OFF
 from .coordinator import GoveeCoordinator
 from .effect_names import Entry, resolve, supported_categories
 from .effects.compiler import content_route
@@ -185,9 +185,10 @@ class GoveeLight(GoveeEntity, RestoreEntity, LightEntity):
         if not supported_categories(self.coordinator.resolved):  # this lamp's identity runs no effects
             return []
         listed = self.coordinator.effect_entries()
-        if not listed and not self.coordinator.effect_categories:
+        custom = [EFFECT_CUSTOM] if self.effect == EFFECT_CUSTOM else []
+        if not listed and not self.coordinator.effect_categories and not custom:
             return []
-        return [EFFECT_OFF, *(entry.display_label for entry in listed)]
+        return [EFFECT_OFF, *custom, *(entry.display_label for entry in listed)]
 
     @property
     def supported_features(self) -> LightEntityFeature:
@@ -195,23 +196,24 @@ class GoveeLight(GoveeEntity, RestoreEntity, LightEntity):
 
     @property
     def effect(self) -> str | None:
-        if not self.effect_list:
+        if not supported_categories(self.coordinator.resolved):
             return None
         mode = self._mode
-        if mode is None:
-            return EFFECT_OFF
-        if (item_id := self._active_saved(mode)) is not None:  # a saved effect wins over a scene sharing its code
-            listed = self.coordinator.effect_entries()
-            return next((e.display_label for e in listed if e.source == "saved" and e.value == item_id), EFFECT_OFF)
-        if mode[0] == "static":
-            return EFFECT_OFF
         listed = self.coordinator.effect_entries()
+        applied = self._applied(mode) if mode is not None else None
+        fallback = EFFECT_CUSTOM if applied == EFFECT_CUSTOM else EFFECT_OFF
+        if not listed and not self.coordinator.effect_categories and applied != EFFECT_CUSTOM:
+            return None
+        if applied not in (None, EFFECT_CUSTOM):
+            return next((e.display_label for e in listed if e.source == "saved" and e.value == applied), EFFECT_OFF)
+        if mode is None or mode[0] == "static":
+            return fallback
         state = self.coordinator.device.state
         running = intents.resumed(self.coordinator.resolved, mode, state.scene, state.reported)
         name = running.key if isinstance(running, intents.Scene) else getattr(running, "mode", None)
-        return next((e.display_label for e in listed if e.source == mode[0] and e.value == name), EFFECT_OFF)
+        return next((e.display_label for e in listed if e.source == mode[0] and e.value == name), fallback)
 
-    def _active_saved(self, mode: tuple[str, int | None]) -> str | None:
+    def _applied(self, mode: tuple[str, int | None]) -> str | None:
         studio, entry = get_studio(self.hass), self.coordinator.config_entry
         return None if studio is None or entry is None else studio.applied(entry, mode)
 
@@ -279,6 +281,8 @@ class GoveeLight(GoveeEntity, RestoreEntity, LightEntity):
         """Nothing here is keyed on the entity_id, so HA may rename this entity in place."""
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        if str(kwargs.get(ATTR_EFFECT)).strip().casefold() == EFFECT_CUSTOM.casefold() and self.effect == EFFECT_CUSTOM:
+            del kwargs[ATTR_EFFECT]
         colour: Intent | None = None
         if ATTR_RGB_COLOR in kwargs:
             colour = intents.Colour(tuple(kwargs[ATTR_RGB_COLOR]))

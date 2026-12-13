@@ -54,6 +54,10 @@ Cancel or turning Live off tries to restore the previous appearance without chan
 If the earlier effect cannot be restarted, Studio restores the static colours when it can; if nothing can be restored, the preview stays.
 A newer Apply or light command takes precedence, and Studio reports a failed restore if the light does not confirm it.
 **Effect off** restores a known static appearance only when the light accepts a static colour command.
+After Studio applies an unsaved effect, the light shows **Custom** if its report matches the confirmed application and no listed native effect names it.
+An uploaded template's selector alone does not identify its contents.
+Saved effects that require permission to overwrite a DIY slot also show **Custom** while their confirmed application matches.
+Their names stay out of the light's effect list because selecting a name cannot grant overwrite permission.
 See [known limits](docs/rebuild/known-problems.md) for what the light cannot report.
 
 On H60A6, the ring supports colour and colour temperature on its segments on supported firmware, hardware and Bluetooth protocol combinations; brightness applies to the whole lamp.

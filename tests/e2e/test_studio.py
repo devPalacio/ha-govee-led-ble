@@ -14,7 +14,7 @@ from pytest_homeassistant.common import async_fire_time_changed
 from custom_components.ha_govee_led_ble.const import DOMAIN
 from custom_components.ha_govee_led_ble.defaults import DATA_KEY
 from custom_components.ha_govee_led_ble.effects.content import PAINTED_KIND, PALETTE_KIND
-from custom_components.ha_govee_led_ble.effects.templates import music_template
+from custom_components.ha_govee_led_ble.effects.templates import layered_template, music_template
 from custom_components.ha_govee_led_ble.models import catalogue
 from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import Music, MusicMode, MusicPreset, Pacing
@@ -146,6 +146,39 @@ async def test_sized_palette_not_offered_or_sent_by_an_unsupported_lamp(
     )
     assert result["error"]["code"] == "unsupported_model"
     assert not [packet for packet in lamp.written[mark:] if packet[0] != QUERY_PREFIX]
+
+
+async def test_layered_snapshot_reports_custom_across_reload(hass, setup_entry, lamp, hass_ws_client) -> None:
+    lamp.power = True
+    lamp.mode = bytes.fromhex("04f501")
+    entry = await setup_entry(MODEL.sku)
+    client = await hass_ws_client(hass)
+    model = entry.runtime_data.resolved
+    preset = model.layered_presets[0]
+    attrs = hass.states.get(ENTITY).attributes
+    assert (attrs["effect"], attrs["color_mode"], attrs["unknown_scene_code"]) == ("off", "unknown", preset.preset_id)
+    reply = await ws(
+        client,
+        "apply",
+        config_entry_id=entry.entry_id,
+        name=preset.name,
+        content=layered_template(model, preset.preset_id),
+        origin_kind="catalogue_template",
+        origin_id=f"template:native-diy:{preset.preset_id}",
+        updated_at="2026-12-01T00:00:00Z",
+    )
+    assert reply["result"]["deployment"]["phase"] == "confirmed"
+    assert entry.runtime_data.device.state.reported("mode") == ("scene", preset.preset_id)
+    for reload_entry in (False, True):
+        if reload_entry:
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+        attrs = hass.states.get(ENTITY).attributes
+        assert (attrs["effect"], attrs["color_mode"]) == ("Custom", "brightness")
+        assert "Custom" in attrs["effect_list"] and preset.name not in attrs["effect_list"]
+        assert "unknown_scene_code" not in attrs
+    await hass.services.async_call("light", "turn_on", {"entity_id": ENTITY, "effect": "Custom"}, blocking=True)
+    assert hass.states.get(ENTITY).attributes["effect"] == "Custom"
 
 
 async def test_a_saved_effect_is_listed_and_selected_from_the_light(hass, setup_entry, lamp, hass_ws_client) -> None:

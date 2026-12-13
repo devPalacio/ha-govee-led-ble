@@ -259,6 +259,58 @@ async def test_combined_palette_requires_destination_consent_and_uses_the_comman
     await cancel(client)
 
 
+@_lamps(UPLOADS)
+async def test_saved_palette_in_a_consented_slot_reports_custom(hass, setup_entry, lamp: Lamp, hass_ws_client) -> None:
+    lamp.power, lamp.brightness = True, 20
+    entry = await setup_entry(MODEL.sku)
+    client = await hass_ws_client(hass)
+    content = {"kind": "palette", "family": 0, "variant": 0, "speed": 50, "palette": [[255, 0, 0]]}
+    item = await saved(client, "Saved chase", content)
+    consent = {
+        "config_entry_id": entry.entry_id,
+        "minimum": 1,
+        "maximum": 240,
+        "destination": 240,
+        "overwrite_confirmed": True,
+    }
+    result = await ws(
+        client,
+        "apply",
+        config_entry_id=entry.entry_id,
+        expected_version=item["version"],
+        updated_at=item["updated_at"],
+        item_id=item["id"],
+        diy_destination_consent=consent,
+    )
+    assert result["result"]["deployment"]["phase"] == "confirmed"
+    assert lamp.mode == bytes.fromhex("0af000")
+    attrs = hass.states.get(ENTITY).attributes
+    assert (attrs["effect"], attrs["color_mode"], attrs["brightness"]) == ("Custom", ColorMode.BRIGHTNESS, 51)
+    assert "Custom" in attrs["effect_list"] and item["name"] not in attrs["effect_list"]
+    with pytest.raises(ServiceValidationError):
+        await call(hass, ENTITY, effect=item["name"])
+    lamp.mode = bytes.fromhex("0aef00")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(ENTITY).attributes["effect"] == "off"
+    lamp.mode = bytes.fromhex("0af000")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(ENTITY).attributes["effect"] == "Custom"
+    assert (
+        await ws(
+            client,
+            "library/update",
+            item_id=item["id"],
+            expected_version=item["version"],
+            expected_updated_at=item["updated_at"],
+            name=item["name"],
+            content={**content, "speed": 30},
+        )
+    )["success"]
+    assert hass.states.get(ENTITY).attributes["effect"] == "off"
+
+
 @pytest.mark.parametrize(
     ("lamp", "scenes"),
     [

@@ -21,7 +21,7 @@ from homeassistant.exceptions import UnsupportedStorageVersionError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util.hass_dict import HassKey
 
-from ..const import CONF_SHOW_EXPERIMENTAL_FEEDBACK, DOMAIN, EFFECT_CATEGORIES, EFFECT_OFF
+from ..const import CONF_SHOW_EXPERIMENTAL_FEEDBACK, DOMAIN, EFFECT_CATEGORIES, EFFECT_CUSTOM, EFFECT_OFF
 from ..defaults import Defaults, get_defaults
 from ..effect_names import entries, normalise, reserved_template_names
 from ..effects import grouped
@@ -281,12 +281,10 @@ class Studio:
         }
 
     def applied(self, entry: ConfigEntry, mode: tuple[str, int | None]) -> str | None:
-        """The saved item last applied to the light, while the lamp reports what it left running and it is unedited."""
+        """A matching saved item's ID, or Custom for snapshots and uploads requiring destination consent."""
         device = self.docs[DEVICE_CACHE].data["devices"].get(entry.entry_id) or {}
         active = device.get("active_effect") or {}
         if active.get("confidence") != "activation_match":
-            return None
-        if active.get("source_kind") != "saved_effect":
             return None
         if mode[0] != "static" and "static_rgb" in active:
             return None
@@ -301,9 +299,18 @@ class Studio:
                 colour is not None and tuple(colour) != observed[index] for index, colour in enumerate(expected)
             ):
                 return None
+        if active.get("source_kind") == "snapshot":
+            return EFFECT_CUSTOM
+        if active.get("source_kind") != "saved_effect":
+            return None
         stored = self.library.document.data["items"].get(active.get("item_id")) or {}  # no parsing on state writes
         applied = active.get("content_hash")
-        return active.get("item_id") if applied is not None and stored.get("content_hash") == applied else None
+        if applied is None or stored.get("content_hash") != applied:
+            return None
+        route = content_route(entry.runtime_data.resolved, stored["content"])
+        if route is not None and route.destination_range is not None:
+            return EFFECT_CUSTOM
+        return active.get("item_id")
 
     def saved_item(self, entry: ConfigEntry, name: str | None, item_id: str | None) -> Item | None:
         """A saved item by its id, or by its name among those this light runs."""
@@ -831,7 +838,7 @@ def source(item: Any, kind: str) -> dict[str, Any]:
 
 
 def _reserved_names(hass: HomeAssistant) -> frozenset[str]:
-    names = {normalise(EFFECT_OFF), normalise("Custom")}
+    names = {normalise(EFFECT_OFF), normalise(EFFECT_CUSTOM)}
     models = (
         entry.runtime_data.resolved
         for entry in hass.config_entries.async_entries(DOMAIN)
