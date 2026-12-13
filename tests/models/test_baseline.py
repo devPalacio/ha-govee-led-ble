@@ -817,6 +817,118 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H6159", "fw1.07.02", "music.bloom", "extra", H6159_NO_ID),
     ("H6159", "fw1.07.02", "effect.music.", "extra", H6159_NO_ID),
     *(
+        ("H6138", label, "effect.single-layer.template:single:0:0", "refused", reason)
+        for label, reason in (
+            *(
+                (label, "Editor Apply uses its allocated DIY code (1-240); master substituted FE for request zero.")
+                for label in ("original-controller-name-fw", "original-controller-versions", "pact10.1-", "pact10.2-")
+            ),
+            *(
+                (label, "The unlisted-pair fallback requires an allocated DIY code; master substituted FE for zero.")
+                for label in ("pact1.1-", "pact10.0-", "pact10.3-")
+            ),
+        )
+    ),
+    *(
+        (
+            "H6138",
+            label,
+            name,
+            "extra",
+            "Without a protocol ID the reference opens the original H6138 controls; master withheld these operations.",
+        )
+        for label in ("fw1.07.02-hw1.00.01", "original-controller-name-pact1.none")
+        for name in (
+            "brightness.1",
+            "brightness.100",
+            "brightness.50",
+            "color_temp.",
+            "rgb.",
+            "music.dynamic",
+            "music.soft",
+            "music.bloom",
+            "effect.music.",
+            "scene.",
+            "query.brightness",
+            "query.colour_mode",
+        )
+    ),
+    *(
+        (
+            "H6138",
+            label,
+            name,
+            kind,
+            "Master used the original controller; this parsed pair is unlisted and rebuild uses the 10/2 fallback.",
+        )
+        for label in ("pact1.1-", "pact10.0-")
+        for name, kind in (
+            ("brightness.0", "extra"),
+            ("brightness.1", "differs"),
+            ("brightness.100", "differs"),
+            ("brightness.50", "differs"),
+            ("rgb.", "differs"),
+            ("color_temp.", "differs"),
+            ("music.dynamic", "differs"),
+            ("effect.music.", "differs"),
+        )
+    ),
+    *(
+        (
+            "H6138",
+            label,
+            name,
+            kind,
+            "The unlisted-pair fallback offers type 39 scenes and music rather than master's firmware-gated originals.",
+        )
+        for label, name, kind in (
+            ("pact1.1-fw1.02", "music.soft", "extra"),
+            ("pact1.1-fw1.02", "scene.", "extra"),
+            *(
+                (label, "music.soft", "differs")
+                for label in ("pact1.1-fw1.03", "pact1.1-fw1.06", "pact1.1-fw1.07", "pact10.0-")
+            ),
+            *(
+                (label, name, "refused")
+                for label in ("pact1.1-fw1.07", "pact10.0-")
+                for name in ("music.bloom", "music.radiant")
+            ),
+        )
+    ),
+    *(
+        (
+            "H6138",
+            label,
+            "color_temp.",
+            "differs",
+            "The type 39 Kelvin slider puts the Kelvin-derived RGB in both fields; master put white in the first.",
+        )
+        for label in ("pact10.1-", "pact10.2-")
+    ),
+    *(
+        ("H6138", "pact10.3-", name, kind, UNLISTED_PROTOCOL)
+        for name, kind in (
+            ("color_temp.", "differs"),
+            ("music.dynamic", "extra"),
+            ("music.soft", "extra"),
+            ("music.bloom", "extra"),
+            ("effect.music.", "extra"),
+        )
+    ),
+    *(
+        ("H6138", label, name, kind, reason)
+        for label in (
+            "original-controller-name-fw1.07",
+            "original-controller-versions",
+            "pact10.2-fw2.04.00-hw2.01.",
+            *(f"pact10.1-fw2.04.00-hw{band}." for band in ("2.01", "3.00", "3.03", "3.05", "3.99")),
+        )
+        for name, kind, reason in (
+            ("music.bloom", "differs", "The reference defaults bloom to seven colours; master sent only red."),
+            ("music.radiant", "refused", "The reference names selector 0x31 shiny, not radiant."),
+        )
+    ),
+    *(
         ("H6139", label, name, kind, H6139_UNLISTED_CONTROLLER)
         for label in ("pact1.1-", "pact10.0-")
         for name, kind in (("brightness.0", "extra"), ("brightness.1", "differs"), ("brightness.50", "differs"))
@@ -1317,7 +1429,7 @@ def _inputs(sku: str, label: str) -> dict[str, Any]:
         "wifi_firmware": wifi_firmware,
         "wifi_hardware": wifi_hardware,
     }
-    if (controller := context.get("original_controller")) is not None and sku in {"H6139", "H6159"}:
+    if (controller := context.get("original_controller")) is not None and sku in {"H6138", "H6139", "H6159"}:
         if controller == "name":
             inputs["protocol_id"] = _named_protocol_id(sku, inputs["protocol_id"])
         controller = None  # master qualified "versions" from the pact, versions and marker the rules already take
@@ -1660,6 +1772,10 @@ NOT_READY_PINNED = {
     ("H6159", "pact1.1"): "setup requires firmware and hardware; this identity supplies neither",
     ("H6159", "pact2.1"): "setup requires firmware and hardware; this identity supplies neither",
     ("H6159", "unidentified"): "setup requires firmware and hardware; this identity supplies neither",
+    ("H6138", "original-controller-name"): "its music selector requires firmware, absent from this name-only record",
+    ("H6138", "pact1.1"): "the unlisted fallback needs versions, absent from this pair-only record",
+    ("H6138", "pact10.1"): "the later music modes require versions, absent from this pair-only record",
+    ("H6138", "unidentified"): "its music selector needs firmware, absent from this unidentified record",
     ("H6139", "original-controller-name"): "its rules read firmware, which this recorded identity does not supply",
     ("H6139", "pact1.1"): "its rules read firmware, which this recorded identity does not supply",
     ("H6139", "pact10.1"): "its music rule reads firmware and hardware, which this recorded identity does not supply",

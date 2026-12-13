@@ -2,6 +2,7 @@ import pytest
 
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import PALETTE_COMBINED_KIND, PALETTE_KIND
+from custom_components.ha_govee_led_ble.models.h6138 import MODEL as H6138
 from custom_components.ha_govee_led_ble.models.h6139 import MODEL
 from custom_components.ha_govee_led_ble.models.vocab import EffectKind, ProtocolId, Transfer, resolve
 from custom_components.ha_govee_led_ble.protocol.frame import parse, schema_root
@@ -45,10 +46,11 @@ def test_only_a_gbk_name_reads_the_advertised_protocol_id(name: str, expected: f
         ("1.07.00", TYPE_39, "33 04 32", "33 05 0d 12 34 56 00 00 00 00 00", "33 05 0d ff ee de 15 7c ff ee de"),
     ],
 )
+@pytest.mark.parametrize("declared", [H6138, MODEL], ids=lambda model: model.sku)
 def test_product_type_chooses_brightness_scale_and_colour_writer(
-    firmware: str, protocol_id: ProtocolId | None, brightness: str, rgb: str, kelvin: str
+    declared, firmware: str, protocol_id: ProtocolId | None, brightness: str, rgb: str, kelvin: str
 ) -> None:
-    model = resolve(MODEL, firmware, "1.00.00", protocol_id)
+    model = resolve(declared, firmware, "1.00.00", protocol_id)
 
     assert frames(model, Brightness(50)) == [_packet(brightness)]
     assert frames(model, Colour((0x12, 0x34, 0x56))) == [_packet(rgb)]
@@ -146,8 +148,9 @@ def test_single_music_snapshot_restores_observed_settings_not_saved_defaults(has
 @pytest.mark.parametrize("pair", [None, TYPE_39, ProtocolId(10, 2)])
 @pytest.mark.parametrize("destination", [1, 37, 240])
 @pytest.mark.parametrize("combined", [False, True])
-def test_new_palette_effect_upload_precedes_its_authored_start(pair, destination, combined) -> None:
-    model = resolve(MODEL, "1.07.02", "1.00.01", pair)
+@pytest.mark.parametrize("declared", [H6138, MODEL], ids=lambda model: model.sku)
+def test_new_palette_effect_upload_precedes_its_authored_start(declared, pair, destination, combined) -> None:
+    model = resolve(declared, "1.07.02", "1.00.01", pair)
     family = {"family": 0, "variant": 0}
     shape = {"kind": PALETTE_COMBINED_KIND, "effects": [family]} if combined else {"kind": PALETTE_KIND, **family}
     compiled = compile_content(model, {**shape, "speed": 50, "palette": [[255, 0, 0]]}, diy_code=destination)
