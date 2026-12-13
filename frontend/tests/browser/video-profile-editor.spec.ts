@@ -100,6 +100,28 @@ test("blank-screen policy editing is explicit", async ({ page }) => {
   await expect(page.getByLabel("Blank-screen detection", {exact: true})).toHaveCount(0);
 });
 
+test("blank-screen timer pickers save only selected durations in seconds", async ({ page }) => {
+  await page.goto("/tests/browser/fixtures/video-profile-editor.html?camera");
+  await page.evaluate(() => {
+    const editor = document.querySelector<GoveeVideoProfileEditor>("govee-video-profile-editor")!;
+    editor.settings = editor.settings.map(setting => setting.kind !== "scalar" || !setting.blank_screen_policy ? setting : {
+      ...setting, blank_screen_policy: { ...setting.blank_screen_policy,
+        timer_choices: { low_brightness: [10, 59, 60, 300], same_tone: [120, 1800] } },
+    });
+  });
+  await page.getByLabel("Edit blank-screen policy").check();
+  const low = page.getByLabel("Low-brightness seconds");
+  const same = page.getByLabel("Same-tone seconds");
+  await expect(low.locator("option")).toHaveCount(4);
+  await expect(same.locator("option")).toHaveCount(2);
+  await low.selectOption({ label: "5 min" });
+  await same.selectOption({ label: "30 min" });
+  expect(await page.locator("govee-video-profile-editor").evaluate(element =>
+    (element as GoveeVideoProfileEditor).content)).toMatchObject({
+    blank_screen_low_brightness_duration_seconds: 300, blank_screen_same_tone_duration_seconds: 1800,
+  });
+});
+
 test("sound softness uses declared limits alongside screen-edge brightness", async ({ page }) => {
   await page.goto("/tests/browser/fixtures/video-profile-editor.html?whole");
   await expect(page.getByLabel("Softness", {exact: true})).toHaveAttribute("min", "1");

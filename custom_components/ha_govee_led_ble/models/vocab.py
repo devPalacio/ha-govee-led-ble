@@ -707,6 +707,13 @@ class BlankScreenPolicy:
     same_tone_seconds: int
 
 
+class BlankScreenTimerChoices(NamedTuple):
+    """Delays offered for explicit edits, in seconds; not limits on register values."""
+
+    low_brightness: tuple[int, ...] = (*range(5, 60), *range(60, 301, 60))
+    same_tone: tuple[int, ...] = tuple(range(120, 1801, 60))
+
+
 class WhiteBalanceGains(NamedTuple):
     """One position on a camera lamp's cool-to-warm white-balance calibration scale."""
 
@@ -731,6 +738,7 @@ class Video:
     inline_zones: bool = False  # four brightness values travel in the mode selector, not 0xae
     three_submodes: bool = False  # the resolved inline layout offers value 2 as well as 0 and 1
     layout: VideoLayout = VideoLayout.STANDARD
+    blank_screen_timer_choices: BlankScreenTimerChoices | None = None
 
     @property
     def fresh_mode(self) -> bool:

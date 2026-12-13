@@ -279,9 +279,20 @@ export class GoveeVideoProfileEditor extends LitElement {
           </select>
         </label>
         ${(["blank_screen_low_brightness_duration_seconds", "blank_screen_same_tone_duration_seconds"] as const)
-          .map((field, index) => html`
+          .map((field, index) => {
+            const choices = index === 0 ? policy.timer_choices?.low_brightness : policy.timer_choices?.same_tone;
+            const current = this.content?.[field];
+            return html`
             <label class="field"><span>${index === 0 ? "Low-brightness seconds" : "Same-tone seconds"}</span>
-              <input type="number"
+              ${choices ? html`<select ?disabled=${this.disabled}
+                @change=${(event: Event) => this.updateContent(content => {
+                  content[field] = Number((event.target as HTMLSelectElement).value);
+                })}>
+                ${current !== undefined && !choices.includes(current)
+                  ? html`<option selected disabled>${current} s</option>` : nothing}
+                ${choices.map(seconds => html`<option value=${seconds} .selected=${seconds === current}>
+                  ${seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`}</option>`)}
+              </select>` : html`<input type="number"
                 min=${policy.duration_min}
                 max=${policy.duration_max}
                 step="1" ?disabled=${this.disabled}
@@ -291,8 +302,9 @@ export class GoveeVideoProfileEditor extends LitElement {
                   if (input.value !== "" && input.reportValidity()) this.updateContent(content => {
                     content[field] = input.valueAsNumber;
                   });
-                }} />
-            </label>`)}
+                }} />`}
+            </label>`;
+          })}
       `}
     `;
   }

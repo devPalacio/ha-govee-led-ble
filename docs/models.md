@@ -130,6 +130,8 @@ and you extend it with what you learn. It stays outside the repository.
   The switch query includes group `01`; it does not switch the group on. A write acknowledgement matches its
   selector, not a member or transaction, so late acknowledgements for the same selector are indistinguishable.
   Direct-command lamps keep their existing schema and dialect.
+- **Blank-screen timers:** select `Video.blank_screen_timer_choices` only where the reachable editor offers those
+  delays. This limits explicit profile authoring, not observed values or restoration.
 - **Black-border removal:** declare `VideoSetting.BLACK_BORDER` in `Video.registers` only where the reference
   exposes it, with any Wi-Fi-firmware gate as a separate rule. It uses the shared `a9/0b` boolean setting,
   independent of blank-screen detection. Studio profiles leave it unchanged when omitted; explicit choices

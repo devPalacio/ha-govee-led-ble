@@ -381,7 +381,13 @@ function decodeVideoScalarControl(value: unknown, name: string): import("./types
 
 function decodeVideoBlankScreenPolicy(value: unknown, name: string): import("./types").VideoBlankScreenPolicySpec {
   const policy = record(value, name);
+  const choices = policy.timer_choices === undefined ? undefined : record(policy.timer_choices, `${name}.timer_choices`);
+  const seconds = (values: unknown, key: string) => array(values, key).map(value => number(value, key));
   return {
+    ...(choices && { timer_choices: {
+      low_brightness: seconds(choices.low_brightness, `${name}.timer_choices.low_brightness`),
+      same_tone: seconds(choices.same_tone, `${name}.timer_choices.same_tone`),
+    } }),
     default_detection: number(policy.default_detection, `${name}.default_detection`),
     default_low_brightness_seconds: number(policy.default_low_brightness_seconds, `${name}.default_low_brightness_seconds`),
     default_same_tone_seconds: number(policy.default_same_tone_seconds, `${name}.default_same_tone_seconds`),

@@ -372,6 +372,11 @@ def _video_setting(model: Model, setting: VideoSetting) -> dict[str, Any]:
                 "default_same_tone_seconds": policy.same_tone_seconds,
                 "duration_min": 0,
                 "duration_max": _BLANK_DURATION_MAX,
+                **(
+                    {"timer_choices": video.blank_screen_timer_choices._asdict()}
+                    if video.blank_screen_timer_choices is not None
+                    else {}
+                ),
             },
         }
     if setting is VideoSetting.SATURATION:

@@ -9,6 +9,7 @@ from ..models.music import MusicMode, check_music_palette, check_music_parameter
 from ..models.vocab import (
     INLINE_VIDEO_ZONES,
     BlankScreenPolicy,
+    BlankScreenTimerChoices,
     Capability,
     EffectKind,
     EffectRoute,
@@ -315,6 +316,25 @@ def _capture_mode(model: Model, capture: object) -> VideoSubmode:
     return options[capture]
 
 
+def _blank_policy(content: Mapping[str, Any], choices: BlankScreenTimerChoices | None) -> BlankScreenPolicy | None:
+    if not any(content.get(key) is not None for key in _BLANK_POLICY):
+        return None
+    if content.get("blank_screen") is None:
+        raise EffectError("a blank-screen policy needs blank_screen")
+    detection, low, same = _BLANK_POLICY
+    policy = BlankScreenPolicy(
+        integer(content, detection, min(_BLANK_DETECTIONS), max(_BLANK_DETECTIONS)),
+        integer(content, low, 0, _SECONDS_MAX),
+        integer(content, same, 0, _SECONDS_MAX),
+    )
+    if choices is not None:
+        if policy.low_brightness_seconds not in choices.low_brightness:
+            raise EffectError(f"{low} is not an offered duration")
+        if policy.same_tone_seconds not in choices.same_tone:
+            raise EffectError(f"{same} is not an offered duration")
+    return policy
+
+
 def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
     """A profile's settings; which ones the lamp takes depends on identity, so frames refuse the rest."""
     video = model.video
@@ -356,16 +376,7 @@ def _video(content: Mapping[str, Any], model: Model) -> intents.VideoIntent:
             for zone in video.brightness_zones
         )
     blank = None if content.get("blank_screen") is None else _flag(content, "blank_screen")
-    policy = None
-    if any(content.get(key) is not None for key in _BLANK_POLICY):
-        if blank is None:
-            raise EffectError("a blank-screen policy needs blank_screen")
-        detection, low, same = _BLANK_POLICY
-        policy = BlankScreenPolicy(
-            integer(content, detection, min(_BLANK_DETECTIONS), max(_BLANK_DETECTIONS)),
-            integer(content, low, 0, _SECONDS_MAX),
-            integer(content, same, 0, _SECONDS_MAX),
-        )
+    policy = _blank_policy(content, video.blank_screen_timer_choices)
     settings: list[intents.VideoSettingIntent] = []
     if position is not None:
         settings.append(intents.WhiteBalance(position))

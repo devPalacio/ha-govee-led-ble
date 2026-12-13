@@ -577,7 +577,12 @@ async def test_black_border_profile_omission_and_cancel_preserve_independent_set
         entry = await setup_entry(BORDER_VIDEO.sku)
         client = await hass_ws_client(hass)
         (device,) = (await ws(client, "devices"))["result"]["devices"]
-        assert "black_border" in {setting["id"] for setting in device["catalogue"]["video"]["settings"]}
+        settings = {setting["id"]: setting for setting in device["catalogue"]["video"]["settings"]}
+        assert "black_border" in settings
+        assert settings["blank_screen"]["blank_screen_policy"]["timer_choices"] == {
+            "low_brightness": [*range(5, 60), 60, 120, 180, 240, 300],
+            "same_tone": list(range(120, 1801, 60)),
+        }
         registry = er.async_get(hass)
         assert not any(
             row.unique_id.endswith("_black_border")
@@ -601,10 +606,17 @@ async def test_black_border_profile_omission_and_cancel_preserve_independent_set
         lamp.black_border = bytes([initial])
         await entry.runtime_data.device.link.release()
         await entry.runtime_data.async_refresh()
-        assert (await live(client, entry, 2, profile))["success"]
+        edited = {
+            **profile,
+            "blank_screen": False,
+            "blank_screen_detection": 2,
+            "blank_screen_low_brightness_duration_seconds": 300,
+            "blank_screen_same_tone_duration_seconds": 1800,
+        }
+        assert (await live(client, entry, 2, edited))["success"]
         await hass.async_block_till_done(wait_background_tasks=True)
         assert lamp.black_border == bytes([not initial])
-        assert lamp.blank_screen == original[2]
+        assert lamp.blank_screen == bytes.fromhex("00 02 2c01 0807")
         assert entry.runtime_data.device.state.field("black_border").confirmed
         assert (await cancel(client))[0]["outcome"] == "restored"
         assert lamp.black_border == original[1]

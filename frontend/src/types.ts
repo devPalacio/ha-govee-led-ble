@@ -303,6 +303,7 @@ export interface RetainedMusicEdit {
 export type RelativeBrightness = Record<string, number>;
 export type VideoRelativeBrightnessEdge = "left" | "top" | "right" | "bottom";
 export interface VideoBlankScreenPolicySpec {
+  timer_choices?: { low_brightness: number[]; same_tone: number[] };
   default_detection: number;
   default_low_brightness_seconds: number;
   default_same_tone_seconds: number;

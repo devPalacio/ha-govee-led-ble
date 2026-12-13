@@ -34,6 +34,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     WHOLE_COLOUR,
     WIFI_VERSION_READS,
     BlankScreenPolicy,
+    BlankScreenTimerChoices,
     BrightnessRegister,
     Capability,
     Case,
@@ -446,6 +447,7 @@ BORDER_VIDEO = replace(
     video=replace(
         HVIDEO.video,
         registers=frozenset({VideoSetting.BLACK_BORDER, VideoSetting.BLANK_SCREEN}),
+        blank_screen_timer_choices=BlankScreenTimerChoices(),
     ),
     pacing=replace(HVIDEO.pacing, reply=0.02, read=0.02),
 )

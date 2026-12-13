@@ -29,6 +29,7 @@ from custom_components.ha_govee_led_ble.models.music import (
 )
 from custom_components.ha_govee_led_ble.models.vocab import (
     BlankScreenPolicy,
+    BlankScreenTimerChoices,
     Case,
     ConnectRead,
     EffectKind,
@@ -329,6 +330,40 @@ def test_a_video_profile_keeps_its_own_blank_screen_policy() -> None:
     intent = compile_content(VIDEO_MODEL, {**MOVIE, "blank_screen": True, **policy}).intent
     assert isinstance(intent, VideoIntent)
     assert BlankScreen(True, BlankScreenPolicy(1, 5, 60)) in intent.settings
+
+
+@pytest.mark.parametrize(
+    ("low", "same", "offered"),
+    [
+        (5, 120, True),
+        (59, 1800, True),
+        (60, 180, True),
+        (300, 240, True),
+        (4, 120, False),
+        (61, 120, False),
+        (301, 120, False),
+        (300, 119, False),
+        (300, 121, False),
+        (300, 1801, False),
+    ],
+)
+def test_explicit_blank_screen_timer_choices(low: int, same: int, offered: bool) -> None:
+    assert VIDEO_MODEL.video is not None
+    model = replace(VIDEO_MODEL, video=replace(VIDEO_MODEL.video, blank_screen_timer_choices=BlankScreenTimerChoices()))
+    content = {
+        **MOVIE,
+        "blank_screen": True,
+        "blank_screen_detection": 2,
+        "blank_screen_low_brightness_duration_seconds": low,
+        "blank_screen_same_tone_duration_seconds": same,
+    }
+    if offered:
+        intent = compile_content(model, content).intent
+        assert isinstance(intent, VideoIntent)
+        assert BlankScreen(True, BlankScreenPolicy(2, low, same)) in intent.settings
+    else:
+        with pytest.raises(EffectError, match="not an offered duration"):
+            compile_content(model, content)
 
 
 def test_a_route_that_fixes_its_start_code_is_what_the_record_expects() -> None:
