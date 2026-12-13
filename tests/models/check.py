@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterable, Mapping
 from dataclasses import MISSING, fields, replace
 from itertools import combinations
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -685,8 +686,15 @@ def _identity(model: Model) -> list[str]:
     }
     if len(fixed) != 1:
         errors.append("rules must not change identity reads or retained palette")
-    if model.status.connect[: len(VERSION_READS)] != VERSION_READS:
+    prefix = model.status.connect[: len(VERSION_READS)]
+    if tuple(step.read for step in prefix if not step.optional) != tuple(step.read for step in VERSION_READS):
         errors.append("a connection reads firmware, then hardware, before anything else, both required")
+    for step in model.status.connect:
+        if (interval := step.reply_interval) is not None:
+            if not isfinite(interval) or interval <= 0:
+                errors.append(f"{step.read}: reply_interval must be finite and positive")
+            if step.optional or step.read not in IDENTITY_READS:
+                errors.append(f"{step.read}: reply_interval belongs only on required identity reads")
     errors += [
         f"the {step.read.replace('_', ' ')} is read only when a connection opens, never polled"
         for step in model.status.polled

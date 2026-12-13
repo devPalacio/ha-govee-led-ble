@@ -756,6 +756,11 @@ def test_a_rule_copying_two_checks_is_flagged() -> None:
     ("change", "error"),
     [
         pytest.param(
+            lambda connect, polled: ((connect[1], connect[0], *connect[2:]), polled),
+            "firmware, then hardware",
+            id="swapped-versions",
+        ),
+        pytest.param(
             lambda connect, polled: ((ConnectRead(Read.FIRMWARE, optional=True), *connect[1:]), polled),
             "firmware, then hardware",
             id="optional-firmware",
@@ -776,6 +781,27 @@ def test_identity_is_read_required_and_first_on_every_connection(change, error: 
     connect, polled = change(H617A.status.connect, H617A.status.polled)
     model = replace(H617A, status=replace(H617A.status, connect=connect, polled=polled))
     assert any(error in found for found in check(model))
+
+
+@pytest.mark.parametrize(
+    ("step", "error"),
+    [
+        (ConnectRead(Read.HARDWARE, reply_interval=6), None),
+        (ConnectRead(Read.HARDWARE, reply_interval=0), "finite and positive"),
+        (ConnectRead(Read.HARDWARE, reply_interval=-1), "finite and positive"),
+        (ConnectRead(Read.HARDWARE, reply_interval=float("inf")), "finite and positive"),
+        (ConnectRead(Read.HARDWARE, reply_interval=float("nan")), "finite and positive"),
+        (ConnectRead(Read.HARDWARE, optional=True, reply_interval=6), "only on required identity"),
+        (ConnectRead(Read.POWER, reply_interval=6), "only on required identity"),
+    ],
+)
+def test_connection_reply_interval(step: ConnectRead, error: str | None) -> None:
+    connect = tuple(step if original.read is step.read else original for original in H617A.status.connect)
+    errors = check(replace(H617A, status=replace(H617A.status, connect=connect)))
+    if error is None:
+        assert not errors
+    else:
+        assert any(error in found for found in errors)
 
 
 def test_exposed_registers_do_not_belong_in_connect_reads() -> None:
