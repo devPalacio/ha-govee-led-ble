@@ -18,6 +18,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     COLOUR_SEGMENTS,
     IdentityValue,
     Model,
+    PartDialect,
     SectionLayout,
     required,
     resolve,
@@ -303,7 +304,7 @@ class Lamp:
                 data[2:3] if int(write.body.opcode) == Domain.dreamview_module else b""
             )  # its setting, as a video lamp sent
             client.notify(frame(COMMAND_PREFIX, write.body.opcode, echo))
-            if _named(write.body.opcode) == "part_enable":  # a lamp with parts reports their state after a change
+            if _named(write.body.opcode) == "part_enable" and self.speaks.model.status.part_dialect is None:
                 client.notify(frame(REPORT_PREFIX, *LIGHT_STATUS, self.power, *self.parts))
             return
         domain = write.body.domain
@@ -469,6 +470,8 @@ class Lamp:
         return bytes([Cmd.MultiSub.static, Cmd.StaticSub.colour]) + self.kelvin.to_bytes(2)
 
     def _reply(self, domain: int, group: int) -> bytes | None:
+        if domain == Domain.indexed_parts and self.speaks.model.status.part_dialect is PartDialect.INDEXED:
+            return frame(QUERY_PREFIX, domain, bytes(self.parts))
         if domain == Domain.parts:
             mask = self.part_mask_override
             if mask is None:

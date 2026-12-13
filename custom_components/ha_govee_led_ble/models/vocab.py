@@ -534,6 +534,10 @@ class WholeColourLayout(StrEnum):
     SIGNED_KELVIN = "signed_kelvin"
 
 
+class PartDialect(StrEnum):
+    INDEXED = "indexed"
+
+
 @dataclass(frozen=True)
 class StandardStatus:
     """Status axis: standard "aa" queries; segment pages hold `segment_group_size` records."""
@@ -553,6 +557,7 @@ class StandardStatus:
     mode_colour_layout: WholeColourLayout | None = None  # standalone replies whose tag does not determine the layout
     mode_pair_colour: bool = False  # the mode reply carries one static colour for each of two lights
     kelvin_bars: tuple[tuple[int, ...], ...] = ()  # the sections each of two mode-reply Kelvin values covers
+    part_dialect: PartDialect | None = None
     queries: Queries = Queries()
 
     @property

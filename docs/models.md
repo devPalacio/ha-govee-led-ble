@@ -155,6 +155,13 @@ and you extend it with what you learn. It stays outside the repository.
   the entity's existing translation key; its segments are the lamp's numbers.
   A combined part writer uses `Part.enable` as a bit position and requires a standalone `Read.PARTS`: each write reads
   all part flags under the device lock, refuses unknown masks and confirms every flag afterwards.
+  `StandardStatus.part_dialect=PartDialect.INDEXED` uses `Part.enable` as an individual head index with
+  `parts.indexed_enable`, not a bit position.  Its optional standalone `Read.PARTS` reads three independent flags
+  through `aa 36`; silence leaves them unknown.  A successful `33 36` opcode acknowledgement confirms only the
+  addressed request's current generation, without a fresh read or an observed-state update.
+  Its `ee 30` packed report carries whole power and the three head flags independently.
+  An unanswered write is not replayed and retires its subscription before another indexed write, because a late
+  acknowledgement carries no head index.
   A relative swap writer exposes the `swap_light_bars` service; it is sent once, invalidates the remembered appearance
   and refreshes it even when the acknowledgement is missing.
 - **Geometry and recipes:** `Model.geometry` holds `Geometry(sections, lights, fit_layered, configured_strings)`, where

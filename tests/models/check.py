@@ -34,6 +34,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     LowBlueLightSpec,
     Model,
     NumberSpec,
+    PartDialect,
     Read,
     Recipe,
     Register,
@@ -52,6 +53,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
 from custom_components.ha_govee_led_ble.protocol.converters import segment_mask_pair
 from custom_components.ha_govee_led_ble.protocol.frame import schema_root
 from custom_components.ha_govee_led_ble.protocol.writers import paired_colour
+from custom_components.ha_govee_led_ble.protocol.writers import parts as part_writers
 from custom_components.ha_govee_led_ble.runtime import intents
 from custom_components.ha_govee_led_ble.studio.projection import templates
 
@@ -641,6 +643,14 @@ def parts(model: Model) -> list[str]:
             errors.append(f"part {what} must be unique")
     lamp = set(range(1, model.segments + 1))
     errors += [f"part {p.key} must be made of the lamp's segments" for p in model.parts if not set(p.segments) <= lamp]
+    if model.status.part_dialect is PartDialect.INDEXED and (
+        not model.parts
+        or any(type(p.enable) is not int or not 0 <= p.enable < 3 for p in model.parts)
+        or model.commands.writers.part_enable is not part_writers.indexed_enable
+        or model.commands.writers.part_mask is not None
+        or Read.PARTS in model.status.bulk
+    ):
+        errors.append("indexed parts need indices 0..2, the indexed writer and no combined part read or write")
     return errors
 
 

@@ -248,6 +248,9 @@ confirm segment Kelvin (#429, #476, #548). Write-only capabilities are confirmed
 Until confirmation, the value stays requested and `assumed_state` is shown. Nothing is confirmed after N seconds. If
 the next routine read still contradicts the request, the lamp's value wins and the request is dropped, never marked
 confirmed: something else changed the lamp, or it refused.
+Cancelling an unsent queued request withdraws only its current generation, never a newer request.
+An interrupted mutating transport attempt keeps its value requested and unconfirmed until fresh lamp evidence resolves it.
+Identity and other read attempts do not count as attempted mutations.
 Fields the device cannot report show `unknown`.
 
 Further rules for runtime and entities: unknown, unsupported and explicitly disabled are shown separately; Kelvin uses

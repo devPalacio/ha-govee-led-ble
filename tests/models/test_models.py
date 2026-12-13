@@ -75,6 +75,7 @@ from custom_components.ha_govee_led_ble.protocol.writers import (
     early_commands,
     effect_bodies,
     paired_colour,
+    parts,
     power_on,
     standard_commands,
     standard_queries,
@@ -101,8 +102,9 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     settings,
 )
 from tests.fake_lamp import bulk_frames, frame
-from tests.lamps import HPAGES, HVIDEO, PAIRED_MUSIC, PARTS
+from tests.lamps import HPAGES, HVIDEO, INDEXED_PARTS, PAIRED_MUSIC, PARTS
 from tests.models.check import _bar_colour_settings, _recipes, _settings, check
+from tests.models.check import parts as check_parts
 
 MODELS = list(registry.MODELS.values())
 
@@ -176,6 +178,28 @@ def test_h6046_admits_structural_graffiti_uploads() -> None:
     assert status.reply_keys(model, sent) == [None] * (len(sent) - 1) + [("ack", 0xA3, 0x07)]
     with pytest.raises(RefusedFrameError):
         guard(registry.MODELS["H617A"].schema, sent)
+
+
+@pytest.mark.parametrize("index", [-1, 3, True])
+def test_indexed_part_checker_rejects_invalid_indices(index) -> None:
+    assert not check_parts(INDEXED_PARTS)
+    model = replace(INDEXED_PARTS, parts=(replace(INDEXED_PARTS.parts[0], enable=index),))
+    assert any("indexed parts need" in error for error in check_parts(model))
+
+
+@pytest.mark.parametrize("combined", ["writer", "read", "default"])
+def test_indexed_part_checker_keeps_combined_contract_separate(combined) -> None:
+    model = INDEXED_PARTS
+    if combined == "read":
+        model = replace(model, status=replace(model.status, bulk=frozenset({Read.PARTS})))
+    else:
+        writers = (
+            replace(model.commands.writers, part_mask=parts.combined)
+            if combined == "writer"
+            else PARTS.commands.writers
+        )
+        model = replace(model, commands=replace(model.commands, writers=writers))
+    assert any("indexed parts need" in error for error in check_parts(model))
 
 
 @pytest.mark.parametrize(("mode", "accepted"), [(0, True), (1, True), (0x30, False), (0x31, False)])

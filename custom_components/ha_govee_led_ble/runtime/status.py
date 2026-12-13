@@ -11,6 +11,7 @@ from ..models.vocab import (
     BlankScreenPolicy,
     InlineVideoState,
     Model,
+    PartDialect,
     Read,
     SectionLayout,
     VideoSettings,
@@ -127,6 +128,11 @@ def _decode_query(model: Model, body: Any) -> Reply | None:
             return _segments_reply(model, data)
         case "parts" if model.commands.writers.part_mask is not None:
             return _parts_reply(model, data.mask)
+        case "indexed_parts" if model.status.part_dialect is PartDialect.INDEXED:
+            return Reply(
+                (Read.PARTS.value, 0),
+                {("part", part.enable): bool(data.parts[part.enable].enabled) for part in model.parts},
+            )
         case "colour_segments" if Read.SEGMENTS in model.reads:
             colours = enumerate(data.colours, _first(model, data.group))
             return Reply((domain, data.group), {("colour", n): _rgb(colour) for n, colour in colours})
@@ -188,6 +194,11 @@ def _parts_reply(model: Model, mask: int) -> Reply:
 
 def _report(model: Model, body: Any) -> dict[FieldKey, object]:
     report = getattr(body.report, "name", None)
+    if report == "detail" and model.status.part_dialect is PartDialect.INDEXED:
+        return {
+            "power": bool(body.body.is_on),
+            **{("part", part.enable): bool(getattr(body.body, f"part_{part.enable}")) for part in model.parts},
+        }
     if report == "brightness":
         return {"brightness": model.commands.brightness_reply(body.body.value)}
     if report == "detail" and getattr(body.body.kind, "name", None) == "light_status":
@@ -352,7 +363,10 @@ def reply_keys(model: Model, frames: list[bytes]) -> list[ReplyKey | None]:
             key = ("bulk_status", 0)
         elif write.header == QUERY_PREFIX:
             query = write.body
-            key = (query.domain.name, int(getattr(query.body, "group", getattr(query.body, "setting", 0))))
+            domain = query.domain.name
+            if domain == "indexed_parts" and model.status.part_dialect is PartDialect.INDEXED:
+                domain = Read.PARTS.value
+            key = (domain, int(getattr(query.body, "group", getattr(query.body, "setting", 0))))
         else:
             key = ("ack", write.header, int(write.body.opcode.value))
         keys.append(key)

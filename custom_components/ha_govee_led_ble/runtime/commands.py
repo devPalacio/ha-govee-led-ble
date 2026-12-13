@@ -22,6 +22,7 @@ from ..models.vocab import (
     InlineVideoState,
     LowBlueLightSpec,
     Model,
+    PartDialect,
     Read,
     Register,
     Reread,
@@ -36,6 +37,7 @@ from ..protocol.transport import (
     A4_PREFIX,
     BULK_PREFIX,
     COMMAND_PREFIX,
+    QUERY_PREFIX,
     BulkAssembly,
 )
 from . import intents, status
@@ -74,7 +76,7 @@ class Commands:
         self._lock = asyncio.Lock()
         self._latest: dict[Hashable, object] = {}
         self._waiters: dict[ReplyKey, asyncio.Future[Ack | Reply | None]] = {}
-        self._writes = 0
+        self._mutation_attempts = 0
         self._low_blue_level: int | None = None
         self._misses = 0  # unanswered queries in a row; any readable reply resets it
         self._recovery: asyncio.Task[None] | None = None
@@ -117,24 +119,22 @@ class Commands:
             return await self._submit_inline_video(intent, owner, when)
         mode = self.state.value("mode")
         intent = intents.complete(intent, self.state.reported, self.saved)
-        m = self.identity.current
-        deferred = self._installed_geometry(intent)
+        m, deferred = self.identity.current, self._installed_geometry(intent)
         steps = [] if deferred else self._built(m, intent)
         values = self._values(m, intent, steps)
-        serial_request = isinstance(intent, intents.SetLowBlueLight)
-        generations = {} if deferred or serial_request else self._request(m, values)
+        generations = {} if deferred or isinstance(intent, intents.SetLowBlueLight) else self._request(m, values)
         key = object() if isinstance(intent, intents.SwapParts) else _control(intent)
         token = self._latest[key] = object()
+        attempts = None
         try:
             async with self._lock:
                 if self._latest.get(key) is token and (when is None or when()):
                     if not isinstance(intent, Query):
                         self.owner = owner
-                    writes = None
                     started = time.monotonic()
                     try:
                         async with self._session() as new:
-                            writes = self._writes
+                            attempts = self._mutation_attempts
                             if new:  # the lamp may have changed while disconnected: read who it is, then build again
                                 await self._read_identity()
                             if new or deferred:
@@ -142,7 +142,7 @@ class Commands:
                             intent, steps = self._ready_steps(m, intent, steps, new, deferred, selector_when)
                             if (deferred or new) and ((fresh := self._values(m, intent, steps)) != values or deferred):
                                 values, generations = fresh, self._request(m, fresh)
-                            elif serial_request:
+                            elif isinstance(intent, intents.SetLowBlueLight):
                                 generations = self._request(m, values)
                             ready = time.monotonic()
                             ok = await self._execute(m, intent, steps, generations, values)
@@ -158,25 +158,29 @@ class Commands:
                         )
                         return ok
                     except BaseException as err:
-                        await self._failed_submission(intent, writes, generations, err)
+                        await self._failed_submission(intent, attempts, generations, err)
                         raise
                 else:
                     self.state.withdraw(generations)
+        except asyncio.CancelledError:
+            if attempts is None:
+                self.state.withdraw(generations)
+            raise
         finally:
             if self._latest.get(key) is token:
                 del self._latest[key]
         return False
 
     async def _failed_submission(
-        self, intent: Intent, writes: int | None, generations: dict[FieldKey, int], error: BaseException
+        self, intent: Intent, attempts: int | None, generations: dict[FieldKey, int], error: BaseException
     ) -> None:
         configured = isinstance(intent, intents.SetRegister) and intent.register is Register.CONFIGURED_STRINGS
-        if configured or writes in (None, self._writes):
+        if configured or attempts in (None, self._mutation_attempts):
             self.state.withdraw(generations)
-        if writes is not None and (
+        if attempts is not None and (
             configured
             or (
-                writes != self._writes
+                attempts != self._mutation_attempts
                 and isinstance(error, asyncio.CancelledError)
                 and isinstance(intent, intents.SetLightCount)
             )
@@ -186,6 +190,8 @@ class Commands:
     def _request(self, m: Model, values: Mapping[FieldKey, object]) -> dict[FieldKey, int]:
         guarded: set[FieldKey] = {key for key in values if key in {"low_blue_light_enabled", "low_blue_light_level"}}
         if m.commands.writers.part_mask:
+            guarded.update(key for key in values if isinstance(key, tuple) and key[0] == "part")
+        if m.status.part_dialect is PartDialect.INDEXED:
             guarded.update(key for key in values if isinstance(key, tuple) and key[0] == "part")
         return self.state.request(values, guarded=guarded or None)
 
@@ -486,8 +492,8 @@ class Commands:
                 # A step answers for the values it leaves as the request's: not one a later step replaces.
                 keys = [key for key, value in self._fields(m, step).items() if values[key] == value]
                 owned = {k: generations[k] for k in keys}
-                confirmed = await self._execute_step(m, step, frames, owned, {k: values[k] for k in keys}) and confirmed
                 covered.update(keys)
+                confirmed = await self._execute_step(m, step, frames, owned, {k: values[k] for k in keys}) and confirmed
         except BaseException:
             self.state.withdraw({k: generations[k] for k in values.keys() - covered})  # what was never sent
             raise
@@ -511,27 +517,25 @@ class Commands:
         combined = isinstance(intent, intents.PartPower) and m.commands.writers.part_mask is not None
         if combined:
             self.state.guard(generations)
-        writes = self._writes
+        attempts = self._mutation_attempts
         try:
-            try:
-                frames, expected = await self._prepare_step(m, intent, frames, values)
-            except BaseException:
-                self.state.withdraw(generations)
-                raise
+            frames, expected = await self._prepare_step(m, intent, frames, values)
             events = await self._send_step(m, intent, frames, ack_each=ack_each)
         except RejectedError as err:
             # Frame 0 (`start`) refused means calibration mode was never entered.
-            if ack_each and self._writes > writes + 1 and self.link.connected:
+            if ack_each and self._mutation_attempts > attempts + 1 and self.link.connected:
                 await self._cancel_light_count(m)
             self.state.withdraw(generations)  # nothing started it
             raise err
         except UnansweredError:
-            if ack_each and self._writes > writes and self.link.connected:
+            if ack_each and self._mutation_attempts > attempts and self.link.connected:
                 await self._cancel_light_count(m)
             self.state.withdraw(generations)  # nothing started it
             raise
         except BaseException:
-            if ack_each and self._writes > writes and self.link.connected:
+            if self._mutation_attempts == attempts:
+                self.state.withdraw(generations)
+            if ack_each and self._mutation_attempts > attempts and self.link.connected:
                 await self._cancel_light_count(m)
                 self.state.withdraw(generations)
             raise
@@ -602,7 +606,14 @@ class Commands:
             template_ack = (
                 isinstance(intent, intents.LayeredEffect) and m.effects[EffectKind.LAYERED].layered_ack_prefix
             )
-            return await self._send(frames, m.pacing.reply, ack_each=ack_each, template_ack=template_ack)
+            return await self._send(
+                frames,
+                m.pacing.reply,
+                ack_each=ack_each,
+                template_ack=template_ack,
+                retire_unanswered=isinstance(intent, intents.PartPower)
+                and m.status.part_dialect is PartDialect.INDEXED,
+            )
         self.state.invalidate_appearance()
         try:
             return await self._send(frames, m.pacing.reply, ack_each=ack_each)
@@ -665,6 +676,7 @@ class Commands:
         *,
         ack_each: bool = False,
         template_ack: bool = False,
+        retire_unanswered: bool = False,
         required: frozenset[FieldKey] = frozenset(),
     ) -> list[Ack | Reply | None]:
         """Write frames in order, each waiting up to `wait` seconds for its own reply, registered before the write.
@@ -686,8 +698,11 @@ class Commands:
                 if asking:
                     self._bulk.ask(True)
                 sent = time.monotonic()
+                if frame[0] not in (QUERY_PREFIX, BULK_PREFIX):
+                    self._mutation_attempts += (
+                        1  # a backend interrupted during the write may already have transmitted it
+                    )
                 await self.link.write(frame)
-                self._writes += 1
                 event = await self._wait_for_reply(waiter, wait)
                 if template_ack and key == ("ack", A3_PREFIX, 2) and isinstance(event, Ack):
                     event = Ack(event.key, event.template_ok is True)
@@ -707,8 +722,8 @@ class Commands:
                     self._bulk.ask(False)
                 if key is not None and self._waiters.get(key) is waiter:
                     del self._waiters[key]
-                if a1_trailer and event is None:
-                    await self.link.release()  # a late reply on this subscription cannot identify its upload
+                if (a1_trailer or retire_unanswered) and event is None:
+                    await self.link.release()  # a late opcode-only reply cannot identify the next attempt
             events.append(event)
             if ack_each and key is not None and key[0] == "ack":
                 if isinstance(event, Ack) and not event.ok:

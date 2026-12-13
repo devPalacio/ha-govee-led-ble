@@ -24,6 +24,7 @@ from ..models.vocab import (
     MusicPreset,
     NativeFamily,
     Part,
+    PartDialect,
     Read,
     Register,
     Start,
@@ -564,6 +565,8 @@ def evidence(m: Model, intent: Intent) -> Evidence | None:
         return Read.BLACK_BORDER
     if isinstance(intent, SetLightCount):
         return Read.PHYSICAL_IC_COUNT
+    if isinstance(intent, PartPower) and m.status.part_dialect is PartDialect.INDEXED:
+        return ACK
     if isinstance(intent, PartPower) and Read.PARTS in m.reads:
         return Read.PARTS  # the lamp's fresh part flags, not a bare acknowledgement
     if isinstance(
@@ -846,6 +849,8 @@ def _query(m: Model, read: Read, group: int) -> bytes:
     if read in m.status.bulk:
         return bulk_status.query((read.value,))
     queries = m.status.queries
+    if read is Read.PARTS and m.status.part_dialect is PartDialect.INDEXED:
+        return standard_queries.query("indexed_parts")
     if read is Read.COLOUR_MODE:
         return queries.colour_mode()
     if read is Read.SEGMENTS:

@@ -51,6 +51,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     NativeFamily,
     NativePreset,
     Part,
+    PartDialect,
     PolledRead,
     ProtocolId,
     Queries,
@@ -71,7 +72,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
     WhiteBalanceGains,
     Writers,
 )
-from custom_components.ha_govee_led_ble.protocol.writers import native_bodies, paired_colour
+from custom_components.ha_govee_led_ble.protocol.writers import native_bodies, paired_colour, parts
 
 _GENERATED = Path(__file__).parent / "generated"
 _PACKAGE = "custom_components.ha_govee_led_ble.protocol.generated"
@@ -471,6 +472,19 @@ PARTS = Model(
         Part("ring", _RING, 1, frozenset({Capability.RGB, Capability.COLOUR_TEMP, Capability.SEGMENT_BRIGHTNESS})),
     ),
     controls=frozenset({Control.GRADUAL}),
+)
+
+INDEXED_PARTS = replace(
+    PARTS,
+    sku="HINDEXED",
+    capabilities=frozenset({Capability.POWER}),
+    geometry=Geometry(sections=3),
+    parts=(Part("bottom", (1,), 0), Part("middle", (2,), 1), Part("top", (3,), 2)),
+    commands=replace(PARTS.commands, writers=Writers(part_enable=parts.indexed_enable)),
+    status=StandardStatus(
+        connect=(ConnectRead(Read.PARTS, optional=True),), polled=(), part_dialect=PartDialect.INDEXED
+    ),
+    controls=frozenset(),
 )
 
 BULK = replace(
