@@ -664,6 +664,41 @@ H6139_MUSIC_COMPANIONS = (
 )
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     *(
+        (
+            "H6099",
+            "",
+            f"music.{mode}",
+            "differs",
+            "Without a recorded count master skipped the companion upload; "
+            "the reference uses the product's nominal 50 lights when the device-list count is absent.",
+        )
+        for mode in ("day_and_night", "fountain", "hopping", "piano_keys", "separation")
+    ),
+    *(
+        (
+            "H6099",
+            "",
+            f"{prefix}effect.single-layer.template:{template}",
+            "refused",
+            "The reference editor uses the saved destination or allocates one from 1 through 240; "
+            "master replaced the recorded slot zero with 254.",
+        )
+        for prefix in ("", "geometry.ic29.", "geometry.ic30.", "geometry.ic60.")
+        for template in ("single:0:0", "paint")
+        if prefix or template != "paint"
+    ),
+    *(
+        (
+            "H6099",
+            "",
+            f"{prefix}effect.video.template:video:movie",
+            "extra",
+            "Master populated the movie template with a white-balance position and separate register defaults; "
+            "the reference switches picture mode without changing those registers.",
+        )
+        for prefix in ("", "geometry.ic29.", "geometry.ic30.", "geometry.ic60.")
+    ),
+    *(
         ("H6139", label, name, kind, H6139_UNLISTED_CONTROLLER)
         for label in ("pact1.1-", "pact10.0-")
         for name, kind in (("brightness.0", "extra"), ("brightness.1", "differs"), ("brightness.50", "differs"))
