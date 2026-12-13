@@ -1,9 +1,17 @@
 import pytest
 
 from custom_components.ha_govee_led_ble.models.h6022 import MODEL
+from custom_components.ha_govee_led_ble.protocol.frame import parse, schema_root
 from custom_components.ha_govee_led_ble.protocol.transport import uploads, xor_checksum
 from custom_components.ha_govee_led_ble.runtime.intents import Colour, ColourTemp, Scene, frames
 from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
+
+
+@pytest.mark.parametrize("destination", [1, 37, 240])
+def test_gradual_editor_starts_allocated_diy_destination(destination: int) -> None:
+    data = bytes((0x33, 0x05, 0x0A, destination)).ljust(19, b"\0")
+    write = parse(schema_root(MODEL.schema).Write, data + bytes([xor_checksum(data)]))
+    assert write.body.body.sub_body.code == destination
 
 
 @pytest.mark.parametrize(

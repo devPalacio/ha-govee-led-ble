@@ -185,6 +185,7 @@ types:
         valid:
           any-of:
             - standard_commands::multi_sub::scene
+            - standard_commands::multi_sub::diy
             - standard_commands::multi_sub::whole_static
             - standard_commands::multi_sub::music
       - id: sub_body
@@ -193,6 +194,7 @@ types:
           switch-on: sub.to_i
           cases:
             0x04: selectors::scene_activate
+            0x0a: selectors::diy_selector
             0x0d: whole_colour::colour
             0x13: music_selector
   music_selector:
