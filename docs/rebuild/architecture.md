@@ -123,7 +123,8 @@ pre-filled with the model, protocol ID, firmware and hardware (no YAML override)
    connect reads, and if a required one goes unanswered it raises "not ready", so HA retries setup and shows why.
    As in the reference, an unanswered required query is sent again until it is answered; more than ten unanswered
    in a row end the link, so setup is retried, or the next poll reconnects. An optional read
-   (the Wi-Fi versions) is asked once per connection and never holds setup. A write whose confirmation reads end
+   (the Wi-Fi versions) is asked once per connection and never holds setup or unconditional video writes.
+   Only Wi-Fi versions reported on the current connection can grant version-dependent commands. A write whose confirmation reads end
    the link stays requested until a new connection reads it. Identity traffic itself (handshake and identity
    queries) is always allowed. Identity is not stored across restarts (wait for HA readiness, never jump the gun).
 4. Identity belongs to the lamp, not the connection (after hardware showed the cost). A

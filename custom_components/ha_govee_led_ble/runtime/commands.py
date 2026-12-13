@@ -125,10 +125,10 @@ class Commands:
             return await self._submit_inline_video(intent, owner, when)
         mode, m = self.state.value("mode"), self.identity.current
         intent = intents.complete(intent, self.state.reported, self.saved, model=m)
-        steps = [] if (deferred := self._installed_geometry(intent)) else self._built(m, intent)
+        steps = [] if (deferred := self._build_under_lock(intent)) else self._built(m, intent)
         values = self._values(m, intent, steps)
         generations = {} if deferred or isinstance(intent, intents.SetLowBlueLight) else self._request(m, values)
-        key = object() if isinstance(intent, intents.SwapParts) else _control(intent)
+        key = _control(intent)
         token = self._latest[key] = object()
         attempts = None
         try:
@@ -295,7 +295,7 @@ class Commands:
                 await self.link.release()
                 try:
                     async with self.link.session():
-                        await self._read_identity(strict=True)
+                        await self._read_identity()
                         if self.identity.missing:
                             raise ValueError("inline video identity is incomplete")
                         m = self.identity.current
@@ -363,7 +363,9 @@ class Commands:
             steps = self._build_steps(m, [step for step, _frames in steps])
         return intent, steps
 
-    def _installed_geometry(self, intent: Intent) -> bool:
+    def _build_under_lock(self, intent: Intent) -> bool:
+        if isinstance(intent, intents.CalibrateWhiteBalance):
+            return True
         if not isinstance(self.model.geometry.sections, SectionLayout):
             return False
         if isinstance(intent, intents.PutBack):
@@ -437,14 +439,15 @@ class Commands:
             ]
         )
 
-    async def _read_identity(self, *, strict: bool = False) -> None:
+    async def _read_identity(self) -> None:
         """The connect reads that say who the lamp is, in their order."""
+        self.identity.wifi_firmware = self.identity.wifi_hardware = None
         try:
             for step in self.identity.model.status.connect:
                 if step.read in IDENTITY_READS:
                     queries = self._queries(self.identity.current, step.read)
                     if step.reply_interval is None:
-                        await self.read(queries, once=step.optional and not strict)
+                        await self.read(queries, once=step.optional)
                     else:
                         for query in queries:
                             (frame,) = intents.frames(self.identity.current, query)
@@ -929,6 +932,8 @@ def _inline_control(intent: intents.VideoIntent) -> Hashable:
 def _control(intent: Intent) -> Hashable:
     """Requests for the same control coalesce; RGB and Kelvin are one colour control."""
     match intent:
+        case intents.SwapParts() | intents.CalibrateWhiteBalance():
+            return object()  # Each press is an action, not a replaceable setting.
         case intents.Colour() | intents.ColourTemp():
             return "colour"
         case intents.SegmentColour(groups):
