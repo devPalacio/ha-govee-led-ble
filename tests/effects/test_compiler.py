@@ -165,10 +165,21 @@ def test_counted_palette_style_edit_uploads_before_selecting(code: int) -> None:
 
 
 def test_counted_palette_mode_without_preset_starts_with_just_the_selector() -> None:
-    music = Music(body_format="counted_palette", modes=(MusicMode("plain", 5),))
+    mode = MusicMode("plain", 5, colour_modes=(), default_colour_mode=None)
+    music = Music(body_format="counted_palette", modes=(mode,))
     model = replace(MODEL, sku="MUSICCOUNTED", rules=(), music=music)
     [selector] = frames(model, MusicIntent("plain", 40, power_on=False))
     assert selector[:5] == bytes.fromhex("3305130528")
+    with pytest.raises(ValueError, match="has no fixed colour"):
+        frames(model, MusicIntent("plain", 40, colour=(1, 2, 3)))
+
+
+@pytest.mark.parametrize(
+    "mode", [MusicMode("plain", 5), MusicMode("plain", 5, colour_modes=(), default_colour_mode="specified")]
+)
+def test_counted_palette_selector_cannot_declare_fixed_colour(mode: MusicMode) -> None:
+    with pytest.raises(ValueError, match="cannot set a fixed colour"):
+        Music(body_format="counted_palette", modes=(mode,))
 
 
 def test_counted_palette_colour_and_brightness_keep_their_declared_order() -> None:

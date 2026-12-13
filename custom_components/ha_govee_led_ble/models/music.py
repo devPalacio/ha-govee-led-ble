@@ -138,6 +138,12 @@ class Music:
     mode_overrides: Mapping[str, MusicModeOverride] = field(default_factory=dict)
     body_format: Literal["standard", "compact", "counted_palette"] = "standard"
 
+    def __post_init__(self) -> None:
+        if self.body_format == "counted_palette" and any(
+            "specified" in mode.colour_modes or mode.default_colour_mode == "specified" for mode in self.modes
+        ):
+            raise ValueError("counted-palette music selectors cannot set a fixed colour")
+
     @property
     def has_sensitivity_selector(self) -> bool:
         return self.body_format in {"compact", "counted_palette"}

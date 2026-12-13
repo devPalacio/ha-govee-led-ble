@@ -269,7 +269,8 @@ MusicMode("piano_keys", 0x34, MusicPreset(MUSIC_PALETTE, {"gradient": 0, "key_co
 `Music.body_format` selects the body and selector dialect for the resolved identity.
 Compact and counted-palette select parameters declare wire values in option order.
 Counted-palette presets write their counted RGB palette followed by settings in declaration order;
-RGB settings expand to three bytes.  Omit the preset for selector-only modes.
+RGB settings expand to three bytes.  Omit the preset for selector-only modes and do not declare a fixed colour:
+the selector carries only the mode and sensitivity.
 
 The schema owns the layout and writes the bytes. A field the schema lacks is a schema change first. A scene
 catalogue (`scenes.json`) keeps the reference's own encoded scene bodies as data.
