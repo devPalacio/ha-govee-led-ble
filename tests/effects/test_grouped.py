@@ -36,25 +36,29 @@ def test_fresh_grouped_frames_match_expanded_seed(count: int) -> None:
 
 
 @pytest.mark.parametrize(
-    ("start", "direction", "targets"),
+    ("start", "targets"),
     [
-        (17, 1, ((0,),)),
-        (19, 1, ((0, 1, 2),)),
-        (21, 2, ((0, 1), (2, 3))),
-        (23, 0, ((0, 1), (2,))),
-        (25, 0, ((0,), (1,))),
+        (17, ((0,),)),
+        (18, ((0,),)),
+        (19, ((0, 1, 2),)),
+        (20, ((0, 1, 2),)),
+        (21, ((0, 1), (2,))),
+        (22, ((0, 1), (2,))),
+        (23, ((0, 1), (2, 3))),
+        (24, ((0,), (1,))),
+        (25, ((0,), (1,))),
     ],
 )
-def test_edited_grouped_frames(start, direction, targets) -> None:
+def test_edited_grouped_frames(start, targets) -> None:
     model = _model(81)
     menu = templates(model)
     draft = menu[f"template:native-diy:{start}"]
     palettes = [[[group, i, 71] for i in range(5 + group)] for group in range(len(targets))]
     speed = start <= 20
     value = 211 if speed else 99
-    draft["grouped"].update(direction=direction, palettes=palettes, value=value)
-    expected_id = (17 if start == 17 else 19 if start == 19 else 21 if start in (21, 23) else 24) + direction
-    seed = next(seed for seed in template_seeds(81) if seed.preset_id == expected_id)
+    assert "directions" not in draft["editor"] and "direction" not in draft["grouped"]
+    draft["grouped"].update(palettes=palettes, value=value)
+    seed = next(seed for seed in template_seeds(81) if seed.preset_id == start)
     layers = [preset_layer_content(layer) for layer in seed.layers]
     for palette, indices in zip(palettes, targets, strict=True):
         for offset, index in enumerate(indices):
@@ -64,7 +68,7 @@ def test_edited_grouped_frames(start, direction, targets) -> None:
             layer["overall_movement"]["speed"] = value
         else:
             layer["brightness_patterns"][0]["scope_high"] = value
-            if start == 25:
+            if start >= 24:
                 layer["brightness_patterns"][0]["scope_low"] = value
     expanded = {"kind": "layered", "preset_id": start, "layers": layers}
     actual = frames(model, compile_content(model, draft).intent)
@@ -73,20 +77,24 @@ def test_edited_grouped_frames(start, direction, targets) -> None:
     assert actual != frames(model, compile_content(model, expanded).intent)
 
 
-async def test_saved_shower_retains_its_expanded_selection_when_count_changes(hass) -> None:
+@pytest.mark.parametrize("preset", range(17, 26))
+async def test_saved_variant_retains_its_expanded_layers_when_count_changes(hass, preset) -> None:
     studio = Studio(hass)
     await studio.load()
     model, resized = _model(81), _model(90)
-    draft = templates(model)["template:native-diy:19"]
+    draft = templates(model)[f"template:native-diy:{preset}"]
     item = await studio.create("Rain", draft, None)
-    draft["grouped"]["direction"] = 1
+    draft["grouped"]["value"] = 211
     updated = await studio.update(item.id, item.name, draft, item.version, item.updated_at, None)
     assert "grouped" not in updated.content and "editor" not in updated.content
-    assert [layer["selection"]["param_2"] for layer in updated.content["layers"]] == [16, 16, 16]
+    assert updated.content["preset_id"] == preset
     expected = frames(model, compile_content(model, draft).intent)
     assert frames(resized, compile_content(resized, updated.content).intent) == expected
     with pytest.raises(EffectError, match="geometry"):
         compile_content(resized, draft)
+    draft["grouped"]["direction"] = int(preset in (17, 19, 21, 24))
+    with pytest.raises(EffectError, match="direction"):
+        compile_content(model, draft)
 
 
 @pytest.mark.parametrize(

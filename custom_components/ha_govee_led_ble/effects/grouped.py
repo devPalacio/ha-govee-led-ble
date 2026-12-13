@@ -12,27 +12,26 @@ from .layers import preset_layer_content
 
 class Family(NamedTuple):
     start: int
-    directions: tuple[str, ...]
+    variants: int
     groups: tuple[tuple[str, int], ...]
     control: str
     minimum: int
     default: int
 
 
-_TWO_WAY = 2
+_BLOOM_TWO_WAY = 23
 _STACK = 24
 _MAX_COLOURS = 8
-_DIRECTIONS = ("Clockwise", "Counterclockwise")
 _FAMILIES = (
-    Family(17, _DIRECTIONS, (("Meteor colours", 1),), "Speed", 200, 253),
-    Family(19, _DIRECTIONS, (("Shower colours", 3),), "Speed", 200, 253),
-    Family(21, (*_DIRECTIONS, "Two-way"), (("Bloom colours", 2), ("Moving colours", 2)), "Brightness", 50, 255),
-    Family(_STACK, _DIRECTIONS, (("Stack colours", 1), ("Moving colours", 1)), "Brightness", 25, 140),
+    Family(17, 2, (("Meteor colours", 1),), "Speed", 200, 253),
+    Family(19, 2, (("Shower colours", 3),), "Speed", 200, 253),
+    Family(21, 3, (("Bloom colours", 2), ("Moving colours", 2)), "Brightness", 50, 255),
+    Family(_STACK, 2, (("Stack colours", 1), ("Moving colours", 1)), "Brightness", 25, 140),
 )
 
 
 def _family(preset_id: int) -> Family | None:
-    return next((f for f in _FAMILIES if f.start <= preset_id < f.start + len(f.directions)), None)
+    return next((f for f in _FAMILIES if f.start <= preset_id < f.start + f.variants), None)
 
 
 def template(model: Model, preset_id: int) -> dict[str, Any] | None:
@@ -48,12 +47,10 @@ def template(model: Model, preset_id: int) -> dict[str, Any] | None:
         "grouped": {
             "recipe": Recipe.GROUPED_METEORS.value,
             "lights": model.lights,
-            "direction": preset_id - family.start,
             "value": family.default,
             "palettes": palettes,
         },
         "editor": {
-            "directions": family.directions,
             "groups": family.groups,
             "control": family.control,
             "minimum": family.minimum,
@@ -75,18 +72,19 @@ def materialise(content: Mapping[str, Any], model: Model | None = None) -> dict[
     family = _family(preset_id)
     if family is None:
         raise EffectError("unknown grouped template")
-    direction = integer(draft, "direction", 0, len(family.directions) - 1)
+    if "direction" in draft and integer(draft, "direction", 0, family.variants - 1) != preset_id - family.start:
+        raise EffectError("direction conflicts with the selected template")
     value = integer(draft, "value", family.minimum, 255)
     palettes = draft.get("palettes")
     if not isinstance(palettes, list) or len(palettes) != len(family.groups):
         raise EffectError("wrong number of template colour groups")
     presets = template_seeds(lights) if model is None else model.layered_presets
-    seed = next(p for p in presets if p.preset_id == family.start + direction)
+    seed = next(p for p in presets if p.preset_id == preset_id)
     layers = [preset_layer_content(layer) for layer in seed.layers]
     targets = {
         17: ((0,),),
         19: ((0, 1, 2),),
-        21: ((0, 1), (2, 3) if direction == _TWO_WAY else (2,)),
+        21: ((0, 1), (2, 3) if preset_id == _BLOOM_TWO_WAY else (2,)),
         _STACK: ((0,), (1,)),
     }
     for palette, (label, minimum), indices in zip(palettes, family.groups, targets[family.start], strict=True):
