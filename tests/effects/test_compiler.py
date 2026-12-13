@@ -175,10 +175,24 @@ def test_counted_palette_mode_without_preset_starts_with_just_the_selector() -> 
 
 
 @pytest.mark.parametrize(
-    "mode", [MusicMode("plain", 5), MusicMode("plain", 5, colour_modes=(), default_colour_mode="specified")]
+    "mode",
+    [
+        MusicMode("plain", 5),
+        MusicMode("plain", 5, colour_modes=("auto",), default_colour_mode=None),
+        MusicMode("plain", 5, colour_modes=(), default_colour_mode="auto"),
+        MusicMode("plain", 5, colour_modes=(), default_colour_mode=None, supports_calm=True),
+        MusicMode(
+            "plain",
+            5,
+            colour_modes=(),
+            default_colour_mode=None,
+            parameters={"style": MusicParameterSpec("switch", False)},
+        ),
+        MusicMode("plain", 5, colour_modes=(), default_colour_mode=None, palette_range=(2, 3)),
+    ],
 )
-def test_counted_palette_selector_cannot_declare_fixed_colour(mode: MusicMode) -> None:
-    with pytest.raises(ValueError, match="cannot set a fixed colour"):
+def test_counted_palette_selector_rejects_unwritable_settings(mode: MusicMode) -> None:
+    with pytest.raises(ValueError, match="counted-palette music"):
         Music(body_format="counted_palette", modes=(mode,))
 
 

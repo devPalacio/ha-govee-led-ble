@@ -139,10 +139,13 @@ class Music:
     body_format: Literal["standard", "compact", "counted_palette"] = "standard"
 
     def __post_init__(self) -> None:
-        if self.body_format == "counted_palette" and any(
-            "specified" in mode.colour_modes or mode.default_colour_mode == "specified" for mode in self.modes
-        ):
-            raise ValueError("counted-palette music selectors cannot set a fixed colour")
+        if self.body_format != "counted_palette":
+            return
+        for mode in self.modes:
+            if mode.colour_modes or mode.default_colour_mode is not None or mode.supports_calm:
+                raise ValueError(f"counted-palette music selector {mode.slug} supports only mode and sensitivity")
+            if mode.preset is None and (mode.parameters or mode.palette_range != (1, MUSIC_PALETTE_MAX)):
+                raise ValueError(f"counted-palette music mode {mode.slug} needs a preset for body settings")
 
     @property
     def has_sensitivity_selector(self) -> bool:
