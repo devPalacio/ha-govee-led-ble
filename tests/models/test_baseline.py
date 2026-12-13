@@ -663,6 +663,24 @@ H6139_MUSIC_COMPANIONS = (
     "The reference names companion mode 0x31 shiny, not radiant, and defaults bloom and shiny to its seven-colour "
     "music palette, which the rebuild sends; master sent one red colour."
 )
+H6159_PICKER_KELVIN = (
+    "the reachable whole-colour picker repeats its temperature-table RGB in the direct and companion fields; "
+    "master left the direct RGB field at its generic default"
+)
+H6159_CURRENT_ROUTE = (
+    "the reachable protocol 2/1 route offers scene options and both inline music styles at every firmware; "
+    "master applied the no-ID firmware 1.03.00 gate to it"
+)
+H6159_NO_ID = (
+    "the reachable SKU route supports the no-ID lamp by its reported versions; master restricted an unqualified "
+    "no-ID controller to power"
+)
+H6159_MUSIC_BODY = (
+    "Bloom defaults to the seven-colour music palette; master uploaded one red entry with the same timing"
+)
+H6159_MUSIC_NAME = (
+    "the reachable 0x31 preset is Shiny; master's Radiant name is a deferred legacy alias, not a second model mode"
+)
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     (
         "H60B2",
@@ -713,6 +731,91 @@ KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
         )
         for prefix in ("", "geometry.ic29.", "geometry.ic30.", "geometry.ic60.")
     ),
+    *(
+        ("H6159", label, "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE)
+        for label in ("original-controller-name-fw", "original-controller-versions-fw")
+    ),
+    *(
+        (
+            "H6159",
+            "original-controller-name-fw1.00.10",
+            key,
+            "refused",
+            "The original single music control has no named style; master exposed it under dynamic.",
+        )
+        for key in ("music.dynamic", "effect.music.template:music:dynamic")
+    ),
+    *(
+        ("H6159", label, key, kind, reason)
+        for label in ("original-controller-name-fw1.07", "original-controller-versions-fw1.07")
+        for key, kind, reason in (
+            ("music.bloom", "differs", H6159_MUSIC_BODY + "; the original controller starts it with 0x0e, not 0x13"),
+            ("music.radiant", "refused", H6159_MUSIC_NAME),
+        )
+    ),
+    *(
+        (
+            "H6159",
+            "original-controller-name-pact1.none",
+            key,
+            "extra",
+            "A type without a code does not select the later controller. The original SKU route still operates; "
+            "master limited the incomplete pair to power.",
+        )
+        for key in (
+            "brightness.1",
+            "brightness.50",
+            "query.brightness",
+            "query.colour_mode",
+            "color_temp.",
+            "effect.music.",
+            "music.bloom",
+            "music.dynamic",
+            "music.soft",
+            "rgb.",
+            "scene.",
+        )
+    ),
+    ("H6159", "pact1.1", "brightness.1", "differs", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1", "brightness.50", "differs", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1", "brightness.0", "extra", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1", "color_temp.", "differs", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1", "rgb.", "differs", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1", "music.dynamic", "differs", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1", "effect.music.template:music:dynamic", "differs", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1", "music.soft", "differs", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1-fw1.02", "music.soft", "extra", H6159_CURRENT_ROUTE),
+    ("H6159", "pact1.1-fw1.02", "scene.disco", "extra", H6159_CURRENT_ROUTE),
+    ("H6159", "pact1.1-fw1.02", "scene.dusk", "extra", H6159_CURRENT_ROUTE),
+    ("H6159", "pact1.1-fw1.07", "music.bloom", "refused", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1-fw1.07", "music.radiant", "refused", UNLISTED_PROTOCOL),
+    ("H6159", "pact1.1", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
+    ("H6159", "pact2.1", "color_temp.", "differs", H6159_PICKER_KELVIN),
+    ("H6159", "pact2.1", "effect.single-layer.", "refused", DIY_DESTINATION_FROM_ONE),
+    ("H6159", "pact2.1-fw1.02", "scene.disco", "extra", H6159_CURRENT_ROUTE),
+    ("H6159", "pact2.1-fw1.02", "scene.dusk", "extra", H6159_CURRENT_ROUTE),
+    ("H6159", "pact2.1-fw1.02", "music.soft", "extra", H6159_CURRENT_ROUTE),
+    ("H6159", "pact2.1-fw2.04.00-hw2.01", "music.bloom", "differs", H6159_MUSIC_BODY),
+    ("H6159", "pact2.1-fw2.04.00-hw3.00", "music.bloom", "differs", H6159_MUSIC_BODY),
+    ("H6159", "pact2.1-fw2.04.00-hw3.03", "music.bloom", "differs", H6159_MUSIC_BODY),
+    ("H6159", "pact2.1-fw2.04.00-hw3.05", "music.bloom", "differs", H6159_MUSIC_BODY),
+    ("H6159", "pact2.1-fw2.04.00-hw3.99", "music.bloom", "differs", H6159_MUSIC_BODY),
+    ("H6159", "pact2.1-fw2.04.00-hw2.01", "music.radiant", "refused", H6159_MUSIC_NAME),
+    ("H6159", "pact2.1-fw2.04.00-hw3.00", "music.radiant", "refused", H6159_MUSIC_NAME),
+    ("H6159", "pact2.1-fw2.04.00-hw3.03", "music.radiant", "refused", H6159_MUSIC_NAME),
+    ("H6159", "pact2.1-fw2.04.00-hw3.05", "music.radiant", "refused", H6159_MUSIC_NAME),
+    ("H6159", "pact2.1-fw2.04.00-hw3.99", "music.radiant", "refused", H6159_MUSIC_NAME),
+    ("H6159", "fw1.07.02", "brightness.1", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "brightness.50", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "query.brightness", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "query.colour_mode", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "color_temp.", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "rgb.", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "scene.", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "music.dynamic", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "music.soft", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "music.bloom", "extra", H6159_NO_ID),
+    ("H6159", "fw1.07.02", "effect.music.", "extra", H6159_NO_ID),
     *(
         ("H6139", label, name, kind, H6139_UNLISTED_CONTROLLER)
         for label in ("pact1.1-", "pact10.0-")
@@ -1214,7 +1317,7 @@ def _inputs(sku: str, label: str) -> dict[str, Any]:
         "wifi_firmware": wifi_firmware,
         "wifi_hardware": wifi_hardware,
     }
-    if (controller := context.get("original_controller")) is not None and sku == "H6139":
+    if (controller := context.get("original_controller")) is not None and sku in {"H6139", "H6159"}:
         if controller == "name":
             inputs["protocol_id"] = _named_protocol_id(sku, inputs["protocol_id"])
         controller = None  # master qualified "versions" from the pact, versions and marker the rules already take
@@ -1553,6 +1656,10 @@ def _video_template(model: Model, name: str, record: dict[str, Any]) -> list[str
 
 # Identities the rules cannot resolve on purpose: master decides them without a value the rebuild waits for.
 NOT_READY_PINNED = {
+    ("H6159", "original-controller-name"): "the original name supplies neither controller firmware nor hardware",
+    ("H6159", "pact1.1"): "setup requires firmware and hardware; this identity supplies neither",
+    ("H6159", "pact2.1"): "setup requires firmware and hardware; this identity supplies neither",
+    ("H6159", "unidentified"): "setup requires firmware and hardware; this identity supplies neither",
     ("H6139", "original-controller-name"): "its rules read firmware, which this recorded identity does not supply",
     ("H6139", "pact1.1"): "its rules read firmware, which this recorded identity does not supply",
     ("H6139", "pact10.1"): "its music rule reads firmware and hardware, which this recorded identity does not supply",
