@@ -116,8 +116,9 @@ and you extend it with what you learn. It stays outside the repository.
   positive `reply_interval` in seconds. It repeats on the same connection at that interval; an empty payload version
   preserves the last known identity. Use `standard_status::payload_version_body` only for versions read from the entire reply payload.
   A model on `STANDARD_READS` needs no declaration. Controls in `Model.setting_reads` are read
-  automatically after `connect`; do not list them there. Do not query provisioning or unused values, such as a
-  Wi-Fi MAC, serial numbers, schedules, timers or Wi-Fi versions no rule checks.
+  automatically after `connect`; do not list them there. Trace the reachable add and control-page paths, and label
+  each read BLE or Wi-Fi; do not infer Wi-Fi reads from a generic provisioning flow. Do not query unused values,
+  such as a Wi-Fi MAC, serial numbers, schedules, timers or Wi-Fi versions no rule checks.
 - **Combined reads:** a lamp whose reference asks for several values in one request names what that reply carries
   in `StandardStatus.bulk` (settings, part flags, segment pages). Its mode read asks for them together.
   By default a combined read requires mode, all declared segment colours, and any gradual value declared in `bulk`;
@@ -195,7 +196,9 @@ and you extend it with what you learn. It stays outside the repository.
 - **Writers and queries:** where a command or standalone read has more than one frame layout, pick its writer in
   `commands.writers` (`Writers`) or its query in `status.queries` (`Queries`). Both default to standard layouts.
   A rule changes the individual writer or query, not a bundled set of commands. Combined reads use `status.bulk`;
-  uploaded effects name their transfer and start in `EffectRoute`.
+  uploaded effects name their transfer and start in `EffectRoute`. Trace effect entry points separately: a normal
+  editor apply and shared or guide content may use different wire forms. Record which entry point selects each form,
+  and model only paths the integration supports.
   `PLAIN_MUSIC` uses selector `01`, with RGB only for Spectrum and Rolling and no fixed-colour flag.
   `MASKED_MUSIC` uses selector `11`, with a style byte only for mode `17`, then a fixed-colour flag and optional RGB.
   Neither writer establishes a corresponding receive selector; the model's reply schema follows its separate evidence.

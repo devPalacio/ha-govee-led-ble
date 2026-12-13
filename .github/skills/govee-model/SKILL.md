@@ -30,7 +30,8 @@ rules), `models/vocab.py` and the closest existing model. Moving a model over fr
    [standard order](../../../docs/models.md#evidence-for-each-part); what it keeps up to date afterwards; which parts it has; how
    each uploaded effect travels and starts; whose scene names users know it by; and a **Settings & Diagnostics table**
    comparing the reference's reachable screen and device settings with `vocab.Control`, with exact write opcodes,
-   read domains/selectors and allowed values.
+   read domains/selectors and allowed values. Label reads by BLE or Wi-Fi and distinguish normal
+   editor effect uploads from shared or guide-content paths.
 3. **Compare** with the model folder, its `.ksy` and the routes that use them; the rules against the brief's list of
    checks, where a rule doing two checks is a defect. For `repair`, start at the reported operation and identity and
    find the earliest divergence; where the cause is disputed, someone other than the author traces it again.
