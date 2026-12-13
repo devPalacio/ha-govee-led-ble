@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import pytest
+from kaitaistruct import KaitaiStructError
 
 from custom_components.ha_govee_led_ble.protocol.converters import Rgb
 from custom_components.ha_govee_led_ble.protocol.frame import RefusedFrameError, guard, parse
@@ -16,6 +17,7 @@ from custom_components.ha_govee_led_ble.protocol.transport import (
 )
 from custom_components.ha_govee_led_ble.protocol.writers import compact_music
 from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import (
+    graffiti_scene,
     music_body,
     palette_diy,
     palette_diy_a1,
@@ -29,6 +31,49 @@ from tests.lamps import HRGBIC, HVIDEO, PARTS
 SCHEMA = HRGBIC.schema
 PIANO_KEYS = 0x34
 UPLOAD = palette_diy([(1, 0)], 50, [(255, 0, 0), (0, 0, 255)], combined=False)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [bytes.fromhex("01000000000000000100000000"), bytes.fromhex("01020001020304050202aabbccddee031122334455668899")],
+)
+def test_graffiti_upload_strips_only_its_parsed_header(body: bytes) -> None:
+    sent = graffiti_scene(body)
+    assert guard(SCHEMA, sent) == sent
+    [(end, envelope)] = uploads(sent)
+    assert end == len(sent) - 1
+    assert envelope[2 : 3 + len(body) - 2] == b"\x07" + body[2:]
+    assert reply_keys(HRGBIC, sent) == [None] * (len(sent) - 1) + [("ack", 0xA3, 0x07)]
+    assert decode(HRGBIC, frame(0xA3, 0x07, 0, 1)) == Ack(("ack", 0xA3, 0x07), True)
+    assert decode(HRGBIC, frame(0xA3, 0x07, 1, 0)) == Ack(("ack", 0xA3, 0x07), False)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"",
+        bytes.fromhex("020000000000000000"),
+        bytes.fromhex("0100000000000000"),
+        bytes.fromhex("01000000000000000200"),
+    ],
+)
+def test_graffiti_refuses_invalid_reference_header_or_record_walk(body: bytes) -> None:
+    with pytest.raises((EOFError, KaitaiStructError, ValueError)):
+        graffiti_scene(body)
+
+
+def test_graffiti_accepts_reference_final_record_overrun() -> None:
+    body = bytes.fromhex("010000000000000001ff")
+    sent = graffiti_scene(body)
+    [(end, envelope)] = uploads(sent)
+    assert end == len(sent) - 1
+    assert envelope[2:11] == b"\x07" + body[2:]
+
+
+def test_graffiti_upload_is_not_granted_by_the_shared_block() -> None:
+    sent = graffiti_scene(bytes.fromhex("01000000000000000100000000"))
+    with pytest.raises(RefusedFrameError):
+        guard(HVIDEO.schema, sent)
 
 
 @pytest.mark.parametrize(

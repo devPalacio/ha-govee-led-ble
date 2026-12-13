@@ -6,10 +6,13 @@ from custom_components.ha_govee_led_ble.effects.compiler import compile_content
 from custom_components.ha_govee_led_ble.effects.content import EffectError
 from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content, scene_layer_content
 from custom_components.ha_govee_led_ble.effects.scenes import catalogue_content, encode, layer_from_content
+from custom_components.ha_govee_led_ble.models.catalogue import Scene as CatalogueScene
 from custom_components.ha_govee_led_ble.models.catalogue import SceneType
 from custom_components.ha_govee_led_ble.models.vocab import DEFAULT_BLANK_LAYER, Model, resolve
 from custom_components.ha_govee_led_ble.protocol.frame import parse
+from custom_components.ha_govee_led_ble.protocol.transport import uploads
 from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import EffectBodies, layered_effect_body
+from custom_components.ha_govee_led_ble.protocol.writers.standard_commands import scene_selector
 from custom_components.ha_govee_led_ble.runtime.intents import Scene, frames
 from tests.lamps import HEARLY as EARLY_MODEL
 from tests.lamps import HRGBIC as RGBIC_MODEL
@@ -18,6 +21,21 @@ from tests.lamps import NATIVE as CEILING_MODEL
 LISTED_CEILING_MODEL = resolve(CEILING_MODEL, "1.00.41", "1.04.03", (1, 3))
 CURRENT_EARLY_MODEL = resolve(EARLY_MODEL, "1.06.10", "1.00.05")
 CURRENT_RGBIC_MODEL = resolve(RGBIC_MODEL, "1.06.10", "1.00.05", (10, 1))
+
+
+def test_opaque_catalogue_scene_compiles_and_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = bytes.fromhex("01000000000000000100000000")
+    scene = CatalogueScene("Test", 23, SceneType.GRAFFITI, body, scene_format=7, template=(1, 2))
+    monkeypatch.setattr("custom_components.ha_govee_led_ble.models.vocab.scenes", lambda _catalogue: {"test": scene})
+    content = catalogue_content(CURRENT_RGBIC_MODEL, scene)
+    assert content == _saved(1, 2)
+    assert encode(CURRENT_RGBIC_MODEL, content, scene) == body
+    compiled = compile_content(CURRENT_RGBIC_MODEL, content)
+    sent = frames(CURRENT_RGBIC_MODEL, compiled.intent)
+    assert sent == frames(CURRENT_RGBIC_MODEL, Scene("test"))
+    [(end, envelope)] = uploads(sent)
+    assert end == len(sent) - 2 and envelope[2:14] == b"\x07" + body[2:]
+    assert sent[-1] == scene_selector(scene.code)
 
 
 def _saved(scene_id: int, effect_id: int, speed: int | None = None) -> dict[str, object]:

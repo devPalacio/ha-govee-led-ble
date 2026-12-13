@@ -966,6 +966,8 @@ def _scene(m: Model, key: str, speed_option: int | None = None, body: bytes | No
         upload = _native_upload(family, param)
     elif param and scene.scene_type is SceneType.PALETTE:
         upload = effect_bodies.palette_scene(param)
+    elif param and scene.scene_type is SceneType.GRAFFITI:
+        upload = effect_bodies.graffiti_scene(param)
     elif param:
         raise ValueError(f"scene type {scene.scene_type} has no writer")
     return [*upload, standard_commands.scene_selector(m.scenes.selector(scene))]

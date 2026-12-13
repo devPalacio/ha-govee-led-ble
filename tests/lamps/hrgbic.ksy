@@ -170,6 +170,7 @@ types:
             - effect_bodies::upload_subtype::layered_effect
             - effect_bodies::upload_subtype::paint_diy
             - effect_bodies::upload_subtype::palette_diy
+            - effect_bodies::upload_subtype::graffiti_scene
             - effect_bodies::upload_subtype::music_body
       - id: body
         size-eos: true
@@ -180,4 +181,5 @@ types:
             'effect_bodies::upload_subtype::layered_effect': effect_bodies::layered_effect
             'effect_bodies::upload_subtype::paint_diy': effect_bodies::paint_diy
             'effect_bodies::upload_subtype::palette_diy': effect_bodies::palette_diy
+            'effect_bodies::upload_subtype::graffiti_scene': effect_bodies::graffiti_scene_body
             'effect_bodies::upload_subtype::music_body': effect_bodies::music_body

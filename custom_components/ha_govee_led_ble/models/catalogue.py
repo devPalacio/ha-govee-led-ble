@@ -25,6 +25,7 @@ class SceneType(IntEnum):
     PLAIN = 0  # nothing
     PALETTE = 1
     LAYERED = 2
+    GRAFFITI = 3
     NATIVE = 5
 
 
@@ -49,7 +50,9 @@ class Scene:
         return max(map(len, [*lists, self.native_speeds]))
 
     def runs_with(self, scene_formats: frozenset[int]) -> bool:
-        """Whether a lamp taking these layered scene formats can run this scene; other scenes have only format 0."""
+        """Whether the scene's command version is accepted for its body type."""
+        if self.scene_type is SceneType.GRAFFITI:
+            return True
         return self.scene_format in (scene_formats if self.scene_type is SceneType.LAYERED else {0})
 
 

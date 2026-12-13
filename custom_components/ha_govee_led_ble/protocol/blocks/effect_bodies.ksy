@@ -32,6 +32,43 @@ types:
       - id: body
         type: shared_values::effect_layer
         size: len_body
+  graffiti_scene:
+    doc: Type-3 catalogue scene, including the two bytes omitted from its upload.
+    seq:
+      - id: header
+        type: graffiti_scene_header
+        size: 2
+      - id: body
+        type: graffiti_scene_body
+        size-eos: true
+  graffiti_scene_header:
+    seq:
+      - id: version
+        type: u1
+        valid: 1
+      - id: unknown
+        type: u1
+  graffiti_scene_body:
+    seq:
+      - id: unknown_header
+        size: 6
+      - id: num_records
+        type: u1
+      - id: records
+        type: graffiti_scene_record
+        repeat: expr
+        repeat-expr: num_records
+      - id: trailing
+        size-eos: true
+  graffiti_scene_record:
+    doc: >
+      The reference checks each record's length byte but does not check the end
+      of the final record. Keep the remaining bytes when its length overruns.
+    seq:
+      - id: len_data
+        type: u1
+      - id: data
+        size: '(len_data + 3 < _io.size - _io.pos) ? len_data + 3 : _io.size - _io.pos'
   palette_scene:
     doc: Type-1 catalogue scene body (upload subtype 1).
     seq:
@@ -351,6 +388,7 @@ enums:
     0x02: layered_effect
     0x03: paint_diy
     0x04: palette_diy
+    0x07: graffiti_scene
     0x41: music_body
     0x58: native_layers
   paint_effect:

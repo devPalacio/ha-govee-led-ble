@@ -40,6 +40,7 @@ _PARAMETER_KINDS = {
     SceneType.PLAIN: "none",
     SceneType.PALETTE: "palette",
     SceneType.LAYERED: "layers",
+    SceneType.GRAFFITI: "opaque",
     SceneType.NATIVE: "layers",
 }
 

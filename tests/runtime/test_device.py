@@ -10,6 +10,8 @@ import pytest
 from bleak.exc import BleakCharacteristicNotFoundError, BleakError
 
 from custom_components.ha_govee_led_ble.effects.compiler import compile_content
+from custom_components.ha_govee_led_ble.models.catalogue import Scene as CatalogueScene
+from custom_components.ha_govee_led_ble.models.catalogue import SceneType
 from custom_components.ha_govee_led_ble.models.vocab import (
     SEGMENT_READS,
     STATE_READS,
@@ -39,6 +41,7 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     PartPower,
     Power,
     Query,
+    Scene,
     SegmentColour,
     SegmentColourTemp,
     SetLightCount,
@@ -697,6 +700,18 @@ async def test_an_upload_the_lamp_does_not_accept_is_never_started(device, lamp,
     assert lamp.written[before][0] == A3_PREFIX
     assert not [data for data in lamp.written[before:] if data[0] == COMMAND_PREFIX]  # the selector never went out
     assert lamp.mode is None
+
+
+async def test_a_refused_graffiti_upload_does_not_start_its_scene(device, lamp, monkeypatch) -> None:
+    scene = CatalogueScene("Test", 23, SceneType.GRAFFITI, bytes.fromhex("01000000000000000100000000"))
+    monkeypatch.setattr("custom_components.ha_govee_led_ble.models.vocab.scenes", lambda _catalogue: {"test": scene})
+    await device.refresh()
+    lamp.uploads = "refused"
+    lamp.written.clear()
+    with pytest.raises(RejectedError):
+        await device.submit(Scene("test"))
+    assert lamp.written[-1][:2] == b"\xa3\xff"
+    assert all(data[0] != COMMAND_PREFIX for data in lamp.written)
 
 
 @A1_LAMP

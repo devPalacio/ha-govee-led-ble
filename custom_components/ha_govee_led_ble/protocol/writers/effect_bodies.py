@@ -102,6 +102,11 @@ def layered_scene(param: bytes, pages: Sequence[SpeedPage], speed_index: int | N
     return fragment_a3(Subtype.layered_effect, serialize(root, len(param)))
 
 
+def graffiti_scene(param: bytes) -> list[bytes]:
+    root = parse(EffectBodies.GraffitiScene, param)
+    return fragment_a3(Subtype.graffiti_scene, serialize(root.body, len(root._raw_body)))
+
+
 @dataclass(frozen=True)
 class Movement:
     flags: int  # a packed movement_flags byte

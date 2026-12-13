@@ -124,6 +124,28 @@ def test_loader_accepts_the_written_file(monkeypatch: pytest.MonkeyPatch, tmp_pa
     scenes.cache_clear()
 
 
+def test_type_three_body_survives_catalogue_conversion_and_loading(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    body = bytes.fromhex("01000000000000000100000000")
+    raw = _raw()
+    effect = raw["data"]["categories"][0]["scenes"][0]["lightEffects"][0]
+    effect.update(sceneType=3, scenceParam=base64.b64encode(body).decode(), speedInfo={"supSpeed": False})
+    catalogue = build_catalogue(raw, SKU)
+    out = tmp_path / SKU.lower() / "scenes.json"
+    out.parent.mkdir()
+    out.write_text(render(catalogue), encoding="utf-8")
+    monkeypatch.setattr("custom_components.ha_govee_led_ble.models.catalogue.MODELS_DIR", tmp_path)
+    raw_catalogue.cache_clear()
+    scenes.cache_clear()
+    try:
+        assert scenes(SKU.lower())["sunrise"].param == body
+        assert scenes(SKU.lower())["sunrise"].scene_type == 3
+    finally:
+        raw_catalogue.cache_clear()
+        scenes.cache_clear()
+
+
 def test_replay_uses_the_saved_response(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
