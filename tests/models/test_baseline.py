@@ -31,6 +31,7 @@ from custom_components.ha_govee_led_ble.effects.content import (
 from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
 from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import (
+    MUSIC_PALETTE,
     ConnectRead,
     Control,
     IdentityValue,
@@ -663,6 +664,20 @@ H6139_MUSIC_COMPANIONS = (
     "music palette, which the rebuild sends; master sent one red colour."
 )
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
+    (
+        "H60B2",
+        "unidentified",
+        "music.hopping",
+        "differs",
+        "The reference starts Hopping with base RGB 1,1,1; master sent black.",
+    ),
+    (
+        "H60B2",
+        "unidentified",
+        "scene.macaron colors",
+        "differs",
+        "The reference uploads the current stock body unchanged; master recorded an older body for the same effect.",
+    ),
     *(
         (
             "H6099",
@@ -1071,6 +1086,16 @@ def _templates(sku: str, lights: int | None = None) -> dict[str, Any]:
     ]
     for resolved in candidates:
         authored = dict(projection.templates(resolved))
+        if sized := projection.catalogue(resolved).get("sized_palette"):
+            for variant in sized["variants"]:
+                if variant["variant"] == 0:
+                    authored["template:native-diy:fade"] = {
+                        "kind": "sized_palette",
+                        "family": variant["family"],
+                        "variant": variant["variant"],
+                        "speed": sized["default_speed"],
+                        "palette": [list(colour) for colour in MUSIC_PALETTE],
+                    }
         if resolved.paint is not None:
             capacity = resolved.lights if resolved.paint.addressing == "lights" else resolved.segments
             if capacity:
