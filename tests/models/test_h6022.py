@@ -6,15 +6,19 @@ from custom_components.ha_govee_led_ble.runtime.intents import Colour, ColourTem
 from custom_components.ha_govee_led_ble.runtime.status import Reply, decode
 
 
-@pytest.mark.parametrize(("name", "prefix"), [("sunrise", b"\x58\x5a"), ("breathe", b"\x04")])
-def test_native_scene_uses_selected_record(name: str, prefix: bytes) -> None:
+@pytest.mark.parametrize(
+    ("name", "code", "prefix"),
+    [("sunrise", 8478, b"\x58\x5a"), ("halloween", 8514, b"\x58\x5a"), ("breathe", 8505, b"\x04")],
+)
+def test_native_scene_uses_selected_record(name: str, code: int, prefix: bytes) -> None:
     assert MODEL.scenes is not None
     scene = MODEL.scenes.by_name[name]
     sent = frames(MODEL, Scene(name))
     ((_, envelope),) = uploads(sent)
     body = prefix + scene.param[1:]
     assert envelope[2 : 2 + len(body)] == body
-    assert sent[-1][:5] == b"\x33\x05\x04" + scene.code.to_bytes(2, "little")
+    start = (b"\x33\x05\x04" + code.to_bytes(2, "little")).ljust(19, b"\0")
+    assert sent[-1] == start + bytes([xor_checksum(start)])
 
 
 @pytest.mark.parametrize(
