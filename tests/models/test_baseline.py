@@ -689,6 +689,16 @@ H6159_MUSIC_NAME = (
 )
 KNOWN_FAILURES: tuple[tuple[str, str, str, str, str], ...] = (
     ("H6022", "unidentified", "rgb.", "differs", "Whole-lamp RGB uses selector 0x0d, not a 15-section mask."),
+    *(
+        (
+            "H6022",
+            "unidentified",
+            name,
+            "differs",
+            "The matrix scene replaces the catalogue prefix with 0x5a before upload; master retained 0x41.",
+        )
+        for name in ("scene.halloween", "scene.sunrise")
+    ),
     (
         "H6022",
         "unidentified",

@@ -2,6 +2,7 @@
 
 from ..vocab import (
     COLOUR_MODE_1,
+    MATRIX_SCENE,
     MUSIC_PALETTE,
     STATE_READS,
     VERSION_READS,
@@ -19,6 +20,7 @@ from ..vocab import (
     ProtocolId,
     Queries,
     Read,
+    Scenes,
     StandardCommands,
     StandardStatus,
     Writers,
@@ -33,9 +35,17 @@ MODEL = Model(
     sku="H6022",
     protocol_ids=frozenset({ProtocolId(1, 1), ProtocolId(2, 1), ProtocolId(2, 2)}),
     capabilities=frozenset(
-        {Capability.POWER, Capability.BRIGHTNESS, Capability.RGB, Capability.COLOUR_TEMP, Capability.MUSIC}
+        {
+            Capability.POWER,
+            Capability.BRIGHTNESS,
+            Capability.RGB,
+            Capability.COLOUR_TEMP,
+            Capability.MUSIC,
+            Capability.SCENE,
+        }
     ),
     geometry=Geometry(sections=1),
+    scenes=Scenes("h6022", operations=frozenset({0, 1, 2, 3, 5}), native_upload=MATRIX_SCENE),
     commands=StandardCommands(
         kelvin=KelvinRange(2700, 6500), kelvin_direct_rgb=(0, 0, 0), writers=Writers(static_colour=WHOLE_COLOUR)
     ),

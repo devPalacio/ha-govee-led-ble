@@ -4,6 +4,8 @@ meta:
   endian: le
   imports:
     - ../../protocol/blocks/compact_music
+    - ../../protocol/blocks/effect_bodies
+    - ../../protocol/blocks/matrix_layers
     - ../../protocol/blocks/standard_commands
     - ../../protocol/blocks/standard_queries
     - ../../protocol/blocks/standard_status
@@ -18,14 +20,12 @@ enums:
     0x01: power
     0x04: brightness
     0x05: multi
-    0x30: night_schedule
   domain:
     0x01: power
     0x04: brightness
     0x05: colour_mode
     0x06: firmware
     0x07: hardware
-    0x30: night_schedule
     0xa3: gradual
 types:
   upload_body:
@@ -34,9 +34,25 @@ types:
         type: upload::header
       - id: subtype
         type: u1
-        valid: 0x41
+        valid:
+          any-of: [0x04, 0x41, 0x58]
       - id: body
-        type: compact_music
+        type:
+          switch-on: subtype
+          cases:
+            0x04: effect_bodies::palette_diy
+            0x41: compact_music
+            0x58: matrix_scene
+  matrix_scene:
+    seq:
+      - id: discriminator
+        contents: [0x5a]
+      - id: layers
+        type: matrix_layers
+      - id: padding
+        type: u1
+        valid: 0
+        repeat: eos
   write:
     seq:
       - id: header
@@ -68,7 +84,6 @@ types:
             0x01: standard_commands::power_cmd
             0x04: standard_commands::brightness_cmd
             0x05: mode
-            0x30: night_schedule
   status_query:
     seq:
       - id: domain
@@ -129,7 +144,6 @@ types:
             'domain::firmware': standard_status::version_body
             'domain::hardware': standard_status::hardware_version_body
             'domain::gradual': standard_status::flag_body
-            'domain::night_schedule': night_schedule
   mode_reply:
     seq:
       - id: mode
@@ -192,30 +206,3 @@ types:
         type: u1
         valid:
           max: 99
-  night_schedule:
-    doc: Command and reply payload for register 0x30.
-    seq:
-      - id: enabled
-        type: u1
-        valid:
-          max: 1
-      - id: start_hour
-        type: u1
-        valid:
-          max: 23
-      - id: start_minute
-        type: u1
-        valid:
-          max: 59
-      - id: end_hour
-        type: u1
-        valid:
-          max: 23
-      - id: end_minute
-        type: u1
-        valid:
-          max: 59
-      - id: progress
-        type: u1
-      - id: brightness
-        type: u1
