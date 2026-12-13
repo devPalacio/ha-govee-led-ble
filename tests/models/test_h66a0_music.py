@@ -55,17 +55,19 @@ def test_companion_bytes(lights, slug, code, initial, edits, edited) -> None:
 
 
 @pytest.mark.parametrize(
-    ("lights", "two", "one", "speed"), [(1, 0, 0, 80), (30, 3, 5, 85), (60, 6, 10, 85), (None, 9, 15, 85)]
+    ("lights", "two", "one", "speed"),
+    [(1, 0, 0, 80), (3, 0, 1, 80), (29, 7, 9, 80), (30, 3, 5, 85), (60, 6, 10, 85), (None, 9, 15, 85)],
 )
 def test_fountain_direction_geometry(lights, two, one, speed) -> None:
     model = resolve(MODEL, None, None, lights=lights)
     for direction, start, length, count in [
         (None, 1, 2, two),
+        ("two_way", 1, 2, two),
         ("clockwise", 0, 3, one),
         ("counterclockwise", 2, 3, one),
     ]:
         edits = (("direction", direction),) if direction else ()
         packets = frames(model, MusicIntent("fountain", parameters=edits, power_on=False))
         assert packets[:-1] == fragment_a3(
-            0x41, b"\x35" + _DEFAULT + bytes((start, 1 if lights == 1 else length, count, speed))
+            0x41, b"\x35" + _DEFAULT + bytes((start, 1 if speed == 80 else length, count, speed))
         )

@@ -1088,6 +1088,19 @@ def test_fixed_piano_edit_keeps_existing_speed_recalculation(lights: int, speed:
     assert bytes([0, 12, speed, 1 if lights >= 30 else 5, 6]) in b"".join(frames(model, edited))
 
 
+@pytest.mark.parametrize(("lights", "edited"), [(None, (1, 1, 1, 73)), (30, (1, 2, 3, 85))])
+def test_fixed_fountain_only_direction_recalculates_geometry(lights: int | None, edited: tuple[int, ...]) -> None:
+    fountain = next(mode for mode in rgbic_music(30).modes if mode.slug == "fountain")
+    assert fountain.preset is not None
+    settings = {"start_point": 0, "piece_len": 4, "piece_num": 6, "speed": 73}
+    fountain = replace(fountain, preset=replace(fountain.preset, settings=settings))
+    model = replace(MODEL, geometry=Geometry(SectionLayout(2, 25), lights=lights), music=Music(modes=(fountain,)))
+    unchanged = MusicIntent("fountain", palette=((1, 2, 3), (4, 5, 6)))
+    assert bytes((0, 4, 6, 73)) in b"".join(frames(model, unchanged))
+    direction = MusicIntent("fountain", parameters=(("direction", "two_way"),))
+    assert bytes(edited) in b"".join(frames(model, direction))
+
+
 def test_rgbic_music_scales_bounds_and_wire_tails_across_light_counts() -> None:
     strip = replace(
         HRGBIC,
@@ -1128,10 +1141,19 @@ def test_rgbic_music_scales_bounds_and_wire_tails_across_light_counts() -> None:
     assert b"\x00\x0c\x0a\x01\x06" in piano_30
     assert b"\x00\x0c\x23\x01\x06" in piano_45
 
-    # Fountain one-way vs two-way updates piece length, count, and speed at >=30 lights.
-    fountain_30 = b"".join(frames(at_30, MusicIntent("fountain", parameters=(("direction", "clockwise"),))))
+    at_29 = resolve(strip, "1.06.00", "1.00.03", lights=29)
+    for candidate, two, one in (
+        (resolve(strip, None, None, lights=1), b"\x01\x01\x01\x50", b"\x00\x01\x01\x50"),
+        (resolve(strip, None, None, lights=3), b"\x01\x01\x01\x50", b"\x00\x01\x01\x50"),
+        (at_29, b"\x01\x01\x07\x50", b"\x00\x01\x09\x50"),
+        (at_30, b"\x01\x02\x03\x55", b"\x00\x03\x05\x55"),
+    ):
+        default = frames(candidate, MusicIntent("fountain"))
+        assert default == frames(candidate, MusicIntent("fountain", parameters=(("direction", "two_way"),)))
+        assert two in b"".join(default)
+        assert one in b"".join(frames(candidate, MusicIntent("fountain", parameters=(("direction", "clockwise"),))))
+
     fountain_45 = b"".join(frames(at_45, MusicIntent("fountain", parameters=(("direction", "clockwise"),))))
-    assert b"\x00\x03\x05\x55" in fountain_30
     assert b"\x00\x03\x08\x55" in fountain_45
 
     # At 30 lights, unedited day_and_night sends piece_count=7 while Studio's picker maximum (6) sends 6.

@@ -23,7 +23,7 @@ MUSIC_PALETTE_MAX = 8
 _DEFAULT_PERCENT = 100
 _CHANNEL_MAX = 0xFF
 _RGB_CHANNELS = 3
-_RGBIC_LONG_STRIP_LIGHTS = 30
+RGBIC_LONG_STRIP_LIGHTS = 30
 _SEPARATION_POINT_MAX = 5
 _HOPPING_BRIGHTNESS_MAX = 50
 _PIANO_LONG_KEYS_MIN = 9
@@ -192,25 +192,52 @@ class Music:
         return self.sensitivity_max if self.sensitivity_default is None else self.sensitivity_default
 
 
+def fountain_pieces(lights: int, *, two_way: bool, allow_zero: bool = False) -> tuple[int, int]:
+    if lights < RGBIC_LONG_STRIP_LIGHTS:
+        return 1, max(int(not allow_zero), lights // (4 if two_way else 3))
+    if two_way:
+        return 2, (lights + 9) // 10
+    return 3, (lights * 8 + 49) // 50
+
+
+def separation_speed(*, long: bool, gradient: bool) -> int:
+    return (98 if gradient else 99) if long else (94 if gradient else 97)
+
+
+def piano_off_minimum(lights: int) -> int:
+    return 1 if lights >= RGBIC_LONG_STRIP_LIGHTS else max(1, (lights + 3) // 4)
+
+
+def piano_off_maximum(minimum: int, keys: int) -> int:
+    return max(minimum, keys // 2)
+
+
+def piano_speed(lights: int, *, scaled: bool) -> int:
+    fast = lights >= RGBIC_LONG_STRIP_LIGHTS if scaled else lights > RGBIC_LONG_STRIP_LIGHTS
+    return 35 if fast else 10
+
+
 def rgbic_music(lights: int, options: RgbicMusicOptions = RgbicMusicOptions()) -> Music:
     """The standard and companion music modes of the unified RGBIC strip screen, scaled to its IC count."""
-    long = lights >= _RGBIC_LONG_STRIP_LIGHTS
+    long = lights >= RGBIC_LONG_STRIP_LIGHTS
     if options.scaled_piano:
         piano_keys = (lights * 3 + (9 if long else 3)) // (10 if long else 4)
     else:
         piano_keys = 15 if long else (lights * 3) // 4
     piano_keys = max(1, piano_keys)
-    piano_off_min = 1 if long else max(1, (lights + 3) // 4)
-    piano_fast = long if options.scaled_piano else lights > _RGBIC_LONG_STRIP_LIGHTS
+    piano_off_min = piano_off_minimum(lights)
     day_and_night_count = max(1, lights // 2)
     if long:
         day_and_night_count = (lights * 7 + 49) // 50 if options.scaled_day_and_night else 7
+    fountain_length, fountain_count = fountain_pieces(lights, two_way=True, allow_zero=options.zero_fountain_pieces)
     modes = (
         *STANDARD_MUSIC_MODES,
         MusicMode(
             "separation",
             0x32,
-            MusicPreset(MUSIC_PALETTE, {"point": 3, "gradient": 0, "speed": 99 if long else 97}),
+            MusicPreset(
+                MUSIC_PALETTE, {"point": 3, "gradient": 0, "speed": separation_speed(long=long, gradient=False)}
+            ),
         ),
         MusicMode(
             "hopping",
@@ -236,9 +263,9 @@ def rgbic_music(lights: int, options: RgbicMusicOptions = RgbicMusicOptions()) -
                 {
                     "gradient": 0,
                     "key_count": piano_keys,
-                    "speed": 35 if piano_fast else 10,
+                    "speed": piano_speed(lights, scaled=options.scaled_piano),
                     "off_minimum": piano_off_min,
-                    "off_maximum": max(piano_off_min, piano_keys // 2),
+                    "off_maximum": piano_off_maximum(piano_off_min, piano_keys),
                 },
             ),
         ),
@@ -249,10 +276,8 @@ def rgbic_music(lights: int, options: RgbicMusicOptions = RgbicMusicOptions()) -
                 MUSIC_PALETTE,
                 {
                     "start_point": 1,
-                    "piece_len": 2 if long else 1,
-                    "piece_num": max(
-                        int(not options.zero_fountain_pieces), (lights + 9) // 10 if long else lights // 4
-                    ),
+                    "piece_len": fountain_length,
+                    "piece_num": fountain_count,
                     "speed": 85 if long else 80,
                 },
             ),
@@ -321,7 +346,7 @@ def _rgbic_parameter_specs(
     if slug == "piano_keys":
         key_min, key_max = (
             (max(1, (lights + 1) // 2), max(1, lights))
-            if lights < _RGBIC_LONG_STRIP_LIGHTS
+            if lights < RGBIC_LONG_STRIP_LIGHTS
             else (_PIANO_LONG_KEYS_MIN, max(_PIANO_LONG_KEYS_MIN, (lights * 3 + 4) // 5))
         )
         default = min(max(int(preset["key_count"]), key_min), key_max)
@@ -334,7 +359,7 @@ def _rgbic_parameter_specs(
         selected = ("clockwise", "two_way", "counterclockwise")[int(preset["start_point"])]
         return {"direction": MusicParameterSpec("select", selected, options=directions)}
     if slug == "day_and_night":
-        seg_max = max(1, lights // 2) if lights < _RGBIC_LONG_STRIP_LIGHTS else max(1, (lights + 4) // 5)
+        seg_max = max(1, lights // 2) if lights < RGBIC_LONG_STRIP_LIGHTS else max(1, (lights + 4) // 5)
         default = min(max(1, int(preset["piece_count"])), seg_max)
         return {
             "segment_count": MusicParameterSpec("number", default, 1, seg_max),

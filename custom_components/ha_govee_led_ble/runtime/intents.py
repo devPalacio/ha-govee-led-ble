@@ -7,7 +7,16 @@ from functools import partial
 from typing import Any, Literal, cast
 
 from ..models.catalogue import SceneType
-from ..models.music import check_music_palette, check_music_parameters
+from ..models.music import (
+    RGBIC_LONG_STRIP_LIGHTS,
+    check_music_palette,
+    check_music_parameters,
+    fountain_pieces,
+    piano_off_maximum,
+    piano_off_minimum,
+    piano_speed,
+    separation_speed,
+)
 from ..models.vocab import (
     ACK,
     DISPLAY_SETTING_READS,
@@ -1423,9 +1432,6 @@ def _music(
     return mode.code, min(sensitivity, m.music.sensitivity_max), preset, calm is True, colour
 
 
-_RGBIC_LONG_STRIP_LIGHTS = 30
-
-
 def _preset_parameter(name: str, settings: Mapping[str, int | str | Rgb], default: object) -> object:
     if name == "relative_brightness" and "rel_brightness" in settings:
         return settings["rel_brightness"]
@@ -1455,7 +1461,7 @@ def _edited_music_preset(
     settings = dict(preset.settings)
     values = dict(parameters)
     settings |= {name: value for name, value in values.items() if name != "direction"}
-    long = (lights or 0) >= _RGBIC_LONG_STRIP_LIGHTS
+    long = (lights or 0) >= RGBIC_LONG_STRIP_LIGHTS
     if slug == "bloom":
         if calm is not None:
             settings |= {"no_rhythm_speed": 10, "rhythm_speed": 20 if calm else 80}
@@ -1465,8 +1471,7 @@ def _edited_music_preset(
             settings |= {"minimum_brightness": minimum, "maximum_brightness": maximum, "speed": 10}
     elif slug == "separation":
         if "gradient" in values:
-            gradient = bool(settings["gradient"])
-            settings["speed"] = (98 if gradient else 99) if long else (94 if gradient else 97)
+            settings["speed"] = separation_speed(long=long, gradient=bool(settings["gradient"]))
     elif slug == "hopping":
         if "background" in values:
             settings["background"] = NO_COLOUR if values["background"] is None else values["background"]
@@ -1476,24 +1481,20 @@ def _edited_music_preset(
         if {"off_minimum", "key_count"} & values.keys():
             if lights is not None and "off_minimum" not in values:
                 if not preserve_piano_speed:
-                    settings["speed"] = 35 if lights > _RGBIC_LONG_STRIP_LIGHTS else 10
-                settings["off_minimum"] = 1 if long else max(1, (lights + 3) // 4)
-            settings["off_maximum"] = max(
+                    settings["speed"] = piano_speed(lights, scaled=False)
+                settings["off_minimum"] = piano_off_minimum(lights)
+            settings["off_maximum"] = piano_off_maximum(
                 _music_number(settings, "off_minimum"),
-                _music_number(settings, "key_count") // 2,
+                _music_number(settings, "key_count"),
             )
     elif slug == "fountain":
         if (direction := values.get("direction")) is not None:
             if not isinstance(direction, str):
                 raise ValueError("music direction must be a string")
             start = {"clockwise": 0, "counterclockwise": 2, "two_way": 1}[direction]
-            two = start == 1
-            count = lights or 1
             settings["start_point"] = start
-            settings["piece_len"] = (2 if two else 3) if long else 1
-            settings["piece_num"] = max(
-                int(not zero_fountain_pieces),
-                ((count + 9) // 10 if two else (count * 8 + 49) // 50) if long else (count // 4 if two else count // 3),
+            settings["piece_len"], settings["piece_num"] = fountain_pieces(
+                lights or 1, two_way=start == 1, allow_zero=zero_fountain_pieces
             )
             if lights is not None:
                 settings["speed"] = 85 if long else 80
