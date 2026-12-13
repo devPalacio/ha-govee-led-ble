@@ -31,13 +31,15 @@ from custom_components.ha_govee_led_ble.effects.content import (
 from custom_components.ha_govee_led_ble.effects.templates import music_template, video_template
 from custom_components.ha_govee_led_ble.models.registry import MODELS
 from custom_components.ha_govee_led_ble.models.vocab import (
+    ConnectRead,
     Control,
     IdentityValue,
     Model,
     Read,
     Register,
-    SectionLayout,
+    VideoLayout,
     VideoSetting,
+    WhiteBalanceScale,
     outcomes,
     part_mask_bits,
     required,
@@ -45,6 +47,7 @@ from custom_components.ha_govee_led_ble.models.vocab import (
 )
 from custom_components.ha_govee_led_ble.protocol.writers import video_settings
 from custom_components.ha_govee_led_ble.runtime.intents import (
+    BlackBorder,
     BlankScreen,
     Brightness,
     Colour,
@@ -67,10 +70,11 @@ from custom_components.ha_govee_led_ble.runtime.intents import (
     VideoIntent,
     WhiteBalance,
     frames,
+    picture_capture_video,
     steps,
 )
 from custom_components.ha_govee_led_ble.studio import projection
-from tests.lamps import SYNTHETIC_MODELS
+from tests.lamps import DIRECT_VIDEO, HRGBIC, SYNTHETIC_MODELS
 
 BASELINE = json.loads((Path(__file__).parents[2] / "tools/rebuild_baseline/baseline.json").read_text())["full"]
 VIDEO_TEMPLATES = "effect.video."
@@ -82,6 +86,7 @@ VIDEO_SETTINGS = {
     "video.white_balance": VideoSetting.WHITE_BALANCE,
     "video.relative_brightness": VideoSetting.RELATIVE_BRIGHTNESS,
     "video.blank_screen.on": VideoSetting.BLANK_SCREEN,
+    "video.black_border.on": VideoSetting.BLACK_BORDER,
 }
 DREAMVIEW_INTENTS: dict[str, Callable[[dict[str, Any]], Intent]] = {
     "switch_group": lambda a: DreamviewSwitch(a["values"]["enabled"]),
@@ -924,7 +929,7 @@ def _templates(sku: str, lights: int | None = None) -> dict[str, Any]:
     templates: dict[str, Any] = {}
     candidates = [
         resolve(replace(m, rules=()), None, None, lights=lights)
-        if lights is not None and isinstance(m.geometry.sections, SectionLayout)
+        if lights is not None and Read.PHYSICAL_IC_COUNT in m.reads
         else m
         for m in outcomes(MODELS[sku])
     ]
@@ -992,8 +997,8 @@ def _geometry_target(model: Model, name: str, args: dict[str, Any]) -> tuple[Mod
             ".", 2
         )[2]
     if name.startswith("geometry.ic") and "ic_count" in args.get("geometry", {}):
-        if not isinstance(model.geometry.sections, SectionLayout):
-            raise ValueError(f"{model.sku} has no section layout")
+        if Read.PHYSICAL_IC_COUNT not in model.reads:
+            raise ValueError(f"{model.sku} does not read an installed light count")
         _, _, rest = name.partition(".")
         _, _, inner = rest.partition(".")
         return resolve(replace(model, rules=()), None, None, lights=args["geometry"]["ic_count"]), inner
@@ -1157,11 +1162,7 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
         case "dreamview", _:
             return DREAMVIEW_INTENTS[args["setting"]](args)
         case "effect", _:
-            lights = (
-                model.lights
-                if isinstance(model.geometry.sections, SectionLayout) and model.lights != MODELS[model.sku].lights
-                else None
-            )
+            lights = args.get("geometry", {}).get("ic_count")
             template_id = args["template"]
             if template_id.startswith("template:music:"):
                 template_id = f"template:music:{_music_name(model, template_id.removeprefix('template:music:'))}"
@@ -1184,18 +1185,28 @@ def intent(model: Model, name: str, args: dict[str, Any]) -> Intent:
                 saturation=args["saturation"],
                 sound_effects=args["sound_effects"],
                 softness=args["softness"],
-                brightness=BUILDER_BRIGHTNESS,
+                brightness=None if model.video and model.video.fresh_mode else BUILDER_BRIGHTNESS,
             )
         case "video", "relative_brightness":
             return EdgeBrightness(tuple(args["levels"]))
         case "video", "blank_screen":
             return BlankScreen(args["on"])
+        case "video", "black_border":
+            return BlackBorder(args["on"])
         case "video", "white_balance":
             return WhiteBalance(1)
     raise AssertionError(f"unmapped baseline record {name}")
 
 
 def _frames(model: Model, sent: Intent) -> list[bytes]:
+    if (
+        isinstance(sent, VideoIntent)
+        and model.video
+        and model.video.layout in (VideoLayout.PICTURE_CAPTURE, VideoLayout.PICTURE_CAPTURE_NORMALISED)
+        and not sent.settings
+    ):
+        # A recorded builder call supplies all four fields. Never invent an observed mode for a partial request.
+        return picture_capture_video(model, sent, None)[1]
     if isinstance(sent, PartPower) and model.commands.writers.part_mask:
         part = next(part for part in model.parts if part.key == sent.key)
         sent = replace(sent, mask=part_mask_bits(model.parts) & ~(int(not sent.on) << part.enable))
@@ -1304,9 +1315,37 @@ def _video_setting_frames(model: Model, name: str, record: dict[str, Any]) -> li
     setting = VIDEO_SETTINGS[name]
     if setting not in model.video_settings:
         raise ValueError(f"{model.sku} does not grant {setting}")
-    if name == "video.white_balance":  # master's builder takes raw gains; the rebuild's intents take a position
-        return [video_settings.white_balance(*record["args"]["gains"]).hex()]
+    if name == "video.white_balance":
+        red, blue = record["args"]["gains"]
+        if model.video and model.video.white_balance is WhiteBalanceScale.DIRECT_POSITION:
+            if blue is not None:
+                raise ValueError("a direct white balance takes a single position, not two gains")
+            return [frame.hex() for frame in _frames(model, WhiteBalance(red))]
+        if blue is None:
+            raise ValueError("gain-based white balance needs two gains")
+        return [video_settings.white_balance(red, blue).hex()]
     return [frame.hex() for frame in _frames(model, intent(model, name, record["args"]))]
+
+
+def test_scalar_white_balance_record_uses_position_and_rejects_a_gain_pair() -> None:
+    name = "video.white_balance"
+    assert _graded_frames(DIRECT_VIDEO, name, {"args": {"gains": [17, None]}}) == [
+        "33a906011100000000000000000000000000008c"
+    ]
+    with pytest.raises(ValueError, match="not two gains"):
+        _graded_frames(DIRECT_VIDEO, name, {"args": {"gains": [17, 17]}})
+
+
+def test_installed_count_record_requires_a_count_read_not_variable_sections() -> None:
+    record = {"geometry": {"ic_count": 29}}
+    name = "geometry.ic29.music.hopping"
+    lamp = replace(
+        HRGBIC, status=replace(HRGBIC.status, connect=(*HRGBIC.status.connect, ConnectRead(Read.PHYSICAL_IC_COUNT)))
+    )
+    installed, inner = _geometry_target(lamp, name, record)
+    assert (inner, installed.segments, installed.lights) == ("music.hopping", lamp.segments, 29)
+    with pytest.raises(ValueError, match="does not read"):
+        _geometry_target(HRGBIC, name, record)
 
 
 def _video_template(model: Model, name: str, record: dict[str, Any]) -> list[str]:
@@ -1317,7 +1356,15 @@ def _video_template(model: Model, name: str, record: dict[str, Any]) -> list[str
     assert isinstance(profile, VideoIntent) and model.video is not None
     payload = record["settings"]
     given = {type(setting): setting for setting in profile.settings}
-    assert WhiteBalance not in given  # untouched templates do not write white-balance gains
+    if "white_balance_position" in payload:
+        assert WhiteBalance not in given  # untouched gain-table templates do not write white-balance gains
+        assert model.video.white_balance[payload["white_balance_position"] - 1] == tuple(payload["white_balance_wire"])
+    else:
+        assert model.video.white_balance is WhiteBalanceScale.DIRECT_POSITION
+        assert set(given) == {WhiteBalance, EdgeBrightness, BlankScreen}, "scalar template setting set differs"
+        assert given.get(WhiteBalance) == WhiteBalance(*payload["white_balance_wire"]), (
+            "scalar white-balance setting differs"
+        )
     edges, blank = given[EdgeBrightness], given[BlankScreen]
     assert isinstance(edges, EdgeBrightness) and isinstance(blank, BlankScreen)
     assert (profile.mode, blank.enabled) == (payload["mode"], payload["blank_screen"])
@@ -1327,7 +1374,6 @@ def _video_template(model: Model, name: str, record: dict[str, Any]) -> list[str
         payload["sound_effects"],
         payload["sound_effects_softness"],
     )
-    assert model.video.white_balance[payload["white_balance_position"] - 1] == tuple(payload["white_balance_wire"])
     assert edges.levels == tuple(payload["relative_brightness"])
     return []
 
