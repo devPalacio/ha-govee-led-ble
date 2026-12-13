@@ -4,7 +4,7 @@ from .. import load_generated_class
 from ..converters import Rgb, shown_rgb
 from ..frame import child, rgb_node, serialize_frame
 
-Colour = load_generated_class("legacy_segment_colour", "LegacySegmentColour")
+Colour = load_generated_class("masked_colour_14", "MaskedColour14")
 
 
 def static_colour(rgb_direct: Rgb, kelvin: int, preview: Rgb, mask: int) -> bytes:

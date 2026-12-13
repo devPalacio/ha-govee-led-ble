@@ -1,5 +1,5 @@
 meta:
-  id: legacy_segment_colour
+  id: masked_colour_14
   title: Segment colour with a big-endian mask
   endian: be
   imports:
