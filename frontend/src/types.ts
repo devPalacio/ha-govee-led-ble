@@ -213,7 +213,17 @@ export interface EffectLayer {
   priority: number;
   excess: string;
 }
+export interface GroupedTemplate {
+  recipe: "grouped_meteors";
+  lights: number;
+  direction: number;
+  value: number;
+  palettes: RGB[][];
+}
+
 export interface LayeredContent {
+  grouped?: GroupedTemplate;
+  editor?: { directions: string[]; groups: [string, number][]; control: string; minimum: number };
   kind: "layered";
   preset_id?: number;
   layers: EffectLayer[];

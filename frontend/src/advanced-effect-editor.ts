@@ -122,6 +122,21 @@ export class GoveeAdvancedEffectEditor extends LitElement {
     if (!this.content) {
       return nothing;
     }
+    if (this.content.grouped && this.content.editor) {
+      const { grouped, editor } = this.content;
+      const change = (patch: Partial<typeof grouped>) => this.applyContentChange({ ...this.content!, grouped: { ...grouped, ...patch } });
+      return html`<section class="card">
+        ${editor.groups.map(([label, minimum], index) => html`<h3>${label}</h3>
+          <govee-palette-editor .palette=${grouped.palettes[index]} .minColours=${minimum} .maxColours=${8} .disabled=${this.disabled}
+            @palette-changed=${(event: CustomEvent<{ palette: RGB[] }>) => change({ palettes: grouped.palettes.map((p, i) => i === index ? event.detail.palette : p) })}>
+          </govee-palette-editor>`)}
+        <label>Direction <select .value=${String(grouped.direction)} ?disabled=${this.disabled}
+          @change=${(event: Event) => change({ direction: Number((event.target as HTMLSelectElement).value) })}>
+          ${editor.directions.map((label, index) => html`<option value=${index} .selected=${index === grouped.direction}>${label}</option>`)}
+        </select></label>
+        ${renderNumberField(editor.control, grouped.value, value => change({ value }), this.disabled, { minimum: editor.minimum, maximum: 255 })}
+      </section>`;
+    }
     if (this.content.layers.length === 0) {
       return this.renderEmptyLayers();
     }

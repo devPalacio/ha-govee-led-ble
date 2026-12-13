@@ -21,7 +21,7 @@ from ..models.vocab import (
 )
 from ..protocol.converters import PERCENT_MAX, Rgb
 from ..runtime import intents
-from . import native, scenes
+from . import grouped, native, scenes
 from .content import (
     LAYERED_KIND,
     MUSIC_KIND,
@@ -422,7 +422,7 @@ def _advanced(model: Model, content: Mapping[str, Any], diy_code: int | None) ->
         code = int(content_code)
     else:
         code = _diy_code(model, route, diy_code)
-    layers = content.get("layers")
+    layers = grouped.materialise(content, model).get("layers")
     if not isinstance(layers, Sequence) or not layers:
         raise EffectError("advanced effects need layers")
     return intents.LayeredEffect(

@@ -3,6 +3,7 @@
 from typing import Any
 
 from ..models.vocab import EffectKind, Model, NativePreset
+from . import grouped
 from .layers import preset_layer_content
 from .native import content as native_content
 
@@ -67,6 +68,8 @@ def layered_template(model: Model, preset_id: int) -> dict[str, Any]:
     preset = next((candidate for candidate in model.layered_presets if candidate.preset_id == preset_id), None)
     if preset is None:
         raise KeyError(f"{model.sku} has no layered preset {preset_id}")
+    if (draft := grouped.template(model, preset_id)) is not None:
+        return draft
     return {
         "kind": "layered",
         "preset_id": preset.preset_id,

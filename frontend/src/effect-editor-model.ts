@@ -220,6 +220,7 @@ export function isAdvancedEditableContent(content: EffectContent): content is La
 }
 
 export function editableLayerLabels(content: EffectContent): number[] | undefined {
+  if (content.kind === "layered" && content.grouped) return undefined;
   return isAdvancedEditableContent(content) ? advancedLayerLabels(advancedEditorContent(content)) : undefined;
 }
 

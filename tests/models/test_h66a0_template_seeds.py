@@ -1,4 +1,4 @@
-"""Default bodies only: the template editor is not registered."""
+"""Independent untouched template body witnesses."""
 
 from hashlib import sha256
 
@@ -6,7 +6,7 @@ import pytest
 
 from custom_components.ha_govee_led_ble.effects.layers import preset_layer_content
 from custom_components.ha_govee_led_ble.effects.scenes import layer_from_content
-from custom_components.ha_govee_led_ble.models.h66a0.template_seeds import template_seeds
+from custom_components.ha_govee_led_ble.models.grouped_presets import template_seeds
 from custom_components.ha_govee_led_ble.protocol.writers.effect_bodies import layered_effect_body
 
 

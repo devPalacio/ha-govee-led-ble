@@ -233,6 +233,8 @@ and you extend it with what you learn. It stays outside the repository.
   pre-building factory values; `resolve()` builds them for the resolved light count alongside any fixed `music.modes`.
   Fixed-count normal RGBIC templates use `rgbic_normal_layered_presets(lights)` and the existing layered language;
   their presets retain the normal scene activation code rather than a palette DIY start.
+  `layered_recipe=Recipe.GROUPED_METEORS` offers fresh Meteor, Shower, Bloom and Stack templates with grouped colours.
+  Their direction selects the seed at the resolved light count. Saved expanded layers bypass grouped expansion.
 - **Music variations:** `Music.rgbic.scaled_piano` selects the count-dependent piano key and speed behaviour, and
   `scaled_day_and_night` selects its count, speed and speed limit. Add `positional_day_and_night` when the segment
   picker sets wire speed (clamped to the speed range), the speed picker enables fade only at one, and the gradient

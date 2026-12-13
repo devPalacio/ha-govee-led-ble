@@ -8,6 +8,7 @@ class Recipe(StrEnum):
     """Closed set of light-count-dependent preset recipes."""
 
     RGBIC = "rgbic"
+    GROUPED_METEORS = "grouped_meteors"
 
 
 @dataclass(frozen=True)

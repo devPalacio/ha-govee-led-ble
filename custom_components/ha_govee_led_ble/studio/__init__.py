@@ -24,6 +24,7 @@ from homeassistant.util.hass_dict import HassKey
 from ..const import CONF_SHOW_EXPERIMENTAL_FEEDBACK, DOMAIN, EFFECT_CATEGORIES, EFFECT_OFF
 from ..defaults import Defaults, get_defaults
 from ..effect_names import entries, normalise, reserved_template_names
+from ..effects import grouped
 from ..effects.compiler import Compiled, compile_content, content_route, reported_signatures
 from ..effects.content import STATIC_RGB_KIND, EffectError, Item, check_document
 from ..models.vocab import Model, Read, WhiteBalanceScale
@@ -175,7 +176,7 @@ class Studio:
 
     async def create(self, name: str, content: dict[str, Any], labels: list[int] | None) -> Item:
         self._check_name(name)
-        item = Item.new(name, content)
+        item = Item.new(name, grouped.materialise(content))
         item = Item(**{**item.__dict__, "extensions": _labels(item, {}, labels)})
         await self.library.put(item, new=True)
         return item
@@ -185,7 +186,7 @@ class Studio:
     ) -> Item:
         current = self.library.expect(item_id, version, updated_at)
         self._check_name(name, item_id, current.name)
-        draft = Item.new(name, content)
+        draft = Item.new(name, grouped.materialise(content))
         item = Item(
             id=current.id,
             version=current.version + 1,

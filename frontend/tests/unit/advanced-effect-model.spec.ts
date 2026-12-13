@@ -17,7 +17,8 @@ import {
   installAdvancedLayerLabels,
   withAppliedAreaSegments,
 } from "../../src/advanced-effect-model";
-import { updateAdvancedEditorContent } from "../../src/effect-editor-model";
+import type { AdvancedContent } from "../../src/types";
+import { editableLayerLabels, updateAdvancedEditorContent } from "../../src/effect-editor-model";
 
 test("blank advanced content contains an editable default layer", () => {
   const content = blankAdvancedContent();
@@ -187,4 +188,17 @@ test("exact segment bounds survive clones while serialising nearest wire values"
     length: 3,
   });
   expect(JSON.parse(JSON.stringify(layer)).area).toEqual(layer.area);
+});
+
+test("grouped drafts keep independent palettes and do not send labels for unexpanded layers", () => {
+  const draft: AdvancedContent = {
+    kind: "layered", preset_id: 23, layers: [],
+    grouped: { recipe: "grouped_meteors", lights: 81, direction: 2, value: 255, palettes: [[[1, 2, 3]], [[4, 5, 6]]] },
+    editor: { directions: ["Clockwise", "Counterclockwise", "Two-way"], groups: [["Bloom", 2], ["Moving", 2]], control: "Brightness", minimum: 50 },
+  };
+  const edited = cloneAdvancedContent(draft);
+  edited.grouped!.palettes[1][0][0] = 77;
+  expect(draft.grouped!.palettes[1][0]).toEqual([4, 5, 6]);
+  expect(editableLayerLabels(edited)).toBeUndefined();
+  expect(editableLayerLabels(blankAdvancedContent())).toEqual([1]);
 });

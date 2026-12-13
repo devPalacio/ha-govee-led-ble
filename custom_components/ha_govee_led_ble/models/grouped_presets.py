@@ -1,12 +1,12 @@
-"""Untouched H66A0 templates. Not an editable preset registry."""
+"""Geometry-dependent seeds for grouped meteor, bloom and stack editors."""
 
 from dataclasses import replace
 
-from ..layered_presets import LayeredPreset
-from ..music import BLUE, GREEN, RED
-from ..normal_layered_presets import rgbic_normal_layered_presets
+from .layered_presets import LayeredPreset
+from .music import BLUE, GREEN, RED
+from .normal_layered_presets import rgbic_normal_layered_presets
 
-_MOVING_COLOURS = (RED, GREEN, BLUE)
+MOVING_COLOURS = (RED, GREEN, BLUE)
 _MAX_SELECTION_WIDTH = 0xFFFF
 _SPLIT_BLOOM = 23
 
@@ -25,11 +25,11 @@ def template_seeds(ic_count: int) -> tuple[LayeredPreset, ...]:
         preset = normal[variant]
         layers = list(preset.layers)
         if seed_id in (21, 22):
-            layers[2] = replace(layers[2], palette=_MOVING_COLOURS)
+            layers[2] = replace(layers[2], palette=MOVING_COLOURS)
         elif seed_id == _SPLIT_BLOOM:
             for index in (0, 1):
-                layers[2 + index] = replace(layers[2 + index], palette=_MOVING_COLOURS[index::2])
+                layers[2 + index] = replace(layers[2 + index], palette=MOVING_COLOURS[index::2])
         elif seed_id in (24, 25):
-            layers[1] = replace(layers[1], palette=_MOVING_COLOURS)
+            layers[1] = replace(layers[1], palette=MOVING_COLOURS)
         seeds.append(replace(preset, preset_id=seed_id, layers=tuple(layers)))
     return tuple(seeds)
