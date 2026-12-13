@@ -39,20 +39,22 @@ rules), `models/vocab.py` and the closest existing model. Moving a model over fr
    - `repair`: fix the root cause where it lives (model data and `<sku>.ksy` before shared code, removing any
      unrouted `.ksy` domains alongside rule fixes), with a test that fails without it.
    - `affirm`: change nothing; report.
-   - Scope gate: [a model's files and the shared changes it may make](../../../docs/models.md#a-models-files). For a
-     change that needs approval, stop and ask, returning `Result: BLOCKED` with the reference evidence, but only after
-     mapping the feature to existing vocabulary as that section says.
+   - Follow [the model scope and approval rules](../../../docs/models.md#a-models-files). If a change needs approval,
+     report `Result: BLOCKED` for that change with the reference evidence and the mismatch with existing vocabulary.
+     Continue independent work. Do not land the model with the decision unresolved.
    - Treat `tests/models/check.py` failures as [evidence alarms](../../../docs/models.md#done).
 5. **Findings:** each difference as `match`, `defect`, `missing support`, `evidence conflict`, `deviation` (we follow
    a lamp against the reference: a labelled rule and a known problem), `non-goal` or `unchecked`.
 
 ## Done
 
+- Have the `protocol-accuracy` reviewer check the model against the reference; the orchestrator assigns any fixes to a
+  worker and tracks unresolved evidence. This applies to all modes, including migrations and read-only `affirm`.
 - When files change (`add` and `repair`, not read-only `affirm`):
   - Run `uv run --no-sync pytest tests/models/ -q` while iterating, and follow the testing and final integrated
     `make check` guidance in [CONTRIBUTING](../../../CONTRIBUTING.md#development).
-  - Run the [independent review](../../../CONTRIBUTING.md#review-and-change-design) once, alongside the final check
-    gate, focused on reachability from the device-list entry, any shared change, [models](../../../docs/models.md)
+  - Run the [independent review](../../../CONTRIBUTING.md#review-and-change-design) once, alongside `make check` on
+    the candidate, focused on reachability from the device-list entry, any shared change, [models](../../../docs/models.md)
     layout rules and known-problems entries; fix valid findings and rerun checks only if the fixes could invalidate them.
   - Commit as conventional commits (`feat: add the <SKU> model`), with lines added and removed per commit, and no push.
 - The report starts `Result: PASS`, `FAIL`, `MIXED` or `BLOCKED`, then one sentence on what users notice, then the

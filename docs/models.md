@@ -6,8 +6,8 @@ deviation), `models/h6199/` (protocol-ID rules, video and its own writers on pro
 
 ## A model's files
 
-A model adds data only. The registry finds `models/<sku>/` and `make protocol` finds its `.ksy`; no test or build list
-is edited.
+A model adds data only. Its files and discovery entries are listed below. The registry finds `models/<sku>/`
+and `make protocol` finds its `.ksy`; no test or build list is edited.
 
 | File | What it holds |
 |---|---|
@@ -26,8 +26,9 @@ uv run --no-sync python -m tools.scene_catalogue --sku H6076
 This is the only network call the tool makes (the vendor's per-SKU catalogue download). It writes `models/<sku>/scenes.json` and
 keeps the raw response in `.build/scene_responses/<SKU>.json`, which git ignores. `--replay` rebuilds the file from that saved
 response without the network, so audits can rerun it. The tool refuses a non-200 response, duplicate scene identities, scene types
-the loader lacks and speed metadata that does not fit the scene body. Review the diff and ask the operator before the first live run
-for a SKU. A catalogue proves scene identity only, not transport, activation or readback.
+the loader lacks and speed metadata that does not fit the scene body. Obtain approval before the first live run
+unless the operator has already approved it for that SKU. Review the diff. A catalogue proves scene identity only,
+not transport, activation or readback.
 
 A refresh over an existing file keeps its hand-set `shared_identity` and `music_code` while the entry's downloaded content is
 unchanged. Where a held entry's content changed upstream, or the download drops scenes the file has, the tool writes nothing and says
@@ -38,7 +39,8 @@ committed `scenes.json`. It opens one pull request only when every SKU refreshed
 
 There is no Studio file: its screens follow from the mapping ([architecture §5.1](rebuild/architecture.md#51-what-studio-knows-about-a-lamp)).
 
-Anything else is a **shared change**. The [layer guide](rebuild/architecture.md#2-layers) says where it belongs.
+A change outside the listed model files and entries is a **shared change**. This describes where it belongs,
+not how many models use it or whether it needs approval. The [layer guide](rebuild/architecture.md#2-layers) identifies the layer.
 Make it generic and name it for what it does, never for a model. No SKU appears in `protocol/`, `runtime/`,
 `effects/`, `studio/`, the HA layer or the panel. Shared changes a model commonly needs land as their own small
 commits, each with its test, without approval: Kaitai blocks (`protocol/blocks/`), writers (`protocol/writers/`),
@@ -53,11 +55,21 @@ or integration-root Python, and for changes to framing (`protocol/frame.py`), mu
 (`protocol/transport.py`), connection, identity or confirmation handling. See the
 [migration baseline rules](migration.md#moving-a-model-over-from-master) for `UNGRADED` approval.
 
-**Map to existing vocabulary first.** Before asking for approval, map each reference feature to existing vocabulary
+**Start with a declaration.** [H617A](../custom_components/ha_govee_led_ble/models/h617a) illustrates the normal
+shape: a model schema, a typed declaration selecting building blocks, and its scene catalogue. It is an example of
+composition, not evidence that another model behaves like it. A different value, gate or combination expressible
+in the declaration is model data, not a reason to change a building block.
+
+**Map to existing vocabulary first.** Before changing a shared block or asking for approval, map the feature to existing vocabulary
 by what it means. Different names, opcodes, selectors or encodings alone do not make a new setting: use an
 evidence-backed dialect of an existing setting or geometry source (its own writer, query or schema). Ask before adding
 user-visible behaviour, changing a control's supported options, entity kind or confirmation, or making another change
 listed above. Never invent options the reference lacks to fit an existing control.
+
+For a proposed gap, explain the mismatch in the existing findings: what the reference requires, what the closest
+block expresses, and where the two differ. If the block already fits, use it; if it was hard to find, improve
+the pointer rather than duplicating it. If ordinary variation needs another conditional, first consider whether
+composing simpler blocks removes that branch. A shared implementation does not replace evidence for each model.
 
 ## Reference code that counts
 

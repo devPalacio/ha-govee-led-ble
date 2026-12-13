@@ -12,7 +12,8 @@ tools. Honour holds until released; escalate only [changes that need approval](m
 `add <SKU>` for a model master ships, one model per branch, on any agent platform:
 
 1. **Inputs from the operator:** the reference's location and, if one exists, a private brief for the model. Both
-   stay outside the repository; never copy, quote or link them.
+   stay outside the repository; never copy, quote or link them. The operator has approved one catalogue download
+   per model as it enters migration. If its raw response is already saved, use `--replay` instead.
 2. **The reference first; master last.** Brief the model from the reference before opening master. Read master
    (`git show master:<path>`) only to explain a specific baseline difference or find a user-facing name to keep.
    Nothing comes over unreviewed: names, fields, schemas and cruft are judged against the reference. Where it helps
@@ -21,12 +22,14 @@ tools. Honour holds until released; escalate only [changes that need approval](m
    effect-name aliases, recorded name lists) goes in a model; that is deferred work (below).
 4. **Shared changes first, in their own commits.** A [shared change](models.md#a-models-files) lands on `rebuild`
    alone, as a small commit with its own test, before the model commit that uses it. One worker owns each shared
-   change; others needing it wait for it to land, then rebase as [AGENTS.md](../AGENTS.md#git) says, with
-   `--no-autostash`, never while editing. Never edit another model to fit.
-5. **The reference grades; the byte baseline flags.** Registering the model makes `tests/models/test_baseline.py`
+   behaviour change, even if several models need it. Touching the same file does not establish a dependency.
+   While a prerequisite awaits a decision, review or landing, continue independent work on the model or other
+   assigned models; only the dependent work waits. Once the prerequisite lands, rebase as
+   [AGENTS.md](../AGENTS.md#git) says, with `--no-autostash`, never while editing. Never edit another model to fit.
+5. **Explain differences from master.** Registering the model in the worker's worktree makes `tests/models/test_baseline.py`
    replay every identity master recorded for it (`tools/rebuild_baseline/baseline.json` stores expectations under
    `full[sku]["declared"]` and per-identity deltas under `revisions[label]["changed" | "removed"]`). Each difference
-   is checked against the reference: a new-code mistake is fixed; where the reference disagrees with master, follow
+   is checked against the reference code reached for that identity: a new-code mistake is fixed; where the reference disagrees with master, follow
    the reference and record the difference in `KNOWN_FAILURES` (or, with approval, `UNGRADED`) with a reason in plain
    words, never in `docs/rebuild/known-problems.md` (which tracks only `rebuild`'s own gaps and hardware deviations).
    Never add an entry to make a test pass without that check. When the reference contradicts an already-migrated
@@ -34,6 +37,9 @@ tools. Honour holds until released; escalate only [changes that need approval](m
 6. **Support status:** a model moving over keeps its support status.
 7. **Commit and report:** conventional commits (`feat: add the <SKU> model`), lines added and removed per commit, no
    push. The report lists each shared change, each baseline entry with its reason, and what is left `unchecked`.
+
+A model is *registered* when the registry discovers it in a worktree. Count it as *landed* only when the reviewed
+model commit is on local `rebuild` after the required checks. A push is not part of migration.
 
 Some models are told which protocol the controlling side supports after a firmware update, so their protocol ID can
 change; check when migrating each model.
